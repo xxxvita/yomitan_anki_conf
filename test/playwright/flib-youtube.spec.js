@@ -180,14 +180,14 @@ async function expectStageOnPlayer(page, where) {
         const want = await expectedStage(page);
         return Math.max(Math.abs(stage.x - want.x), Math.abs(stage.y - want.y), Math.abs(stage.width - want.width), Math.abs(stage.height - want.height));
     }, {message: `stage over the video (${where})`}).toBeLessThanOrEqual(1);
-    // The EN plate is in the band under the player (Task 5), within the video's width, not over the video.
-    const plate = await rect(page, '#flib-yt-root .subtitle-overlay--l2');
-    const player = await rect(page, '#movie_player');
-    expect(plate.x).toBeGreaterThanOrEqual(player.x - 1);
-    expect(plate.y).toBeGreaterThanOrEqual(player.y + player.height - 1);
-    expect(plate.x + plate.width).toBeLessThanOrEqual(player.x + player.width + 1);
-    const timeline = await rect(page, '#flib-yt-root [data-workspace-bar]');
-    expect(plate.y + plate.height).toBeLessThanOrEqual(timeline.y + 1);
+    // The EN plate is in the band under the player (Task 5): between the player's bottom and the timeline's top, within the video's width.
+    await expect.poll(async () => {
+        const plate = await rect(page, '#flib-yt-root .subtitle-overlay--l2');
+        const player = await rect(page, '#movie_player');
+        const timeline = await rect(page, '#flib-yt-root [data-workspace-bar]');
+        return plate.x >= player.x - 1 && plate.x + plate.width <= player.x + player.width + 1 &&
+        plate.y >= player.y + player.height - 1 && plate.y + plate.height <= timeline.y + 1;
+    }, {message: `EN plate under the player and above the timeline (${where})`}).toBe(true);
 }
 
 /**
