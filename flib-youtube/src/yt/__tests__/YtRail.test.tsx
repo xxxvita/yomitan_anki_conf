@@ -16,7 +16,7 @@
  */
 // @vitest-environment jsdom
 import {StrictMode, createElement} from 'react';
-import {cleanup, fireEvent, render} from '@testing-library/react';
+import {cleanup, fireEvent, render, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createSyncStorage} from '../../env/storage';
 
@@ -88,14 +88,57 @@ describe('YtRail', () => {
         expect(getByTestId('rail-settings').className).toMatch(/is-active/);
     });
 
-    it('my route is rendered disabled until it is wired, enabled with a handler', () => {
-        const first = mount();
-        expect((first.getByTestId('rail-my-route') as HTMLButtonElement).disabled).toBe(true);
-        first.unmount();
-        const onMyRoute = vi.fn();
-        const second = mount({onMyRoute});
-        fireEvent.click(second.getByTestId('rail-my-route'));
-        expect(onMyRoute).toHaveBeenCalledTimes(1);
+    describe('my route', () => {
+        const install = async (answer: unknown, currentVideoId: string | null = 'stndClipA01') => {
+            const {installMyRoute} = await import('../my-route');
+            const deps = {
+                currentVideoId,
+                fetchClip: vi.fn(async () => answer as {kind: 'site'}),
+                go: vi.fn(),
+                openSite: vi.fn(),
+            };
+            installMyRoute(deps);
+            return deps;
+        };
+        const btn = (r: ReturnType<typeof mount>) => r.getByTestId('rail-my-route') as HTMLButtonElement;
+
+        it('is disabled until the entry installs it', () => {
+            expect(btn(mount()).disabled).toBe(true);
+        });
+        it('another clip: navigates; the item is disabled while the request runs', async () => {
+            const deps = await install({kind: 'clip', videoId: 'stndClipB02'});
+            let release: (v: {kind: 'site'}) => void = () => { /* set below */ };
+            deps.fetchClip.mockImplementation(async () => await new Promise<{kind: 'site'}>((resolve) => { release = resolve; }));
+            const r = mount();
+            expect(btn(r).disabled).toBe(false);
+            fireEvent.click(btn(r));
+            await waitFor(() => { expect(btn(r).disabled).toBe(true); });
+            release({kind: 'clip', videoId: 'stndClipB02'} as unknown as {kind: 'site'});
+            await waitFor(() => { expect(deps.go).toHaveBeenCalledWith('https://www.youtube.com/watch?v=stndClipB02'); });
+            await waitFor(() => { expect(btn(r).disabled).toBe(false); });
+        });
+        it('the same clip: a note, no navigation', async () => {
+            const deps = await install({kind: 'clip', videoId: 'stndClipA01'});
+            const r = mount();
+            fireEvent.click(btn(r));
+            await waitFor(() => { expect(r.getByTestId('rail-route-note').textContent).toBe('Это текущий ролик маршрута'); });
+            expect(deps.go).not.toHaveBeenCalled();
+        });
+        it('an error: a note, no navigation', async () => {
+            const deps = await install({kind: 'error'});
+            const r = mount();
+            fireEvent.click(btn(r));
+            await waitFor(() => { expect(r.getByTestId('rail-route-note').textContent).toBe('Маршрут недоступен, попробуйте позже'); });
+            expect(deps.go).not.toHaveBeenCalled();
+            expect(deps.openSite).not.toHaveBeenCalled();
+        });
+        it('site: opens /app/route, no note', async () => {
+            const deps = await install({kind: 'site'});
+            const r = mount();
+            fireEvent.click(btn(r));
+            await waitFor(() => { expect(deps.openSite).toHaveBeenCalledWith('/app/route'); });
+            expect(r.queryByTestId('rail-route-note')).toBeNull();
+        });
     });
 
     it('has no home, notifications or improved subtitles', () => {

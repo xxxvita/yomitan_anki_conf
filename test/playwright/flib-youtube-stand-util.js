@@ -118,6 +118,28 @@ export async function serveYoutube(route, url) {
     return 404;
 }
 
+/** The fixture the stand's gateway answers `GET /v1/route/state` with; tests switch it with `setRouteFixture`. */
+let routeFixture = 'route-state.json';
+
+/**
+ * @param {string} name A file of test/flib-youtube/stand/fixtures.
+ */
+export function setRouteFixture(name) { routeFixture = name; }
+
+/**
+ * https://cache.flib.club/*: the Flib gateway, only what the panel's background asks for
+ * (`GET /v1/route/state` with the personal key).
+ * @param {import('@playwright/test').Route} route
+ * @param {URL} url
+ * @returns {Promise<number>}
+ */
+export async function serveGateway(route, url) {
+    const req = route.request();
+    const status = url.pathname === '/v1/route/state' && req.method() === 'GET' && /^Bearer \S+$/.test(req.headers().authorization ?? '') ? 200 : 404;
+    await route.fulfill({status, headers: {'Content-Type': 'application/json'}, body: status === 200 ? JSON.stringify(fixture(routeFixture)) : '{"error":"not_on_the_stand"}'});
+    return status;
+}
+
 /**
  * https://flib.club/*: the site's /api with the site's response shapes.
  * @param {import('@playwright/test').Route} route
@@ -186,6 +208,7 @@ export async function launchStand() {
     });
     /** @type {NetRecord[]} */
     const net = [];
+    routeFixture = 'route-state.json';
     /** @type {string[]} */
     const consoleErrors = [];
     context.on('page', (p) => {
@@ -200,13 +223,19 @@ export async function launchStand() {
         const record = {url: req.url(), method: req.method(), status: 0};
         if (req.method() === 'POST') { record.body = req.postData() ?? ''; }
         net.push(record);
-        if (url.origin === 'https://www.youtube.com') {
-            record.status = await serveYoutube(route, url);
-        } else if (url.origin === 'https://flib.club') {
-            record.status = await serveFlib(route, url);
-        } else {
-            // Includes AnkiConnect / the local gateway on 127.0.0.1: never reached.
-            await route.abort('internetdisconnected');
+        switch (url.origin) {
+            case 'https://www.youtube.com':
+                record.status = await serveYoutube(route, url);
+                break;
+            case 'https://flib.club':
+                record.status = await serveFlib(route, url);
+                break;
+            case 'https://cache.flib.club':
+                record.status = await serveGateway(route, url);
+                break;
+            default:
+                // Includes AnkiConnect / the local gateway on 127.0.0.1: never reached.
+                await route.abort('internetdisconnected');
         }
     });
     let [worker] = context.serviceWorkers();

@@ -1,0 +1,25 @@
+{
+    "route_id": "00000000-0000-4000-8000-000000000001",
+    "view": {
+        "planned_day": {
+            "date": "2026-11-28",
+            "clips": [
+                {
+                    "puzzle_id": "youtube::stndClipA01",
+                    "delivered": true,
+                    "played": true
+                },
+                {
+                    "puzzle_id": "youtube::stndClipB02",
+                    "delivered": true,
+                    "played": false
+                },
+                {
+                    "puzzle_id": "youtube::stndClipC03",
+                    "delivered": false,
+                    "played": false
+                }
+            ]
+        }
+    }
+}

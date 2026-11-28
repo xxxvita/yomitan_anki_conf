@@ -19,3 +19,5 @@
 export const CONTAINER_ID = 'flib-yt-root';
 export const PORTALS_ID = 'flib-yt-portals';
 export const STORAGE_PREFIX = 'flibYt:';
+/** The origin of the YouTube pages the layer runs on; «Мой маршрут» navigates this tab to its watch pages. */
+export const YOUTUBE_ORIGIN = 'https://www.youtube.com';

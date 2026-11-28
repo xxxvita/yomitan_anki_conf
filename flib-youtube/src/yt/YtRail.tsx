@@ -20,8 +20,9 @@
 // route (disabled until it is wired), the subtitle modes, chat, settings. No home, notifications or
 // improved subtitles: they lead away from YouTube. Collapsed by default; the state is persisted in
 // the layer's storage (`flibYt:yt:railCollapsed`) through the build-defined localStorage.
-import {useCallback, useEffect, useState, type ReactNode} from 'react';
+import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
 import {FLIB_SITE_URL} from '../../../ext/js/data/flib-host.js';
+import {getMyRoute, openMyRoute, type MyRouteResult} from './my-route';
 import {CabI} from 'flib-site/site/cabinet/cab-icons';
 // The stylesheets the copy's LeftRail imports (the swapped module no longer does).
 import 'flib-site/site/cabinet/cabinet.css';
@@ -40,9 +41,11 @@ export type YtRailProps = {
     onToggleChat?: () => void;
     settingsOpen?: boolean;
     onToggleSettings?: () => void;
-    onMyRoute?: () => void;
 };
 
+const NOTE_MS = 4000;
+const NOTE_SAME = 'Это текущий ролик маршрута';
+const NOTE_ERROR = 'Маршрут недоступен, попробуйте позже';
 const COLLAPSED_KEY = 'yt:railCollapsed';
 const BADGE: Record<SubtitleMode, string> = {l2: 'EN', l2l1: 'EN+RU', hidden: '⦸'};
 
@@ -52,7 +55,7 @@ function readCollapsed(): boolean {
 
 export function YtRail({
     drawerOpen = false, onDrawerClose, mode, modes = [], onMode,
-    chatOpen = false, onToggleChat, settingsOpen = false, onToggleSettings, onMyRoute,
+    chatOpen = false, onToggleChat, settingsOpen = false, onToggleSettings,
 }: YtRailProps) {
     const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
     const toggleCollapsed = useCallback(() => {
@@ -62,6 +65,34 @@ export function YtRail({
             return next;
         });
     }, []);
+
+    const [routeBusy, setRouteBusy] = useState(false);
+    const [routeNote, setRouteNote] = useState<string | null>(null);
+    const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const alive = useRef(true);
+    useEffect(() => {
+        alive.current = true;
+        return () => {
+            alive.current = false;
+            if (noteTimer.current !== null) { clearTimeout(noteTimer.current); }
+        };
+    }, []);
+    const showNote = useCallback((text: string) => {
+        setRouteNote(text);
+        if (noteTimer.current !== null) { clearTimeout(noteTimer.current); }
+        noteTimer.current = setTimeout(() => { setRouteNote(null); }, NOTE_MS);
+    }, []);
+    const myRouteDeps = getMyRoute();
+    const onMyRoute = useCallback(() => {
+        const deps = getMyRoute();
+        if (deps === null) { return; }
+        setRouteBusy(true);
+        void openMyRoute(deps).then((result: MyRouteResult) => {
+            if (!alive.current) { return; }
+            setRouteBusy(false);
+            if (result === 'same') { showNote(NOTE_SAME); } else if (result === 'error') { showNote(NOTE_ERROR); }
+        });
+    }, [showNote]);
 
     useEffect(() => {
         if (!drawerOpen) { return; }
@@ -93,7 +124,7 @@ export function YtRail({
                     </a>
                 </div>
                 <nav className="pl-nav">
-                    {item({id: 'rail-my-route', label: 'Мой маршрут', icon: <CabI.route />, disabled: onMyRoute === undefined, onClick: () => { onDrawerClose?.(); onMyRoute?.(); }})}
+                    {item({id: 'rail-my-route', label: 'Мой маршрут', icon: <CabI.route />, disabled: myRouteDeps === null || routeBusy, onClick: () => { onDrawerClose?.(); onMyRoute(); }})}
                     {modes.map((m) => item({
                         id: m.testId, label: m.label, icon: <span className="yt-rail-badge">{BADGE[m.value]}</span>,
                         active: mode === m.value, pressed: mode === m.value,
@@ -106,6 +137,7 @@ export function YtRail({
                     <CabI.left style={{transform: collapsed ? 'rotate(180deg)' : 'none'}} /><span className="pl-l">Свернуть</span>
                 </button>
             </aside>
+            {routeNote !== null && <div className="yt-rail-note" role="status" data-testid="rail-route-note">{routeNote}</div>}
             {drawerOpen && <div className="pl-scrim" onClick={() => { onDrawerClose?.(); }} />}
         </div>
     );

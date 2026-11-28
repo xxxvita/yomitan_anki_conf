@@ -686,6 +686,15 @@ export class FlibGatewayClient {
     }
 
     /**
+     * Сырое тело `GET /v1/route/state` (разбирает вызывающий).
+     * @param {{signal?: AbortSignal}} [options]
+     * @returns {Promise<unknown>}
+     */
+    async getRouteState({signal} = {}) {
+        return await this._requestJson('GET', '/v1/route/state', {signal});
+    }
+
+    /**
      * Пакет внешних событий. По HTTP-статусам не бросает: любой не-2xx — результат `kind: 'http'`.
      * Бросает только flib_key_missing / flib_key_invalid / flib_network / flib_timeout (и flib_aborted).
      * @param {string} routeId

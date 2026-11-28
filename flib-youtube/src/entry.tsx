@@ -53,6 +53,7 @@ import {createWindowBridgeClient, installFakeYT, type BridgeClient} from './env/
 import {interceptSiteLinks, openOnSite} from './OpenOnSite';
 import {trackYoutubeFullscreen} from './fs-flag';
 import {startStageSync} from './stage';
+import {installMyRoute, type RouteClipAnswer} from './yt/my-route';
 
 export {CONTAINER_ID, PORTALS_ID, STORAGE_PREFIX};
 
@@ -173,6 +174,13 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
     const hotkeys = installHotkeyArbiter(win, () => mounted !== null);
     const isOurs = (node: Node) => mounted !== null && (mounted.container.contains(node) || mounted.portals.contains(node));
     const stopLinks = interceptSiteLinks(doc, isOurs, open);
+    // «Мой маршрут» of the left menu (yt/YtRail.tsx): the route is read by the background.
+    installMyRoute({
+        get currentVideoId() { return videoIdOf(win.location); },
+        fetchClip: async () => await call(send, 'flibYoutubeRouteClip') as RouteClipAnswer,
+        go: (url) => { win.location.assign(url); },
+        openSite: open,
+    });
 
     let visible = false;
     let stopped = false;
@@ -328,6 +336,7 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
             doc.removeEventListener('yt-navigate-finish', onNavigate);
             hotkeys();
             stopLinks();
+            installMyRoute(null);
             stopFullscreen();
             stopFonts();
             stopLang();

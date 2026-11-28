@@ -597,6 +597,10 @@ type ApiSurface = {
         params: {visible: boolean};
         return: void;
     };
+    flibYoutubeRouteClip: {
+        params: void;
+        return: {kind: 'clip', videoId: string} | {kind: 'site'} | {kind: 'error'};
+    };
     flibYoutubeStorageGetAll: {
         params: void;
         return: {items: Record<string, string>};

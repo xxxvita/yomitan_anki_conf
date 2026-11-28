@@ -335,6 +335,15 @@ your personal key:
   allowed by the proxy only to keep the copied code working; it carries no body,
   no cookies and no key.
 
+**«Мой маршрут» (the left menu of the panel)** goes to the Flib server (the one set
+in Settings, `cache.flib.club` by default), not to `https://flib.club`. It is made by
+the extension's background only when you press the item, and only if you have
+entered a personal Flib key: it asks the server for the state of your route
+(`/v1/route/state`) with your personal key. Only the id of the current route
+video goes to the YouTube page; the rest of the route state stays in the
+background. Without a key, or when the current clip is not a YouTube video, the
+item opens your route page on the site in a new tab.
+
 Everything else is refused in the extension without a request (403). The panel's
 analytics events and `sendBeacon` calls are answered inside the extension with
 204: **nothing is sent**. Requests under `/api/video/` are answered inside the
@@ -513,5 +522,10 @@ youtube.com ничего не подключается и ничего не от
 Причины: …»; при простом «нравится» и быстрой причине комментарий пустой). Второй случай — без вашего действия,
 когда плеер YouTube сообщил об ошибке и ролик не играет: анонимный номер, id
 ролика, «unplayable», код или причина ошибки и название браузера. Аналитика не
-отправляется. Свои настройки панель хранит в расширении (ключи `flibYt:`), а не в
+отправляется. Пункт «Мой маршрут» левого меню панели — только по вашему нажатию и
+только если введён личный ключ Flib — спрашивает у сервера Flib (адрес из настроек,
+по умолчанию `cache.flib.club`) состояние вашего маршрута с вашим личным ключом; на
+страницу YouTube из ответа попадает только id текущего ролика. Без ключа или если
+текущий ролик не с YouTube, пункт открывает страницу маршрута на сайте в новой
+вкладке. Свои настройки панель хранит в расширении (ключи `flibYt:`), а не в
 хранилище youtube.com.

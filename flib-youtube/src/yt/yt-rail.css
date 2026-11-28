@@ -40,3 +40,19 @@
   opacity: 0.4;
   cursor: default;
 }
+
+/* The short note of «Мой маршрут» (same clip / route unavailable): beside the rail, out of its clipped box. */
+.plv2 .yt-rail-note {
+  position: fixed;
+  left: 72px;
+  bottom: 24px;
+  z-index: 90;
+  max-width: 280px;
+  padding: 10px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.35;
+}

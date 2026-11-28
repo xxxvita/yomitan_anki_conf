@@ -46,6 +46,7 @@ import {
     VIEWPORT,
     setGlobalSetting,
     setProfileSetting,
+    setRouteFixture,
     showPanel,
     waitPanelReady,
 } from './flib-youtube-stand-util.js';
@@ -426,7 +427,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root .cab.plv2')).toHaveClass(/\bmini\b/);
         expect((await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeLessThanOrEqual(61);
         await expect(page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]')).toHaveAttribute('title', /\S/);
-        await expect(page.locator('#flib-yt-root [data-testid="rail-my-route"]')).toBeDisabled();
+        await expect(page.locator('#flib-yt-root [data-testid="rail-my-route"]')).toBeEnabled();
         await shot(page, 't3-rail.png');
 
         await seekYoutube(page, 16.5);
@@ -701,6 +702,40 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(async () => (await video(page)).ad).toBe(false);
         await expect.poll(async () => (await video(page)).t, {timeout: 6000}).toBeLessThan(cue.start + 1);
         expect(await page.evaluate((t) => window.stand.log.seekTo.filter((s) => s.t > t && !s.ad).length, t0)).toBeGreaterThan(0);
+    });
+
+    test('«Мой маршрут»: another clip loads its watch page in this tab; the same clip only says so; a non-YouTube clip opens the site', async ({stand}) => {
+        await enableBeta(stand);
+        // The personal key is the extension's: the background asks the stand's gateway (cache.flib.club) with it.
+        await backend(stand, 'flibSecretsSet', {personalKey: 'tpk_' + 'a'.repeat(32)});
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        const button = page.locator('#flib-yt-root [data-testid="rail-my-route"]');
+        await expect(button).toBeEnabled();
+
+        // The route's current clip is B (the last delivered), the tab is on A: a full load of B.
+        await button.click();
+        await page.waitForURL(`https://www.youtube.com/watch?v=${VIDEO_B}`);
+        await waitPanelReady(page, 7);
+        await expect(page.locator('#flib-yt-root [data-testid="time"]')).toHaveText(/0:40/);
+        await seekYoutube(page, 5);
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_B, 5));
+        expect(stand.net.some((r) => r.url === 'https://cache.flib.club/v1/route/state' && r.status === 200)).toBe(true);
+
+        // Now the tab is on B, the current clip of the route: no navigation, a note.
+        const loads = stand.net.filter((r) => r.url.startsWith('https://www.youtube.com/watch')).length;
+        await page.locator('#flib-yt-root [data-testid="rail-my-route"]').click();
+        await expect(page.locator('#flib-yt-root [data-testid="rail-route-note"]')).toHaveText('Это текущий ролик маршрута');
+        expect(page.url()).toBe(`https://www.youtube.com/watch?v=${VIDEO_B}`);
+        expect(stand.net.filter((r) => r.url.startsWith('https://www.youtube.com/watch')).length).toBe(loads);
+
+        // A current clip that is not a YouTube one: the site's route page in a new tab.
+        setRouteFixture('route-state-words.json');
+        const opened = stand.context.waitForEvent('page');
+        await page.locator('#flib-yt-root [data-testid="rail-my-route"]').click();
+        const site = await opened;
+        await site.waitForURL('https://flib.club/app/route');
+        expect(page.url()).toBe(`https://www.youtube.com/watch?v=${VIDEO_B}`);
     });
 
     test('another video without a reload: the panel of the new video', async ({stand}) => {

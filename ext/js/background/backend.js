@@ -52,6 +52,7 @@ import {parseRoutePuzzleId, pickSenderUrl} from '../data/flib-host.js';
 import {FlibEventsSender} from './flib-events-sender.js';
 import {FlibYoutubeBeta} from './flib-youtube-beta.js';
 import {FlibYoutubeProxy} from './flib-youtube-proxy.js';
+import {FlibYoutubeRoute} from './flib-youtube-route.js';
 import {FlibYoutubeStorage} from './flib-youtube-storage.js';
 import {OptionsUtil} from '../data/options-util.js';
 import {getAllPermissions, hasPermissions, hasRequiredPermissionsForOptions} from '../data/permissions-util.js';
@@ -212,6 +213,8 @@ export class Backend {
         const flibYoutubeEnabled = () => this._flibYoutubeBeta.isEnabled();
         /** @type {FlibYoutubeStorage} */
         this._flibYoutubeStorage = new FlibYoutubeStorage(chrome.storage.local, flibYoutubeEnabled);
+        /** @type {FlibYoutubeRoute} */
+        this._flibYoutubeRoute = new FlibYoutubeRoute({gateway: this._flibGateway, isEnabled: flibYoutubeEnabled});
         /** @type {FlibYoutubeProxy} */
         this._flibYoutubeProxy = new FlibYoutubeProxy({fetchImpl: (url, init) => fetch(url, init), isEnabled: flibYoutubeEnabled});
         /**
@@ -434,6 +437,7 @@ export class Backend {
             ['flibYoutubeFetch',             this._onApiFlibYoutubeFetch.bind(this)],
             ['flibYoutubeGetState',          this._onApiFlibYoutubeGetState.bind(this)],
             ['flibYoutubeSetPanelVisible',   this._onApiFlibYoutubeSetPanelVisible.bind(this)],
+            ['flibYoutubeRouteClip',         this._onApiFlibYoutubeRouteClip.bind(this)],
             ['flibYoutubeStorageGetAll',     this._onApiFlibYoutubeStorageGetAll.bind(this)],
             ['flibYoutubeStorageSet',        this._onApiFlibYoutubeStorageSet.bind(this)],
             ['flibYoutubeStorageRemove',     this._onApiFlibYoutubeStorageRemove.bind(this)],
@@ -1041,6 +1045,11 @@ export class Backend {
     /** @type {import('api').ApiHandler<'flibYoutubeFetch'>} */
     async _onApiFlibYoutubeFetch(params, sender) {
         return await this._flibYoutubeProxy.handle({...params, action: 'flibYoutubeFetch'}, {url: sender.url, tabId: sender.tab?.id});
+    }
+
+    /** @type {import('api').ApiHandler<'flibYoutubeRouteClip'>} */
+    async _onApiFlibYoutubeRouteClip(_params, sender) {
+        return await this._flibYoutubeRoute.getClip({url: sender.url});
     }
 
     /** @type {import('api').ApiHandler<'flibYoutubeGetState'>} */
