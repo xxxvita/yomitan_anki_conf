@@ -26,6 +26,8 @@
         {"path": "test/flib-youtube/stand/dictionary/index.json", "ignore": true},
         {"path": "test/flib-youtube/stand/dictionary/term_bank_1.json", "ignore": true},
         {"path": "test/flib-youtube/stand/fixtures/examples.json", "ignore": true},
+        {"path": "test/flib-youtube/stand/fixtures/route-state.json", "ignore": true},
+        {"path": "test/flib-youtube/stand/fixtures/route-state-words.json", "ignore": true},
         {"path": "test/flib-youtube/stand/fixtures/subtitles-stndClipA01.json", "ignore": true},
         {"path": "test/flib-youtube/stand/fixtures/subtitles-stndClipB02.json", "ignore": true},
         {"path": "test/flib-youtube/stand/fixtures/translate-stndClipA01.json", "ignore": true},
