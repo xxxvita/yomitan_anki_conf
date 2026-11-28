@@ -181,8 +181,10 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
     installMyRoute({
         get currentVideoId() { return videoIdOf(win.location); },
         fetchClip: async () => await call(send, 'flibYoutubeRouteClip') as RouteClipAnswer,
-        go: (url) => { win.location.assign(url); },
-        openSite: open,
+        // The deps are captured when «Мой маршрут» is clicked, and the answer may come after a stop
+        // (the beta turned off): then it must neither navigate nor open a tab.
+        go: (url) => { if (!stopped) { win.location.assign(url); } },
+        openSite: (path) => { if (!stopped) { open(path); } },
     });
 
     let visible = false;

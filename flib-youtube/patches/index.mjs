@@ -30,6 +30,7 @@ export const patches = [
         onMode={requestMode}
         chatOpen={videoChat.state.open} onToggleChat={videoChat.toggleOpen}
         settingsOpen={drawerOpen} onToggleSettings={() => setDrawerOpen(o => !o)} />`,
+        requires: ['LeftRail', 'railDrawer', 'closeRailDrawer', 'shownMode', 'SUBTITLE_MODE_OPTIONS', 'TOPBAR_MODE_TESTID', 't', 'requestMode', 'videoChat', 'drawerOpen', 'setDrawerOpen'],
         why: 'the left menu of the YouTube panel carries the subtitle modes, chat and settings (the top bar is hidden)',
     },
     {
@@ -40,18 +41,21 @@ export const patches = [
           <SubtitleOverlay cues={cues} activeIndex={activeIndex} mode={shownMode} suppressed={inMuteRegion} onWordClick={onSubtitleWordClick} onPlateContextMenu={gateRuHidden ? undefined : (x, y) => openTranslateMenu(activeIndex, x, y)} onTranslateLine={gateRuHidden ? undefined : () => onTranslateLine(activeIndex, 'plate')} translateBusy={plateTranslateBusy} showCapsule={!gateRuHidden && plateShowCapsule} blur={gateBlur} onWordsRevealed={onWordsRevealed} />
           <SubtitleL1Overlay cues={cues} activeIndex={activeIndex} mode={shownMode} suppressed={inMuteRegion} ruByIndex={translatedRu} revealedByIndex={revealedByIndex} ruHidden={gateRuHidden} />
           </YtPlateSlot>`,
+        requires: ['SubtitleOverlay', 'SubtitleL1Overlay', 'cues', 'activeIndex', 'shownMode', 'inMuteRegion', 'onSubtitleWordClick', 'gateRuHidden', 'openTranslateMenu', 'onTranslateLine', 'plateTranslateBusy', 'plateShowCapsule', 'gateBlur', 'onWordsRevealed', 'translatedRu', 'revealedByIndex'],
         why: 'normal mode: the EN/RU plates go into a band under the player (in YouTube full screen they stay in the stage)',
     },
     {
         file: 'pages/PlayerPage.tsx',
         find: '        </PlayerRoot>\n',
         replace: '        </PlayerRoot>\n        <YtPlateBand />\n',
+        requires: ['PlayerRoot'],
         why: 'the band under the player that holds the plates (PlateSlot.tsx)',
     },
     {
         file: 'pages/PlayerPage.tsx',
         find: "import { LeftRail } from '../player/components/LeftRail'\n",
         replace: "import { LeftRail } from '../player/components/LeftRail'\nimport { YtPlateBand, YtPlateSlot } from '../../../../../flib-youtube/src/yt/PlateSlot'\n",
+        requires: ['LeftRail'],
         why: 'imports of the plate band and slot',
     },
 ];

@@ -88,7 +88,8 @@
 
 .flib-yt-plates-fs .subtitle-overlay,
 .flib-yt-plates .subtitle-overlay {
-  position: static !important;
+  /* relative, not static: the copy's translate capsule (absolute, bottom: 100%) anchors to the plate. */
+  position: relative !important;
   left: auto !important;
   top: auto !important;
   right: auto !important;

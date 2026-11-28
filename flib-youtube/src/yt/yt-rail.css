@@ -56,3 +56,55 @@
   font-size: 13px;
   line-height: 1.35;
 }
+
+/*
+ * Narrow windows: player-v2.css turns the rail into an off-canvas drawer opened by the top bar's
+ * burger (<= 760 px), but the YouTube panel has no top bar. YtRail stays in flow, as on a wide
+ * window (60 px icons, or 208 px expanded), with its collapse toggle.
+ */
+@media (max-width: 760px) {
+  .cab.plv2.yt-rail-root {
+    width: auto;
+  }
+
+  .plv2.yt-rail-root .pl-rail {
+    position: relative;
+    left: auto;
+    top: auto;
+    bottom: auto;
+    z-index: auto;
+    width: 208px;
+    transform: none;
+    transition: width 0.2s;
+    box-shadow: none;
+  }
+
+  .plv2.yt-rail-root.mini .pl-rail {
+    width: 60px;
+  }
+
+  .plv2.yt-rail-root.mini .pl-l {
+    display: none;
+  }
+
+  .plv2.yt-rail-root.mini .pl-brand {
+    padding: 0 0 24px;
+    text-align: center;
+  }
+
+  .plv2.yt-rail-root .pl-nav button,
+  .plv2.yt-rail-root .pl-collapse {
+    padding: 0 20px;
+    justify-content: flex-start;
+  }
+
+  .plv2.yt-rail-root.mini .pl-nav button,
+  .plv2.yt-rail-root.mini .pl-collapse {
+    padding: 0;
+    justify-content: center;
+  }
+
+  .plv2.yt-rail-root .pl-collapse {
+    display: flex;
+  }
+}

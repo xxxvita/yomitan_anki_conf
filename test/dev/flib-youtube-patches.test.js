@@ -36,6 +36,33 @@ describe('applyPatches', () => {
         expect(() => applyPatches('a/b.tsx', 'foo foo', [patch])).toThrow(/because reasons[\s\S]*a\/b\.tsx[\s\S]*2|a\/b\.tsx[\s\S]*because reasons[\s\S]*2/);
     });
 
+    describe('requires', () => {
+        const withRequires = {...patch, requires: ['shownMode', 'useThing']};
+
+        test('passes when every required identifier is in the original text', () => {
+            expect(applyPatches('a/b.tsx', 'const shownMode = 1; useThing(); foo', [withRequires])).toBe('const shownMode = 1; useThing(); bar');
+        });
+
+        test('fails naming why, file and the missing identifier', () => {
+            expect(() => applyPatches('a/b.tsx', 'const shownMode = 1; foo', [withRequires])).toThrow(/because reasons[\s\S]*a\/b\.tsx[\s\S]*useThing/);
+        });
+
+        test('matches whole identifiers only, not a longer name containing them', () => {
+            expect(() => applyPatches('a/b.tsx', 'const shownModeX = 1; useThing(); foo', [withRequires])).toThrow(/shownMode/);
+        });
+
+        test('treats an identifier as literal text, not a pattern', () => {
+            const p = {...patch, requires: ['$x']};
+            expect(applyPatches('a/b.tsx', 'let $x = 1; foo', [p])).toBe('let $x = 1; bar');
+            expect(() => applyPatches('a/b.tsx', 'let ax = 1; foo', [p])).toThrow(/\$x/);
+        });
+
+        test('checks the original text, not the text another patch of the file produced', () => {
+            const first = {file: 'a/b.tsx', find: 'foo', replace: 'foo useThing', why: 'adds it'};
+            expect(() => applyPatches('a/b.tsx', 'const shownMode = 1; foo bar2', [first, {...withRequires, find: 'bar2', replace: 'x'}])).toThrow(/useThing/);
+        });
+    });
+
     test('leaves files no patch names untouched', () => {
         expect(applyPatches('other.tsx', 'foo', [patch])).toBe('foo');
     });

@@ -116,7 +116,7 @@ export function YtRail({
     );
 
     return (
-        <div className={'cab plv2' + (collapsed ? ' mini' : '')}>
+        <div className={'cab plv2 yt-rail-root' + (collapsed ? ' mini' : '')}>
             <aside className={'pl-rail' + (drawerOpen ? ' open' : '')} data-testid="left-rail" aria-label="Меню плеера">
                 <div className="pl-brand">
                     <a className="brand" href={FLIB_SITE_URL} target="_blank" rel="noopener noreferrer" aria-label="FLIBOOSTER" title="FLIBOOSTER">

@@ -17,10 +17,11 @@
  */
 
 const YOUTUBE_PUZZLE = /^youtube::([\w-]{11})$/;
+const PLANNED_DAY_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Текущий ролик маршрута из тела `GET /v1/route/state` шлюза: правило BFF сайта (cabinet_route_view.go,
- * parseView + цикл CurrentPuzzleID): в `view.planned_day.clips` (порядок шлюза) текущий — ПОСЛЕДНИЙ
+ * parseView + цикл CurrentPuzzleID): день без даты `YYYY-MM-DD` — не день; в `view.planned_day.clips` (порядок шлюза) текущий — ПОСЛЕДНИЙ
  * элемент с `delivered === true`. Это YouTube-ролик, только если его `puzzle_id` — `youtube::<id>`.
  * @param {unknown} state Разобранное тело ответа (любое значение: мусор даёт null).
  * @returns {?string} Id ролика YouTube; null — нет дня, нет выданного ролика или он не с YouTube.
@@ -28,7 +29,9 @@ const YOUTUBE_PUZZLE = /^youtube::([\w-]{11})$/;
 export function currentRouteVideoId(state) {
     const view = asRecord(asRecord(state)?.view);
     const day = asRecord(view?.planned_day);
-    const clips = day?.clips;
+    // As Go's parseView: a planned day whose date is not YYYY-MM-DD is no day.
+    if (typeof day?.date !== 'string' || !PLANNED_DAY_DATE.test(day.date)) { return null; }
+    const clips = day.clips;
     if (!Array.isArray(clips)) { return null; }
     /** @type {?string} */
     let current = null;

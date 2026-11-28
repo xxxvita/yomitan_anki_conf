@@ -309,6 +309,31 @@ describe('<html lang>', () => {
     });
 });
 
+describe('«Мой маршрут» after the layer stopped (final M-a)', () => {
+    it('deps captured at click time do nothing once the layer has stopped', async () => {
+        const open = vi.spyOn(window, 'open').mockReturnValue(null);
+        const jsdomErrors = vi.spyOn(console, 'error').mockImplementation(() => { /* jsdom: navigation is not implemented */ });
+        const navigations = () => jsdomErrors.mock.calls.filter((c) => /navigation/i.test(String(c[0]))).length;
+        const {handle} = await start();
+        const {getMyRoute} = await import('../yt/my-route');
+        const deps = getMyRoute();
+        expect(deps).not.toBeNull();
+        // While the layer lives, both reach their targets (a positive control for the checks below).
+        deps?.openSite('/app/route');
+        expect(open).toHaveBeenCalledTimes(1);
+        deps?.go('https://www.youtube.com/watch?v=ctrlctrl111');
+        await sleep(20);
+        expect(navigations()).toBe(1);
+        handle.stop();
+        expect(getMyRoute()).toBeNull();
+        deps?.openSite('/app/route');
+        deps?.go('https://www.youtube.com/watch?v=lateanswer1');
+        await sleep(20);
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(navigations()).toBe(1);
+    });
+});
+
 describe('links', () => {
     it('a click on <a href="/route"> inside the container opens the site in a new tab; the tab stays', async () => {
         const open = vi.spyOn(window, 'open').mockReturnValue(null);

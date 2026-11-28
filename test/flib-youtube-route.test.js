@@ -39,6 +39,15 @@ describe('currentRouteVideoId', () => {
     test('a last delivered words:: puzzle is not a YouTube clip', () => {
         expect(currentRouteVideoId(stateOf([['youtube::AAAAAAAAAAA', true], ['words::abc', true]]))).toBeNull();
     });
+    test.each([[null], [''], ['2026-11-2'], ['28.11.2026'], ['2026-11-28T00:00:00Z'], [20261128]])('a planned day with the date %j is no day (as the gateway parser)', (date) => {
+        const state = /** @type {{view: {planned_day: Record<string, unknown>}}} */ (stateOf([['youtube::AAAAAAAAAAA', true]]));
+        if (date === null) {
+            delete state.view.planned_day.date;
+        } else {
+            state.view.planned_day.date = date;
+        }
+        expect(currentRouteVideoId(state)).toBeNull();
+    });
     test('no delivered entry', () => {
         expect(currentRouteVideoId(stateOf([['youtube::AAAAAAAAAAA', false]]))).toBeNull();
         expect(currentRouteVideoId(stateOf([]))).toBeNull();

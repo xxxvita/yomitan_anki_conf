@@ -1081,6 +1081,103 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Попробуйте тот же приём со своим любимым сериалом/);
     });
 
+    test('translate capsule sits directly above the EN plate and is clickable, in normal mode and in full screen (final I1)', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        // EN mode; cue 11 has no RU in the corpus, so the capsule is offered.
+        await seekYoutube(page, 46);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 46));
+        const translates = () => stand.net.filter((r) => r.url === 'https://flib.club/api/youtube/subtitles/translate' && r.method === 'POST').length;
+        const capsuleSel = '#flib-yt-root .subtitle-overlay--l2 .translate-capsule';
+        /**
+         * @param {string} name
+         * @param {number} wantRequests
+         */
+        const check = async (name, wantRequests) => {
+            // The default theme's plate blur (backdrop-filter) is itself a containing block for absolute
+            // children and hides the bug; a theme with no blur (the user's choice) shows it.
+            await page.evaluate(() => {
+                for (const el of document.querySelectorAll('#flib-yt-root .subtitle-overlay')) {
+                    const style = /** @type {HTMLElement} */ (el).style;
+                    style.setProperty('backdrop-filter', 'none');
+                    style.setProperty('-webkit-backdrop-filter', 'none');
+                }
+            });
+            const plate = await rect(page, '#flib-yt-root .subtitle-overlay--l2');
+            await page.mouse.move(plate.x + plate.width / 2, plate.y + plate.height / 2);
+            const capsule = page.locator(capsuleSel);
+            await expect(capsule, `${name}: capsule shown on hover`).toBeVisible();
+            expect(await capsule.evaluate((el) => /** @type {HTMLElement} */ (el).offsetParent === el.closest('.subtitle-overlay')), `${name}: capsule anchors to its plate`).toBe(true);
+            const c = await rect(page, capsuleSel);
+            expect(Math.abs(c.y + c.height - plate.y), `${name}: capsule bottom is the plate top`).toBeLessThanOrEqual(2);
+            expect(c.x, `${name}: capsule inside the plate (left)`).toBeGreaterThanOrEqual(plate.x - 1);
+            expect(c.x + c.width, `${name}: capsule inside the plate (right)`).toBeLessThanOrEqual(plate.x + plate.width + 1);
+            await shot(page, name === 'normal' ? 'fix-capsule.png' : 'fix-capsule-fs.png');
+            // Moving the mouse to the capsule keeps it shown; the click translates the line.
+            await page.mouse.move(c.x + c.width / 2, plate.y + 4);
+            await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2, {steps: 4});
+            await expect(capsule, `${name}: still shown under the mouse`).toBeVisible();
+            await page.mouse.click(c.x + c.width / 2, c.y + c.height / 2);
+            await expect.poll(translates, {message: `${name}: translate request`}).toBe(wantRequests);
+        };
+        await check('normal', 1);
+
+        // Full screen: the plates move into the stage over the video.
+        await page.locator('#below h1').click();
+        await page.locator('#movie_player .ytp-fullscreen-button').click();
+        await expect.poll(() => page.evaluate(() => document.fullscreenElement?.nodeName ?? null)).toBe('HTML');
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs') ?? null)).toBe(true);
+        await expect(page.locator('#flib-yt-root .player-stage .overlay [data-testid="yt-plate-stack"] .subtitle-overlay--l2')).toHaveCount(1);
+        await page.waitForTimeout(300);
+        // Cue 11 now has its RU (the first request translated it): the capsule is gone, so use
+        // another cue without RU if the first one is no longer offered.
+        const offered = await page.locator(capsuleSel).count();
+        if (offered === 0) {
+            await seekYoutube(page, 56);
+            await page.evaluate(() => { window.stand.player.pauseVideo(); });
+            await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 56));
+        }
+        await check('full screen', 2);
+        await page.evaluate(() => document.exitFullscreen());
+        await expect.poll(() => page.evaluate(() => document.fullscreenElement?.nodeName ?? null)).toBe(null);
+    });
+
+    test('narrow window (700 px): the rail stays visible and its controls work (final I2)', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.setViewportSize({width: 700, height: 900});
+        await page.waitForTimeout(400);
+        const rail = page.locator('#flib-yt-root [data-testid="left-rail"]');
+        await expect(rail).toBeVisible();
+        const r = await rect(page, '#flib-yt-root [data-testid="left-rail"]');
+        expect(r.x, 'rail on screen').toBeGreaterThanOrEqual(0);
+        expect(r.width, 'mini rail').toBeLessThanOrEqual(61);
+        await expect(page.locator('#flib-yt-root [data-testid="rail-collapse"]')).toBeVisible();
+        await shot(page, 'fix-narrow-rail.png');
+        await seekYoutube(page, 16.5);
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0);
+        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
+        await expect(page.locator('#flib-yt-root .settings-drawer')).toHaveClass(/open/);
+        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
+        await expect(page.locator('#flib-yt-root .settings-drawer')).not.toHaveClass(/open/);
+        await page.locator('#flib-yt-root [data-testid="rail-chat"]').click();
+        await expect(page.locator('#flib-yt-root .video-chat-panel')).toHaveClass(/open/);
+        // The collapse toggle expands the rail in flow.
+        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+        await expect(page.locator('#flib-yt-root .cab.plv2')).not.toHaveClass(/\bmini\b/);
+        await expect.poll(async () => (await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeGreaterThanOrEqual(200);
+        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+        await page.setViewportSize(VIEWPORT);
+    });
+
     test('F twice: YouTube full screen (<html>) once in, once out; ⛶ of the panel: the same; #flib-yt-root has data-yt-fs exactly while in it', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
