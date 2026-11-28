@@ -50,6 +50,43 @@
   padding: 0;
 }
 
+/*
+ * YouTube's full screen (data-yt-fs on the container, fs-flag.ts): the plates are not in the band (PlateSlot.tsx
+ * renders them in place), so the band would only add its reserved height to our panel, which is pinned to the
+ * bottom of the screen there (layer.css): it takes no room. Written already scoped (it names the container).
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs] .flib-yt-plates {
+  display: none;
+}
+
+/*
+ * Full screen: the stack that holds the plates in the stage's .overlay (PlateSlot.tsx), one column, EN above
+ * RU, held at the bottom of the overlay. The stage ends at the top of our panel, or at the top of YouTube's
+ * bar when Z hid the panel (stage.ts), so the plates sit just above it and never overlap each other. A long
+ * cue wraps and the stack grows upwards. It lets clicks through to the video; the plates take them (the
+ * copy's subtitle-overlay.css gives them pointer-events: auto).
+ */
+.flib-yt-plates-fs {
+  --flib-yt-plate-gap: 6px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--flib-yt-plate-gap);
+  box-sizing: border-box;
+  padding: 8px 12px 12px;
+  pointer-events: none;
+}
+
+.flib-yt-plates-fs[data-sub-mode='hidden'] {
+  padding: 0;
+}
+
+.flib-yt-plates-fs .subtitle-overlay,
 .flib-yt-plates .subtitle-overlay {
   position: static !important;
   left: auto !important;

@@ -181,7 +181,9 @@ async function expectStageOnPlayer(page, where) {
         return Math.max(Math.abs(stage.x - want.x), Math.abs(stage.y - want.y), Math.abs(stage.width - want.width), Math.abs(stage.height - want.height));
     }, {message: `stage over the video (${where})`}).toBeLessThanOrEqual(1);
     // The EN plate is in the band under the player (Task 5): between the player's bottom and the timeline's top, within the video's width.
+    // A playing video may be between two cues (no plate for a moment): polled again, not thrown.
     await expect.poll(async () => {
+        if (await page.locator('#flib-yt-root .subtitle-overlay--l2').count() === 0) { return 'no EN plate'; }
         const plate = await rect(page, '#flib-yt-root .subtitle-overlay--l2');
         const player = await rect(page, '#movie_player');
         const timeline = await rect(page, '#flib-yt-root [data-workspace-bar]');
@@ -1095,9 +1097,10 @@ test.describe('flib-youtube offline stand', () => {
         await page.keyboard.press('f');
         await expect.poll(fsName).toBe('HTML');
         await expect.poll(flag).toBe(true);
-        // In full screen the top bar and the progress strip are back (the :not([data-yt-fs]) rule lets go).
-        await expect(page.locator('#flib-yt-root .video-topbar')).toBeVisible();
+        // In full screen the progress strip is back (the :not([data-yt-fs]) rule lets go); the top bar stays
+        // hidden (spec «Полный экран», Task 6).
         await expect(page.locator('#flib-yt-root .controls-bar')).toBeVisible();
+        await expect(page.locator('#flib-yt-root .video-topbar')).toBeHidden();
         // The panel is inside the fullscreen element, not cut out of it.
         expect(await page.evaluate(() => document.documentElement.contains(document.getElementById('flib-yt-root')) && document.documentElement.contains(document.getElementById('movie_player')))).toBe(true);
         await page.waitForTimeout(500);
@@ -1120,6 +1123,171 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(fsName).toBe(null);
         await expect.poll(flag).toBe(false);
         expect(await page.evaluate(() => history.length)).toBe(history0);
+    });
+
+    test('full screen: our panel at the bottom, the plates over the video above it (EN over RU), YouTube\'s bar hidden; Z swaps them; Esc puts all back', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await seekYoutube(page, 16.5);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
+        const fsName = () => page.evaluate(() => document.fullscreenElement?.nodeName ?? null);
+        const flag = () => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs') ?? null);
+        const ytBar = page.locator('#movie_player .ytp-chrome-bottom');
+        const workspace = page.locator('#flib-yt-root [data-workspace-bar]');
+        const panelSel = '#flib-yt-root .player-page';
+        await page.locator('#below h1').click();
+        await page.locator('#movie_player .ytp-fullscreen-button').click();
+        await expect.poll(fsName).toBe('HTML');
+        await expect.poll(flag).toBe(true);
+
+        // The panel is fixed at the bottom of the viewport; the progress strip is visible, the top bar and the rail are not.
+        await expect.poll(async () => await page.evaluate((sel) => {
+            const el = document.querySelector(sel);
+            if (el === null) { return null; }
+            return {position: getComputedStyle(el).position, bottom: Math.round(el.getBoundingClientRect().bottom), vh: window.innerHeight};
+        }, panelSel)).toEqual({position: 'fixed', bottom: VIEWPORT.height, vh: VIEWPORT.height});
+        await expect(page.locator('#flib-yt-root .controls-bar')).toBeVisible();
+        await expect(page.locator('#flib-yt-root .video-topbar')).toBeHidden();
+        await expect(page.locator('#flib-yt-root [data-testid="left-rail"]')).toBeHidden();
+        await expect(ytBar).toBeHidden();
+        await expect(workspace).toBeVisible();
+
+        // The plates: in the stage's .overlay (not in the band), over the video, above the panel's top, EN above RU, not intersecting.
+        await expect(page.locator('#flib-yt-root .player-stage .overlay [data-testid="yt-plate-stack"] .subtitle-overlay')).toHaveCount(2);
+        await expect(page.locator('#flib-yt-root [data-testid="yt-plate-band"]')).toBeHidden();
+        const plates = async () => {
+            await page.waitForTimeout(150);
+            return {
+                en: await rect(page, '#flib-yt-root .subtitle-overlay--l2'),
+                ru: await rect(page, '#flib-yt-root .subtitle-overlay--l1'),
+                panel: await rect(page, panelSel),
+                player: await rect(page, '#movie_player'),
+            };
+        };
+        /** @typedef {{x: number, y: number, width: number, height: number}} Box */
+        /**
+         * EN above RU, RU just above `floor` (the panel's top, or YouTube's bar's top), EN over the video.
+         * @param {{en: Box, ru: Box, player: Box}} m
+         * @param {number} floor
+         */
+        const expectStacked = (m, floor) => {
+            expect(m.en.y + m.en.height, 'EN above RU').toBeLessThanOrEqual(m.ru.y + 1);
+            expect(m.ru.y + m.ru.height, 'RU above the floor').toBeLessThanOrEqual(floor + 1);
+            expect(floor - (m.ru.y + m.ru.height), 'RU close to the floor').toBeLessThanOrEqual(40);
+            expect(m.en.y, 'EN over the video').toBeGreaterThanOrEqual(m.player.y);
+        };
+        await expect.poll(async () => {
+            const m = await plates();
+            return m.ru.y + m.ru.height <= m.panel.y + 1;
+        }, {message: 'RU above the panel'}).toBe(true);
+        const shown = await plates();
+        expectStacked(shown, shown.panel.y);
+        expect(await topAt(page, '#flib-yt-root .subtitle-overlay--l2'), 'EN plate on top').toBe('self');
+        expect(await topAt(page, '#flib-yt-root .subtitle-overlay--l1'), 'RU plate on top').toBe('self');
+        expect(await topAt(page, '#flib-yt-root [data-workspace-bar]'), 'our panel on top of the video').toBe('self');
+        // Word clicks still reach the copy.
+        await page.locator('#flib-yt-root .subtitle-l2 [data-word]', {hasText: /^coffee/}).click();
+        await expect(page.locator('[data-testid="word-popup"]')).toBeVisible();
+        await page.locator('[data-testid="word-popup"] .wp-close').click();
+        await page.waitForTimeout(150);
+        await shot(page, 't6-fs-panel.png');
+
+        // Z: the panel goes, YouTube's bar comes back and takes clicks; the plates go down to its top.
+        await page.keyboard.press('z');
+        await expect(workspace).toHaveCount(0);
+        await expect(ytBar).toBeVisible();
+        await expect(page.locator('#flib-yt-root .controls-bar')).toBeHidden();
+        await expect(page.locator('#flib-yt-root [data-testid="timeline-reopen"]')).toBeHidden();
+        const barTop = async () => (await rect(page, '#movie_player .ytp-chrome-bottom')).y;
+        await expect.poll(async () => {
+            const m = await plates();
+            return m.ru.y + m.ru.height <= (await barTop()) + 1 && m.ru.y > shown.ru.y + 10;
+        }, {message: 'RU above YouTube\'s bar and lower than before'}).toBe(true);
+        const hidden = await plates();
+        expectStacked(hidden, await barTop());
+        const hit = await page.locator('#movie_player .ytp-play-glyph').evaluate((el) => {
+            const b = el.getBoundingClientRect();
+            return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('.ytp-chrome-bottom') !== null;
+        });
+        expect(hit, 'YouTube\'s bar takes clicks').toBe(true);
+        await shot(page, 't6-fs-z.png');
+
+        // Z again: all back.
+        await page.keyboard.press('z');
+        await expect(workspace).toBeVisible();
+        await expect(ytBar).toBeHidden();
+        await expect(page.locator('#flib-yt-root .controls-bar')).toBeVisible();
+        await expect.poll(async () => Math.abs((await plates()).ru.y - shown.ru.y)).toBeLessThanOrEqual(1);
+
+        // Esc (or exitFullscreen if the browser keeps the key from automation): normal mode again.
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(500);
+        if ((await fsName()) !== null) { await page.evaluate(() => document.exitFullscreen()); }
+        await expect.poll(fsName).toBe(null);
+        await expect.poll(flag).toBe(false);
+        await expect(page.locator('#flib-yt-root [data-testid="yt-plate-band"] .subtitle-l2')).toHaveCount(1);
+        await expect(page.locator('#flib-yt-root [data-testid="yt-plate-band"] .subtitle-l1')).toHaveCount(1);
+        await expect(ytBar).toBeVisible();
+        expect(await page.evaluate(() => 'flibYtFsPanel' in document.documentElement.dataset)).toBe(false);
+        expect(await page.evaluate((sel) => getComputedStyle(/** @type {Element} */ (document.querySelector(sel))).position, panelSel)).not.toBe('fixed');
+        await page.evaluate(() => { window.scrollTo(0, 0); });
+        await expectStageOnPlayer(page, 'after full screen');
+    });
+
+    test('full screen: wrapped EN and RU plates grow upwards above the panel and do not intersect', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await seekYoutube(page, 16.5);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+        await page.locator('#below h1').click();
+        await page.keyboard.press('f');
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs') ?? null)).toBe(true);
+        await expect(page.locator('#flib-yt-root [data-testid="yt-plate-stack"] .subtitle-overlay')).toHaveCount(2);
+        // The click on the title scrolled the page; YouTube's full screen keeps the page scrollable: back to the player.
+        await page.evaluate(() => { window.scrollTo(0, 0); });
+        await page.waitForTimeout(200);
+        expect((await rect(page, '#movie_player')).y).toBe(0);
+        const enOne = await rect(page, '#flib-yt-root .subtitle-overlay--l2');
+        const ruOne = await rect(page, '#flib-yt-root .subtitle-overlay--l1');
+        const longEn = 'Notice how could really use works as one piece, you hear it, you repeat it, and you keep it for good, so say it out loud again and again until it feels natural, and then once more for luck.';
+        const longRu = 'Заметьте, что «could really use» работает как одно целое: вы слышите это, повторяете и запоминаете это надолго, так что повторяйте вслух снова и снова, пока это не станет звучать естественно, и ещё разок на удачу.';
+        // The same trick as the normal-mode wrap test: the text of the plates set in place while the video is paused.
+        await page.evaluate(([e, r]) => {
+            for (const [sel, text] of [['.subtitle-l2', e], ['.subtitle-l1', r]]) {
+                const el = document.querySelector(`#flib-yt-root ${sel}`);
+                if (el === null) { throw new Error(`no ${sel}`); }
+                const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+                let first = true;
+                for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+                    n.nodeValue = first ? text : '';
+                    first = false;
+                }
+            }
+        }, [longEn, longRu]);
+        await page.waitForTimeout(200);
+        const en = await rect(page, '#flib-yt-root .subtitle-overlay--l2');
+        const ru = await rect(page, '#flib-yt-root .subtitle-overlay--l1');
+        const panel = await rect(page, '#flib-yt-root .player-page');
+        const player = await rect(page, '#movie_player');
+        expect(en.height, 'EN wraps').toBeGreaterThan(enOne.height * 1.5);
+        expect(ru.height, 'RU wraps').toBeGreaterThan(ruOne.height * 1.5);
+        // The stack grows upwards: RU keeps its bottom, EN goes up.
+        expect(Math.abs((ru.y + ru.height) - (ruOne.y + ruOne.height)), 'RU keeps its bottom').toBeLessThanOrEqual(1);
+        expect(en.y, 'EN goes up').toBeLessThan(enOne.y - 10);
+        expect(en.y + en.height, 'EN above RU').toBeLessThanOrEqual(ru.y + 1);
+        expect(ru.y + ru.height, 'RU above the panel').toBeLessThanOrEqual(panel.y + 1);
+        expect(en.y, 'EN over the video').toBeGreaterThanOrEqual(player.y);
+        await shot(page, 't6-fs-wrap.png');
+        await page.evaluate(() => document.exitFullscreen());
     });
 
     test('fonts come from the extension; no font request fails', async ({stand}) => {

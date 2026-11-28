@@ -95,11 +95,64 @@
 
 /*
  * Normal mode: no top bar and no progress strip; the left menu (yt/YtRail.tsx) holds their controls.
- * In YouTube's full screen (data-yt-fs on the container, fs-flag.ts) both come back inside it. Written
- * already scoped: the rule names the container itself.
+ * In YouTube's full screen (data-yt-fs on the container, fs-flag.ts) the progress strip comes back, the top
+ * bar stays hidden and the left menu goes (spec «Полный экран»). Written already scoped: the rules name the
+ * container itself.
  */
-:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .video-topbar,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root .video-topbar {
+  display: none;
+}
+
 :where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .controls-bar {
+  display: none;
+}
+
+/*
+ * YouTube's full screen: our panel (the copy's .player-page without the left menu: progress strip, timeline,
+ * bottom buttons) is pinned to the bottom of the screen over the video. stage.ts ends the stage at its top,
+ * so the plates sit just above it; yt/fs-chrome.ts hides YouTube's own bar meanwhile (our strip does its
+ * job). position: fixed makes the panel a stacking context; z-index 1000 is the stage's (below), so the stage
+ * inside it stays above YouTube's player and the copy's overlays inside it (timeline bar 1005, drawers
+ * 1070/1071, word window 1080) keep their order over the stage.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs] [data-testid='left-rail'] {
+  display: none;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs] .player-page {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+}
+
+/*
+ * The settings drawer and «Чат: Видео» are absolute in .fs-root (top under the top bar, down to its bottom);
+ * with .fs-root pinned to the bottom of the screen they would be squeezed into the panel. In full screen they
+ * take the right edge of the screen instead.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs] .settings-drawer,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs] .video-chat-panel {
+  position: fixed;
+  top: 0;
+}
+
+/*
+ * Z in full screen (the copy's timelineCollapsed: no timeline workspace, so no data-yt-fs-panel from
+ * yt/fs-chrome.ts): the whole panel goes and YouTube's bar comes back. What the copy leaves in the panel
+ * (progress strip, «▸ Таймлайн», route info, notes) would cover the bar: hidden, and the panel's own box
+ * takes no room. The stage inside stays (it is position: fixed itself).
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs]:not([data-yt-fs-panel]) .player-page {
+  padding: 0;
+  background: transparent;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs]:not([data-yt-fs-panel]) .player-page > :not(.fs-root),
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs]:not([data-yt-fs-panel]) .fs-root > .controls-bar,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs]:not([data-yt-fs-panel]) .fs-root > .timeline-reopen,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs]:not([data-yt-fs-panel]) .fs-root > .plv2-info {
   display: none;
 }
 

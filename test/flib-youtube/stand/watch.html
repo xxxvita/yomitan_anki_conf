@@ -80,6 +80,14 @@ ytd-app, ytd-page-manager, ytd-watch-flexy { display: block; }
 ytd-watch-flexy[theater] #full-bleed-container { display: block; height: min(calc(100vw * 9 / 16), calc(100vh - 169px)); min-height: 480px; }
 ytd-watch-flexy[theater] #full-bleed-container #player-container { height: 100%; }
 ytd-watch-flexy[theater] #full-bleed-container #movie_player { border-radius: 0; }
+/* YouTube's full screen (<html> is the fullscreen element): the masthead goes, the player fills the screen at
+   the top of the page (YouTube moves it into the full-bleed container, as for theater), the page below
+   still scrolls. */
+ytd-app[masthead-hidden] #masthead { display: none; }
+ytd-watch-flexy[fullscreen] #full-bleed-container { display: block; height: 100vh; min-height: 0; }
+ytd-watch-flexy[fullscreen] #full-bleed-container #player-container { height: 100%; }
+ytd-watch-flexy[fullscreen] #full-bleed-container #movie_player { border-radius: 0; }
+ytd-watch-flexy[fullscreen] #player { display: none; }
 #columns { display: flex; gap: 24px; max-width: 1754px; margin: 0 auto; padding: 24px 24px 0; box-sizing: border-box; }
 #primary { flex: 1 1 auto; min-width: 0; max-width: 1280px; }
 #secondary { flex: 0 0 402px; }
@@ -281,6 +289,15 @@ ytd-watch-flexy[theater] #player { display: none; }
         log.requestFullscreen++;
         return nativeRequestFullscreen.call(this, options);
     };
+    // The page's full-screen layout, as YouTube's: `fullscreen` on ytd-watch-flexy, the masthead hidden,
+    // the player container in the full-bleed container (back where it was on exit).
+    document.addEventListener('fullscreenchange', () => {
+        const on = document.fullscreenElement !== null;
+        flexy.toggleAttribute('fullscreen', on);
+        document.querySelector('ytd-app').toggleAttribute('masthead-hidden', on);
+        const home = on || flexy.hasAttribute('theater') ? document.getElementById('full-bleed-container') : document.getElementById('player');
+        if (playerContainer.parentElement !== home) { home.append(playerContainer); }
+    });
     player.querySelector('.ytp-fullscreen-button').addEventListener('click', () => {
         if (document.fullscreenElement) {
             void document.exitFullscreen();

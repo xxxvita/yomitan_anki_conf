@@ -39,9 +39,20 @@
 // resize, theater, mini-player, big mode), any scroll (capture: the page or an inner scroller), a
 // window resize, and attribute changes of ytd-watch-flexy (theater/fullscreen; YouTube may move the
 // player first and resize it later, so once now and once on the next frame).
+//
+// YouTube's full screen (`data-yt-fs` on the container, fs-flag.ts): layer.css pins our panel (the copy's
+// `.player-page`: progress strip, timeline, buttons) to the bottom of the viewport over the video, and
+// fs-chrome.ts hides YouTube's bar while the panel is shown. The stage then covers the player down to the
+// top of our panel (no control-bar gap: the bar is hidden), so the plates at the bottom of its .overlay
+// sit just above the panel. With the panel hidden (Z, the copy's timelineCollapsed: no
+// `[data-workspace-bar]`) YouTube's bar is back and the stage ends at the bar's top as in normal mode.
+// The panel's size is followed with the same ResizeObserver; the flag with the same MutationObserver.
 
 const WATCH_ATTRIBUTES = ['theater', 'fullscreen', 'full-bleed-player', 'class'];
 const CONTROLS = '.ytp-chrome-bottom';
+const PANEL = '.player-page';
+const PANEL_SHOWN = '[data-workspace-bar]';
+const FS_FLAG = 'data-yt-fs';
 
 /** The bar's top edge in the player's layout box (px from the player's top), or null if not laid out in it. */
 function barTopInPlayer(player: Element, bar: HTMLElement): number | null {
@@ -56,6 +67,13 @@ function barTopInPlayer(player: Element, bar: HTMLElement): number | null {
     return el === player ? top : null;
 }
 
+/** In YouTube's full screen with our panel shown: the viewport top of the panel; otherwise null. */
+function fullscreenPanelTop(host: HTMLElement): number | null {
+    if (!host.hasAttribute(FS_FLAG) || host.querySelector(PANEL_SHOWN) === null) { return null; }
+    const panel = host.querySelector(PANEL);
+    return panel !== null ? panel.getBoundingClientRect().top : null;
+}
+
 /** Places the stage; returns the bar's distance from the player's bottom as measured now (or the kept one). */
 function place(host: HTMLElement, player: Element, gap: number | null): number | null {
     const r = player.getBoundingClientRect();
@@ -66,7 +84,10 @@ function place(host: HTMLElement, player: Element, gap: number | null): number |
         const top = barTopInPlayer(player, bar);
         if (top !== null && top > 0 && top < layoutHeight) { kept = layoutHeight - top; }
     }
-    const height = kept !== null && kept > 0 && kept < r.height ? r.height - kept : r.height;
+    const panelTop = fullscreenPanelTop(host);
+    const height = panelTop !== null ?
+        Math.max(0, Math.min(r.height, panelTop - r.top)) :
+        (kept !== null && kept > 0 && kept < r.height ? r.height - kept : r.height);
     const s = host.style;
     s.setProperty('--flib-yt-stage-left', `${r.left}px`);
     s.setProperty('--flib-yt-stage-top', `${r.top}px`);
@@ -86,17 +107,22 @@ export function syncStage(host: HTMLElement, player: Element, win: Window = wind
     const MO = (win as unknown as {MutationObserver: typeof MutationObserver}).MutationObserver;
     /** The bar's last measured distance from the player's bottom (null: never measured). */
     let gap: number | null = null;
-    // The bar is observed for size too; YouTube may replace it (re-observed when another node is found).
+    // The bar and our panel are observed for size too; YouTube may replace the bar and React the panel
+    // (re-observed when another node is found).
     let observedBar: Element | null = null;
+    let observedPanel: Element | null = null;
     let stopped = false;
+    const follow = (node: Element | null, observed: Element | null): Element | null => {
+        if (node !== observed) {
+            if (observed !== null) { resize.unobserve(observed); }
+            if (node !== null) { resize.observe(node); }
+        }
+        return node;
+    };
     const update = () => {
         if (stopped) { return; }
-        const bar = player.querySelector(CONTROLS);
-        if (bar !== observedBar) {
-            if (observedBar !== null) { resize.unobserve(observedBar); }
-            if (bar !== null) { resize.observe(bar); }
-            observedBar = bar;
-        }
+        observedBar = follow(player.querySelector(CONTROLS), observedBar);
+        observedPanel = follow(host.querySelector(PANEL), observedPanel);
         gap = place(host, player, gap);
     };
     const resize = new (win as unknown as {ResizeObserver: typeof ResizeObserver}).ResizeObserver(() => { update(); });
@@ -112,6 +138,7 @@ export function syncStage(host: HTMLElement, player: Element, win: Window = wind
     const flexy = player.closest('ytd-watch-flexy') ?? doc.querySelector('ytd-watch-flexy');
     const mutations = new MO(updateNowAndNextFrame);
     if (flexy !== null) { mutations.observe(flexy, {attributes: true, attributeFilter: WATCH_ATTRIBUTES}); }
+    mutations.observe(host, {attributes: true, attributeFilter: [FS_FLAG]});
     return () => {
         stopped = true;
         resize.disconnect();

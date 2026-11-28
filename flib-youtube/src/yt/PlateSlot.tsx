@@ -18,8 +18,10 @@
 // <YtPlateSlot> and renders <YtPlateBand/> after PlayerRoot). Normal mode: the plates are portaled into
 // the band under the player, so they never cover YouTube's video. In YouTube's full screen
 // (`data-yt-fs` on #flib-yt-root, fs-flag.ts) the band is not shown and the plates stay where the copy
-// renders them, in the stage's .overlay over the video.
-import {useLayoutEffect, useRef, useSyncExternalStore, type ReactNode} from 'react';
+// renders them, in the stage's .overlay over the video, inside a stack (the same column, EN above RU) held
+// at the bottom of the overlay: the stage ends at the top of our panel there (stage.ts), so the plates sit
+// just above it and never overlap each other. The copy's drag is off in both (spec «Решения строителя»).
+import {useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type RefObject} from 'react';
 import {createPortal} from 'react-dom';
 import './plates.css';
 
@@ -76,6 +78,28 @@ function stop(event: {stopPropagation: () => void}): void {
     event.stopPropagation();
 }
 
+/** Native capture listener on a node that holds the plates: the copy's drag (onMouseDown) never starts. */
+function useNoDrag(): RefObject<HTMLDivElement> {
+    const ref = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const node = ref.current;
+        if (node === null) { return; }
+        node.addEventListener('mousedown', stop, true);
+        return () => { node.removeEventListener('mousedown', stop, true); };
+    }, []);
+    return ref;
+}
+
+/**
+ * Full screen: the plates in place, in one column at the bottom of the stage's .overlay (plates.css).
+ */
+function YtPlateStack({children, mode}: {children?: ReactNode, mode: SubtitleMode}) {
+    const ref = useNoDrag();
+    return (
+        <div ref={ref} className="flib-yt-plates-fs" data-testid="yt-plate-stack" data-sub-mode={mode}>{children}</div>
+    );
+}
+
 /**
  * The band under the player the plates are shown in.
  */
@@ -100,7 +124,7 @@ export function YtPlateBand() {
 }
 
 /**
- * Renders the plates into the band; in YouTube's full screen, or without a band, in place.
+ * Renders the plates into the band; in YouTube's full screen in place in a stack; without a band in place.
  */
 export function YtPlateSlot({children, mode = 'l2l1'}: {children?: ReactNode, mode?: SubtitleMode}) {
     const fullscreen = useSyncExternalStore(subscribeFs, getFs, () => false);
@@ -110,6 +134,7 @@ export function YtPlateSlot({children, mode = 'l2l1'}: {children?: ReactNode, mo
         if (band === null) { return; }
         band.dataset.subMode = mode;
     }, [band, mode]);
-    if (!fullscreen && band !== null) { return createPortal(children, band); }
+    if (fullscreen) { return <YtPlateStack mode={mode}>{children}</YtPlateStack>; }
+    if (band !== null) { return createPortal(children, band); }
     return <>{children}</>;
 }

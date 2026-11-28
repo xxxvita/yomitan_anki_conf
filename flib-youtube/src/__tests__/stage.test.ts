@@ -261,6 +261,99 @@ describe('syncStage: YouTube\'s control bar stays clickable (I3, N1)', () => {
     });
 });
 
+describe('syncStage in YouTube\'s full screen (data-yt-fs): the stage ends at our panel, or at YouTube\'s bar when the panel is hidden', () => {
+    beforeEach(() => {
+        FakeResizeObserver.instances = [];
+        vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        document.body.innerHTML = '';
+    });
+
+    function layout(el: HTMLElement, box: {parent: Element | null, top: number, height: number}) {
+        Object.defineProperty(el, 'offsetParent', {configurable: true, get: () => box.parent});
+        Object.defineProperty(el, 'offsetTop', {configurable: true, get: () => box.top});
+        Object.defineProperty(el, 'offsetHeight', {configurable: true, get: () => box.height});
+        return box;
+    }
+
+    /** A viewport-sized player (1440x900) with YouTube's bar (54 px), and the copy's .player-page holding the stage. */
+    function fullscreenPage() {
+        const p = page();
+        const chrome = document.createElement('div');
+        chrome.className = 'ytp-chrome-bottom';
+        p.player.append(chrome);
+        setRect(p.player, {left: 0, top: 0, width: 1440, height: 900});
+        layout(p.player, {parent: document.body, top: 0, height: 900});
+        const box = layout(chrome, {parent: p.player, top: 900 - 54, height: 54});
+        // Our panel: .player-page, position: fixed at the bottom of the viewport in full screen (layer.css).
+        const panel = document.createElement('div');
+        panel.className = 'player-page';
+        panel.append(p.stage);
+        const workspace = document.createElement('div');
+        workspace.setAttribute('data-workspace-bar', '');
+        panel.append(workspace);
+        p.host.append(panel);
+        setRect(panel, {left: 0, top: 900 - 300, width: 1440, height: 300});
+        return {...p, chrome, box, panel, workspace};
+    }
+
+    it('with the flag and a panel 300 px high the stage is the player height minus 300 (no control-bar gap)', () => {
+        const {player, host} = fullscreenPage();
+        host.dataset.ytFs = '';
+        const stop = syncStage(host, player);
+        expect(placed(host)).toEqual({left: 0, top: 0, width: 1440, height: 900 - 300});
+        stop();
+    });
+
+    it('with the panel collapsed (Z: no workspace bar) the stage is the player height minus YouTube\'s bar', () => {
+        const {player, host, workspace, panel} = fullscreenPage();
+        host.dataset.ytFs = '';
+        workspace.remove();
+        setRect(panel, {left: 0, top: 900, width: 1440, height: 0});
+        const stop = syncStage(host, player);
+        expect(placed(host).height).toBe(900 - 54);
+        stop();
+    });
+
+    it('follows the flag, the panel\'s size (ResizeObserver) and Z', async () => {
+        const {player, host, panel, workspace, box} = fullscreenPage();
+        const stop = syncStage(host, player);
+        expect(placed(host).height, 'normal mode: up to the bar').toBe(900 - 54);
+        // YouTube's full screen: the flag (fs-flag.ts); our panel hides YouTube's bar (fs-chrome.ts).
+        box.parent = null;
+        host.dataset.ytFs = '';
+        await vi.waitFor(() => { expect(placed(host).height).toBe(600); });
+        // The panel grows (a wrapped cue in the timeline, the shadowing row ...).
+        setRect(panel, {left: 0, top: 900 - 340, width: 1440, height: 340});
+        FakeResizeObserver.resize(panel);
+        expect(placed(host).height).toBe(560);
+        // Z: the workspace goes, YouTube's bar comes back.
+        workspace.remove();
+        setRect(panel, {left: 0, top: 900, width: 1440, height: 0});
+        box.parent = player;
+        FakeResizeObserver.resize(panel);
+        expect(placed(host).height).toBe(900 - 54);
+        // Out of full screen: the bar again.
+        delete host.dataset.ytFs;
+        await vi.waitFor(() => { expect(placed(host).height).toBe(900 - 54); });
+        stop();
+    });
+
+    it('a panel whose top is below the player\'s bottom leaves the full player; one above the player\'s top leaves nothing', () => {
+        const {player, host} = fullscreenPage();
+        host.dataset.ytFs = '';
+        setRect(player, {left: 0, top: 0, width: 1440, height: 500});
+        const stop = syncStage(host, player);
+        expect(placed(host).height).toBe(500);
+        setRect(player, {left: 0, top: 700, width: 1440, height: 500});
+        FakeResizeObserver.resize(player);
+        expect(placed(host).height).toBe(0);
+        stop();
+    });
+});
+
 describe('startStageSync', () => {
     beforeEach(() => {
         FakeResizeObserver.instances = [];
