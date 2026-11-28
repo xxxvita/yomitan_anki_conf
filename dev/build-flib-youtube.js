@@ -22,6 +22,8 @@ import {fileURLToPath} from 'url';
 import postcss from 'postcss';
 import {collectKeyframeNames, findUnprefixedAnimations, scopeCss} from './flib-css-scope.js';
 import {parseJson} from './json.js';
+import {createPatchPlugin} from './flib-youtube-patches.js';
+import {patches, swaps} from '../flib-youtube/patches/index.mjs';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoDir = path.join(dirname, '..');
@@ -30,6 +32,12 @@ const layerDir = path.join(repoDir, 'flib-youtube', 'src');
 const defaultOutDir = path.join(repoDir, 'ext', 'lib', 'flib-youtube');
 const wrapperPath = path.join(layerDir, 'env', 'react-dom.ts');
 const realReactDomDir = path.join(repoDir, 'node_modules', 'react-dom') + path.sep;
+
+/**
+ * The build-time patches of the copy; first in `plugins` of both builds (esbuild runs the first matching onLoad).
+ * @returns {import('esbuild').Plugin}
+ */
+const patchPlugin = () => createPatchPlugin({siteSrc: path.join(siteDir, 'src'), patches, swaps});
 
 const SCOPE = '#flib-yt-root';
 const PORTAL = '#flib-yt-portals';
@@ -244,7 +252,7 @@ export async function buildFlibYoutube({outdir = defaultOutDir} = {}) {
         // entry.tsx starts itself only in the bundle; tests import it without side effects.
         define: {...FLIB_YT_DEFINE, __FLIB_YT_PANEL_AUTOSTART__: 'true', __FLIB_YT_FONT_FACES__: FONT_FACES_PLACEHOLDER},
         alias: {'flib-site': path.join(siteDir, 'src')},
-        plugins: [createPanelPlugin(outdir, fonts, keyframes)],
+        plugins: [patchPlugin(), createPanelPlugin(outdir, fonts, keyframes)],
         // Written below, after the font rules (known only at the end of the build) replace the placeholder.
         write: false,
     });
@@ -330,6 +338,7 @@ export async function buildFlibYoutubeParityHarness({outdir = PARITY_HARNESS_OUT
         jsx: 'automatic',
         define: FLIB_YT_DEFINE,
         alias: {'flib-site': path.join(siteDir, 'src')},
+        plugins: [patchPlugin()],
         loader: {'.png': 'file', '.webp': 'file', '.woff2': 'file', '.woff': 'file'},
         assetNames: '[name]-[hash]',
         // The spec serves `outdir` at https://flib.club/__parity/.

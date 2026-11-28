@@ -90,6 +90,9 @@ Sources:
   byte at commit `8799b6c6f30a155f6af8ee1251a8fb156ea6d8ab`. `SOURCE.json` lists
   the SHA-256 of every file; `node dev/flib-site-sync.js --check` verifies them.
   Nobody edits this directory by hand.
+- `flib-youtube/patches/`: the YouTube-only changes of the copy are build patches (text patches and
+  module swaps, applied by `dev/flib-youtube-patches.js`); the copy stays verbatim, and a sync
+  that breaks a patch fails the build.
 - `flib-youtube/src/`: the layer that runs the copy on youtube.com (the page
   script, the key gate, the fixed set of commands, storage and `/api` through
   the background).
