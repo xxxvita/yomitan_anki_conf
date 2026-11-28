@@ -541,6 +541,42 @@ describe('page-world bridge: idle until subscribed, stop command (C1, M1)', () =
         expect(posted.length - before).toBeLessThanOrEqual(13);
     });
 
+    it('the fullscreen command clicks YouTube\'s own button synchronously; without one it fullscreens <html>; in full screen it exits', () => {
+        const mp = makeMoviePlayer();
+        const button = document.createElement('button');
+        button.className = 'ytp-fullscreen-button';
+        const clicks = vi.fn();
+        button.addEventListener('click', clicks);
+        mp.el.appendChild(button);
+        document.body.appendChild(mp.el);
+        const docAny = document as unknown as {fullscreenElement: Element | null, exitFullscreen?: () => Promise<void>};
+        const htmlAny = document.documentElement as unknown as {requestFullscreen?: () => Promise<void>};
+        const request = vi.fn(() => Promise.resolve());
+        const exit = vi.fn(() => Promise.resolve());
+        htmlAny.requestFullscreen = request;
+        docAny.exitFullscreen = exit;
+        let fsEl: Element | null = null;
+        Object.defineProperty(document, 'fullscreenElement', {configurable: true, get: () => fsEl});
+        try {
+            begin();
+            command({name: 'fullscreen'});
+            expect(clicks).toHaveBeenCalledTimes(1);
+            expect(request).not.toHaveBeenCalled();
+            button.remove();
+            command({name: 'fullscreen'});
+            expect(clicks).toHaveBeenCalledTimes(1);
+            expect(request).toHaveBeenCalledTimes(1);
+            fsEl = document.documentElement;
+            command({name: 'fullscreen'});
+            expect(exit).toHaveBeenCalledTimes(1);
+            expect(request).toHaveBeenCalledTimes(1);
+        } finally {
+            delete (document as unknown as Record<string, unknown>).fullscreenElement;
+            delete htmlAny.requestFullscreen;
+            delete docAny.exitFullscreen;
+        }
+    });
+
     it('a forged handle on window does not stop a new bridge from starting', () => {
         const mp = makeMoviePlayer();
         document.body.appendChild(mp.el);

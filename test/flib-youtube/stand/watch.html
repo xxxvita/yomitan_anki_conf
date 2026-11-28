@@ -29,10 +29,11 @@ window.addEventListener('keydown', (e) => {
             if (p.getPlayerState() === 1) { p.pauseVideo(); } else { p.playVideo(); }
             break;
         case 'f':
+            // YouTube's full screen is <html>, not #movie_player (measured on youtube.com).
             if (document.fullscreenElement) {
                 void document.exitFullscreen();
             } else {
-                void p.requestFullscreen();
+                void document.documentElement.requestFullscreen();
             }
             break;
         case 'm':
@@ -140,6 +141,7 @@ ytd-watch-flexy[theater] #player { display: none; }
                       <div class="ytp-progress"><b></b></div>
                       <span class="ytp-play-glyph"></span>
                       <span class="ytp-time-display">0:00 / 0:00</span>
+                      <button class="ytp-fullscreen-button" type="button" title="Full screen"></button>
                     </div>
                   </div>
                 </div>
@@ -272,11 +274,20 @@ ytd-watch-flexy[theater] #player { display: none; }
         }
         domRemove.call(this, name, fn, options);
     };
+    // YouTube's full screen button and its F key make <html> the fullscreen element (measured on
+    // youtube.com), so the player and the extension's panel both stay inside it.
     const nativeRequestFullscreen = Element.prototype.requestFullscreen;
-    player.requestFullscreen = function(options) {
+    document.documentElement.requestFullscreen = function(options) {
         log.requestFullscreen++;
         return nativeRequestFullscreen.call(this, options);
     };
+    player.querySelector('.ytp-fullscreen-button').addEventListener('click', () => {
+        if (document.fullscreenElement) {
+            void document.exitFullscreen();
+        } else {
+            void document.documentElement.requestFullscreen();
+        }
+    });
 
     // Ads: `ad-showing` on #movie_player and the ad clip in the same <video>, as YouTube does.
     // The raw player API then reports the ad's time and duration; the extension must not use them.

@@ -833,29 +833,39 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Попробуйте тот же приём со своим любимым сериалом/);
     });
 
-    test('F twice: YouTube full screen once in, once out; ⛶ of the panel: full screen of #movie_player', async ({stand}) => {
+    test('F twice: YouTube full screen (<html>) once in, once out; ⛶ of the panel: the same; #flib-yt-root has data-yt-fs exactly while in it', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
         await page.evaluate(() => {
             window.standFsLog = [];
-            document.addEventListener('fullscreenchange', () => { window.standFsLog.push(document.fullscreenElement?.id ?? null); });
+            document.addEventListener('fullscreenchange', () => { window.standFsLog.push(document.fullscreenElement?.nodeName ?? null); });
         });
+        const fsName = () => page.evaluate(() => document.fullscreenElement?.nodeName ?? null);
+        const flag = () => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs') ?? null);
+        const history0 = await page.evaluate(() => history.length);
+        expect(await flag()).toBe(false);
         await page.locator('#below h1').click();
         await page.keyboard.press('f');
-        await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id ?? null)).toBe('movie_player');
+        await expect.poll(fsName).toBe('HTML');
+        await expect.poll(flag).toBe(true);
+        // The panel is inside the fullscreen element, not cut out of it.
+        expect(await page.evaluate(() => document.documentElement.contains(document.getElementById('flib-yt-root')) && document.documentElement.contains(document.getElementById('movie_player')))).toBe(true);
         await page.waitForTimeout(500);
         await page.keyboard.press('f');
-        await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id ?? null)).toBe(null);
+        await expect.poll(fsName).toBe(null);
+        await expect.poll(flag).toBe(false);
         await page.waitForTimeout(500);
-        expect(await page.evaluate(() => window.standFsLog)).toEqual(['movie_player', null]);
+        expect(await page.evaluate(() => window.standFsLog)).toEqual(['HTML', null]);
         expect(await page.evaluate(() => window.stand.log.requestFullscreen)).toBe(1);
 
-        const history0 = await page.evaluate(() => history.length);
         await page.locator('#flib-yt-root [data-testid="cb-fs-btn"]').click();
-        await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id ?? null)).toBe('movie_player');
+        await expect.poll(fsName).toBe('HTML');
+        await expect.poll(flag).toBe(true);
         expect(await page.evaluate(() => history.length)).toBe(history0);
         await page.evaluate(() => document.exitFullscreen());
+        await expect.poll(flag).toBe(false);
+        expect(await page.evaluate(() => history.length)).toBe(history0);
     });
 
     test('fonts come from the extension; no font request fails', async ({stand}) => {

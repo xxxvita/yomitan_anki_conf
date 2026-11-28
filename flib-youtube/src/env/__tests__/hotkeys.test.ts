@@ -622,7 +622,7 @@ describe('with the copied PlayerPage', () => {
             const early: string[] = [];
             document.addEventListener('keydown', (e) => { early.push(e.key); }, {signal: signal()});
             const youtube = youtubeListeners();
-            const {handle} = await startLayer();
+            const {handle, bridge} = await startLayer();
             await shownWithAdapter(handle);
             // The copy's own listener of the same kind, added while the panel is mounted.
             const late: string[] = [];
@@ -649,9 +649,11 @@ describe('with the copied PlayerPage', () => {
             await sleep(30);
             expect(calls).toEqual([]);
 
-            // The copy's ⛶ button keeps the redirect to YouTube's player (env/fullscreen.ts).
+            // The copy's ⛶ button asks the bridge for YouTube's own full screen (env/fullscreen.ts).
+            const marked = bridge.commands.length;
             ($('#flib-yt-root [data-testid="cb-fs-btn"]') as HTMLButtonElement).click();
-            expect(calls).toEqual([document.getElementById('movie_player')]);
+            expect(bridge.commands.slice(marked)).toEqual([{name: 'fullscreen'}]);
+            expect(calls).toEqual([]);
 
             // Panel hidden: nothing changes - every listener left of ours gets F.
             handle.hide();

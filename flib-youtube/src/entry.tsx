@@ -51,6 +51,7 @@ import {createFlibFetch, createFlibSendBeacon, type ProxyRequest, type ProxyResp
 import {chromeRuntimeStorageBackend, createSyncStorage, preloadSyncStorage, type StorageBackend} from './env/storage';
 import {createWindowBridgeClient, installFakeYT, type BridgeClient} from './env/yt-fake';
 import {interceptSiteLinks, openOnSite} from './OpenOnSite';
+import {trackYoutubeFullscreen} from './fs-flag';
 import {startStageSync} from './stage';
 
 export {CONTAINER_ID, PORTALS_ID, STORAGE_PREFIX};
@@ -130,6 +131,7 @@ type Mounted = {
     portals: HTMLElement,
     unrender: () => void,
     stopStage: () => void,
+    stopFsFlag: () => void,
 };
 
 /**
@@ -203,7 +205,7 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
             stopFonts = installFonts(doc, deps.fontFaces ?? FONT_FACES, deps.getURL ?? ((p) => chrome.runtime.getURL(p)));
             stopFullscreen = installFullscreenRedirect(win, {
                 isSource: (el) => el.classList.contains('fs-root') && el.closest(`#${CONTAINER_ID}`) !== null,
-                target: () => doc.getElementById('movie_player'),
+                request: () => { bridge.command({name: 'fullscreen'}); },
             });
             panel = mod;
             return true;
@@ -229,6 +231,7 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
             // so none of its timers can reach the player afterwards.
             m.unrender();
             m.stopStage();
+            m.stopFsFlag();
             m.container.remove();
             m.portals.remove();
         }
@@ -291,7 +294,8 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
         subscribed = true;
         const unrender = panel.renderPanel(container, entry, home, open);
         const stopStage = startStageSync(container, doc);
-        mounted = {videoId, container, portals, unrender, stopStage};
+        const stopFsFlag = trackYoutubeFullscreen(container, doc);
+        mounted = {videoId, container, portals, unrender, stopStage, stopFsFlag};
     };
 
     const onNavigate = () => { sync(); };

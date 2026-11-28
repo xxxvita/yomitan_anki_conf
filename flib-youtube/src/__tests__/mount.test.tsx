@@ -461,66 +461,41 @@ describe('Review Focus 2: hiding during the A-B countdown', () => {
 });
 
 describe('full screen', () => {
-    it('requestFullscreen of the copy\'s .fs-root goes to #movie_player', async () => {
+    it('requestFullscreen of the copy\'s .fs-root asks the bridge for YouTube\'s own full screen; the original is never called on it', async () => {
         const calls: Element[] = [];
         const proto = Element.prototype as unknown as {requestFullscreen?: unknown};
         const had = Object.prototype.hasOwnProperty.call(proto, 'requestFullscreen');
         const original = proto.requestFullscreen;
         proto.requestFullscreen = function requestFullscreen(this: Element) { calls.push(this); return Promise.resolve(); };
+        const push = vi.spyOn(history, 'pushState');
         try {
-            const {handle} = await start();
+            const {handle, bridge} = await start();
             handle.show();
             await shown();
             // The copy's hotkey needs the adapter; wait for the plate (adapter + subtitles are in).
             await vi.waitFor(() => { expect($('#flib-yt-root [data-testid="subtitle-overlay"]')).not.toBeNull(); });
             // ⛶ (VideoControlsBar.tsx:119) -> FullscreenContainer.toggleFullscreen -> .fs-root.requestFullscreen.
             // (The F key is YouTube's alone while the panel is shown: env/hotkeys.ts.)
+            const before = bridge.commands.filter((c) => c.name === 'fullscreen').length;
             click($('#flib-yt-root [data-testid="cb-fs-btn"]') as HTMLElement);
-            expect(calls).toEqual([document.getElementById('movie_player')]);
+            expect(bridge.commands.filter((c) => c.name === 'fullscreen').length).toBe(before + 1);
+            expect(calls).toEqual([]);
+            await sleep(30);
+            // The promise never settles: the copy stays in mode 'off', nothing is pushed on YouTube's history.
+            expect(push).not.toHaveBeenCalled();
+            expect($('#flib-yt-root [data-testid="fs-root"]')?.getAttribute('data-fs-mode')).toBe('off');
+            expect($('#flib-yt-root .fs-pseudo')).toBeNull();
+            // The next ⛶ simply asks again.
+            click($('#flib-yt-root [data-testid="cb-fs-btn"]') as HTMLElement);
+            expect(bridge.commands.filter((c) => c.name === 'fullscreen').length).toBe(before + 2);
             // Other elements, even with the same class, are untouched.
             const other = document.createElement('div');
             other.className = 'fs-root';
             document.body.append(other);
             void (other as unknown as {requestFullscreen(): Promise<void>}).requestFullscreen();
-            expect(calls[1]).toBe(other);
+            expect(calls).toEqual([other]);
             handle.stop();
             expect(proto.requestFullscreen).not.toBe(undefined);
-        } finally {
-            if (had) { proto.requestFullscreen = original; } else { delete proto.requestFullscreen; }
-        }
-    });
-});
-
-describe('full screen refused', () => {
-    it('a rejected request leaves the copy in mode off: no history.pushState, nothing written', async () => {
-        const calls: Element[] = [];
-        const proto = Element.prototype as unknown as {requestFullscreen?: unknown};
-        const had = Object.prototype.hasOwnProperty.call(proto, 'requestFullscreen');
-        const original = proto.requestFullscreen;
-        proto.requestFullscreen = function requestFullscreen(this: Element) {
-            calls.push(this);
-            return Promise.reject(new TypeError('Permissions check failed'));
-        };
-        const push = vi.spyOn(history, 'pushState');
-        const back = vi.spyOn(history, 'back');
-        try {
-            const {handle} = await start();
-            handle.show();
-            await shown();
-            await vi.waitFor(() => { expect($('#flib-yt-root [data-testid="subtitle-overlay"]')).not.toBeNull(); });
-            const f = () => click($('#flib-yt-root [data-testid="cb-fs-btn"]') as HTMLElement);
-            f();
-            await sleep(30);
-            expect(calls).toEqual([document.getElementById('movie_player')]);
-            expect(push).not.toHaveBeenCalled();
-            expect(back).not.toHaveBeenCalled();
-            expect($('#flib-yt-root [data-testid="fs-root"]')?.getAttribute('data-fs-mode')).toBe('off');
-            expect($('#flib-yt-root .fs-pseudo')).toBeNull();
-            // The next ⛶ simply tries again.
-            f();
-            await sleep(30);
-            expect(calls.length).toBe(2);
-            expect(push).not.toHaveBeenCalled();
         } finally {
             if (had) { proto.requestFullscreen = original; } else { delete proto.requestFullscreen; }
         }

@@ -235,12 +235,33 @@ export function startBridge(win: Window): BridgeHandle {
         detach();
     };
 
+    /**
+     * YouTube's own full screen: its button makes <html> the fullscreen element (the layer's panel
+     * is inside it). Runs synchronously in the message task, within the user's transient activation.
+     */
+    const toggleFullscreen = () => {
+        const doc = win.document;
+        try {
+            if (doc.fullscreenElement !== null) {
+                void doc.exitFullscreen().catch(() => { /* nothing to do */ });
+                return;
+            }
+            const button = doc.querySelector<HTMLElement>('#movie_player .ytp-fullscreen-button');
+            if (button !== null) {
+                button.click();
+            } else {
+                void doc.documentElement.requestFullscreen().catch(() => { /* refused: stays as is */ });
+            }
+        } catch { /* no Fullscreen API */ }
+    };
+
     const execute = (c: Command) => {
         switch (c.name) {
             case 'subscribe': activate(); return;
             case 'unsubscribe': deactivate(); return;
             case 'stop': handle.stop(); return;
             case 'requestSnapshot': postNow(); return;
+            case 'fullscreen': toggleFullscreen(); return;
             default: break;
         }
         const el = findPlayer();

@@ -75,6 +75,11 @@ export type Command =
     | {name: 'restoreCaptions'}
     /** Post a snapshot now (one snapshot; it does not start polling). */
     | {name: 'requestSnapshot'}
+    /**
+     * Toggle YouTube's own full screen (its button; <html> is the fullscreen element, so the
+     * panel stays inside). Must run synchronously on receipt, inside the user's activation.
+     */
+    | {name: 'fullscreen'}
     /** The panel is shown: start polling (frames while PLAYING, the heartbeat) and posting player events. */
     | {name: 'subscribe'}
     /** The panel is hidden: idle again (no polling, no player listeners); commands still run. */
@@ -136,6 +141,7 @@ export function parseCommand(x: unknown): Command | null {
         case 'unMute': return {name: 'unMute'};
         case 'restoreCaptions': return {name: 'restoreCaptions'};
         case 'requestSnapshot': return {name: 'requestSnapshot'};
+        case 'fullscreen': return {name: 'fullscreen'};
         case 'subscribe': return {name: 'subscribe'};
         case 'unsubscribe': return {name: 'unsubscribe'};
         case 'stop': return {name: 'stop'};

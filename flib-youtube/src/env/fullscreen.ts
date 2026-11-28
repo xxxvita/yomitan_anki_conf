@@ -14,24 +14,25 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-// Full screen of the copy -> full screen of YouTube's player. The copy's ⛶ button and F key call
-// `requestFullscreen` on its own `.fs-root` (FullscreenContainer.tsx:83-101), which holds no video
-// on youtube.com: a black screen. The layer redirects that one call (a browser API, not site code)
-// to `#movie_player`; a refused request is swallowed (see below). Element.prototype is patched
-// in the extension's isolated world only: page
-// scripts never see it, and every other element goes to the original method.
+// Full screen of the copy -> YouTube's own full screen. The copy's ⛶ button and F key call
+// `requestFullscreen` on its own `.fs-root` (FullscreenContainer.tsx:83-101). The layer swallows that
+// one call (a browser API, not site code) and asks the page-world bridge to press YouTube's own
+// full screen button instead: <html> becomes the fullscreen element, so the player AND the panel
+// (both inside it) stay visible. The promise never settles (see below). Element.prototype is patched
+// in the extension's isolated world only: page scripts never see it, and every other element goes
+// to the original method.
 
 export type FullscreenRedirect = {
     /** The element the copy wants in full screen instead (`.fs-root` inside the layer's container). */
     isSource: (el: Element) => boolean,
-    /** YouTube's player; null falls back to the original call. */
-    target: () => Element | null,
+    /** Toggles YouTube's full screen (the bridge command); called synchronously in the user's gesture. */
+    request: () => void,
 };
 
 /**
  * @returns Undoes the patch (only if nobody patched over it since).
  */
-export function installFullscreenRedirect(win: Window, {isSource, target}: FullscreenRedirect): () => void {
+export function installFullscreenRedirect(win: Window, {isSource, request}: FullscreenRedirect): () => void {
     const proto = (win as unknown as {Element: typeof Element}).Element.prototype;
     const original = proto.requestFullscreen;
     // No Fullscreen API: leave the copy's own fallback alone.
@@ -39,12 +40,11 @@ export function installFullscreenRedirect(win: Window, {isSource, target}: Fulls
     const had = Object.prototype.hasOwnProperty.call(proto, 'requestFullscreen');
     function requestFullscreen(this: Element, options?: FullscreenOptions): Promise<void> {
         if (!isSource(this)) { return original.call(this, options); }
-        const player = target();
-        // A refused request (no user activation, iframe policy ...) must not reach the copy's catch:
-        // FullscreenContainer.tsx:91-93 would enter its pseudo mode, which pushes onto YouTube's
-        // history (pushState, later history.back()). The promise stays pending instead: the copy
-        // stays in mode 'off' and the next ⛶ / F simply tries again.
-        return original.call(player ?? this, options).catch(() => new Promise<void>(() => { /* never settles */ }));
+        request();
+        // Never settles, so the copy's catch (FullscreenContainer.tsx:91-93) cannot enter its pseudo
+        // mode, which pushes onto YouTube's history (pushState, later history.back()). The copy
+        // stays in mode 'off' and the next ⛶ / F simply asks again.
+        return new Promise<void>(() => { /* never settles */ });
     }
     proto.requestFullscreen = requestFullscreen;
     return () => {
