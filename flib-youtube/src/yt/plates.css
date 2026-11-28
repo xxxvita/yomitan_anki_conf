@@ -1,0 +1,62 @@
+/*
+ * Copyright (C) 2023-2025  Yomitan Authors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+/*
+ * The band under the player that holds the EN/RU plates in normal mode (PlateSlot.tsx portals them in).
+ * The copy's plates are absolutely placed by inline style (useDraggablePosition: left, bottom or top,
+ * transform) over the stage; in the band they flow, so every one of those is overridden with !important
+ * (an inline style loses only to !important). Written already scoped (plain class selectors are scoped by
+ * the build to the container and the portal node).
+ *
+ * Height: the band holds one EN line plus one RU line (mode l2l1), one EN line (l2), nothing (hidden), so
+ * the timeline below does not move from cue to cue; it grows only when a line wraps. The lines' sizes are
+ * the copy's (subtitle-overlay.css: .subtitle-l2 clamp(18px, 2.4vw, 32px) / 1.35, .subtitle-l1
+ * clamp(14px, 1.8vw, 22px) / 1.35); the plates' vertical padding is the copy's --caption-plate-pad
+ * (dusk-tokens.css: 6px 18px), which is a shorthand and cannot be split, hence --flib-yt-plate-pad-y.
+ */
+.flib-yt-plates {
+  --flib-yt-plate-pad-y: 6px;
+  --flib-yt-plate-gap: 6px;
+  --flib-yt-en-h: calc(clamp(18px, 2.4vw, 32px) * 1.35 + 2 * var(--flib-yt-plate-pad-y));
+  --flib-yt-ru-h: calc(clamp(14px, 1.8vw, 22px) * 1.35 + 2 * var(--flib-yt-plate-pad-y));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--flib-yt-plate-gap);
+  box-sizing: content-box;
+  padding: 8px 12px;
+  min-height: calc(var(--flib-yt-en-h) + var(--flib-yt-plate-gap) + var(--flib-yt-ru-h));
+}
+
+.flib-yt-plates[data-sub-mode='l2'] {
+  min-height: var(--flib-yt-en-h);
+}
+
+.flib-yt-plates[data-sub-mode='hidden'] {
+  min-height: 0;
+  padding: 0;
+}
+
+.flib-yt-plates .subtitle-overlay {
+  position: static !important;
+  left: auto !important;
+  top: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+  max-width: 90%;
+  cursor: auto !important;
+}

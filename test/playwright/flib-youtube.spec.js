@@ -170,7 +170,7 @@ async function expectedStage(page) {
 }
 
 /**
- * The copied `.player-stage` lies exactly on #movie_player above its controls (±1 px).
+ * The copied `.player-stage` lies exactly on #movie_player above its controls (±1 px); the EN plate is under the player.
  * @param {import('@playwright/test').Page} page
  * @param {string} where
  */
@@ -180,13 +180,12 @@ async function expectStageOnPlayer(page, where) {
         const want = await expectedStage(page);
         return Math.max(Math.abs(stage.x - want.x), Math.abs(stage.y - want.y), Math.abs(stage.width - want.width), Math.abs(stage.height - want.height));
     }, {message: `stage over the video (${where})`}).toBeLessThanOrEqual(1);
-    // The EN plate is drawn inside the video rectangle.
+    // The EN plate is in the band under the player (Task 5), within the video's width, not over the video.
     const plate = await rect(page, '#flib-yt-root .subtitle-overlay--l2');
     const player = await rect(page, '#movie_player');
     expect(plate.x).toBeGreaterThanOrEqual(player.x - 1);
-    expect(plate.y).toBeGreaterThanOrEqual(player.y - 1);
+    expect(plate.y).toBeGreaterThanOrEqual(player.y + player.height - 1);
     expect(plate.x + plate.width).toBeLessThanOrEqual(player.x + player.width + 1);
-    expect(plate.y + plate.height).toBeLessThanOrEqual(player.y + player.height + 1);
 }
 
 /**
@@ -365,7 +364,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect(popup.locator('.action-flib-youtube')).toBeHidden();
     });
 
-    test('beta and «C» on: panel under the player, plates over the video, the line follows the video', async ({stand}) => {
+    test('beta and «C» on: panel and plates under the player, the line follows the video', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
         // M1: with the panel hidden the bridge is idle - no snapshot in 1.5 s while the video plays.
@@ -455,6 +454,72 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(async () => (await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeGreaterThanOrEqual(200);
         await shot(page, 't3-rail-open.png');
         await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+    });
+
+    test('normal mode: the plates sit in a band under the player, EN above RU; the band keeps its height from cue to cue', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await seekYoutube(page, 16.5);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
+
+        const band = page.locator('#flib-yt-root [data-testid="yt-plate-band"]');
+        await expect(band.locator('.subtitle-l2')).toHaveCount(1);
+        await expect(band.locator('.subtitle-l1')).toHaveCount(1);
+        await expect(page.locator('#flib-yt-root .player-stage .subtitle-overlay')).toHaveCount(0);
+        const player = await rect(page, '#movie_player');
+        const timeline = await rect(page, '#flib-yt-root [data-workspace-bar]');
+        const en = await rect(page, '#flib-yt-root .subtitle-overlay--l2');
+        const ru = await rect(page, '#flib-yt-root .subtitle-overlay--l1');
+        const inBand = await rect(page, '#flib-yt-root [data-testid="yt-plate-band"]');
+        // Below the player, above the timeline bar; EN above RU, not intersecting.
+        expect(inBand.y).toBeGreaterThanOrEqual(player.y + player.height - 1);
+        expect(en.y).toBeGreaterThanOrEqual(player.y + player.height - 1);
+        expect(ru.y + ru.height).toBeLessThanOrEqual(timeline.y + 1);
+        expect(en.y + en.height).toBeLessThanOrEqual(ru.y + 1);
+        // Word clicks reach the copy (the site's word window).
+        await page.locator('#flib-yt-root .subtitle-l2 [data-word]', {hasText: /^coffee/}).click();
+        await expect(page.locator('[data-testid="word-popup"]')).toBeVisible();
+        await page.locator('[data-testid="word-popup"] .wp-close').click();
+        await page.waitForTimeout(150);
+        await shot(page, 't5-band-en-ru.png');
+
+        // The two-line fixture cue (cue 9, screenshot 14): the plates still do not intersect and the
+        // timeline bar stays where it was for the next cue (the band reserves its lines).
+        const trackTop = async () => (await rect(page, '#flib-yt-root [data-workspace-bar]')).y;
+        await seekYoutube(page, 37.5);
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 37.5));
+        await page.waitForTimeout(200);
+        const enTwo = await rect(page, '#flib-yt-root .subtitle-overlay--l2');
+        const ruTwo = await rect(page, '#flib-yt-root .subtitle-overlay--l1');
+        expect(enTwo.y + enTwo.height).toBeLessThanOrEqual(ruTwo.y + 1);
+        const topTwo = await trackTop();
+        await shot(page, 't5-band-two-line.png');
+        await seekYoutube(page, 41);
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 41));
+        await page.waitForTimeout(200);
+        expect(Math.abs((await trackTop()) - topTwo)).toBeLessThanOrEqual(1);
+
+        // EN only: one line high; hidden: the band takes no height.
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0);
+        const enOnly = await rect(page, '#flib-yt-root [data-testid="yt-plate-band"]');
+        expect(enOnly.height).toBeLessThan(inBand.height - 20);
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-off"]').click();
+        await expect.poll(async () => (await rect(page, '#flib-yt-root [data-testid="yt-plate-band"]')).height).toBe(0);
+
+        // Panel height at 1440x900 (report): the container's height and where the settings button is.
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        const heights = await page.evaluate(() => ({
+            container: document.getElementById('flib-yt-root')?.getBoundingClientRect().height,
+            settingsBottom: document.querySelector('#flib-yt-root [data-testid="rail-settings"]')?.getBoundingClientRect().bottom,
+            viewport: window.innerHeight,
+        }));
+        console.log(`PANEL-HEIGHT ${JSON.stringify(heights)}`);
     });
 
     test('stage stays over the video: default, theater, resize, scroll (Review Focus 1)', async ({stand}) => {
@@ -876,9 +941,11 @@ test.describe('flib-youtube offline stand', () => {
         await page.setViewportSize({width: VIEWPORT.width, height: 600});
         await page.evaluate(() => { window.scrollTo(0, 0); });
         await expect.poll(() => rect(page, '#movie_player').then((r) => r.y + r.height)).toBeGreaterThan(600);
-        const plate = await rect(page, '#flib-yt-root .subtitle-l2');
-        await page.mouse.click(plate.x + plate.width / 2, plate.y + plate.height / 2, {button: 'right'});
+        // The plates are in the band under the player (below this short viewport): the right click scrolls
+        // to them, the menu is fixed; then the page goes back to the top, where the video reaches the edge.
+        await page.locator('#flib-yt-root .subtitle-l2').click({button: 'right'});
         await page.locator('[data-testid="translate-menu-item"]').click(); // cue with RU in the corpus: toast «Уже переведено»
+        await page.evaluate(() => { window.scrollTo(0, 0); });
         await expect(page.locator('[data-testid="mini-toast"]')).toBeVisible();
         const toast = await rect(page, '[data-testid="mini-toast"]');
         const playerRect = await rect(page, '#movie_player');
