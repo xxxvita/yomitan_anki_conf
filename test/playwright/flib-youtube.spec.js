@@ -447,10 +447,11 @@ test.describe('flib-youtube offline stand', () => {
         await page.locator('#flib-yt-root [data-testid="rail-chat"]').click();
         await expect(page.locator('#flib-yt-root .video-chat-panel')).toHaveClass(/open/);
 
-        // Expanded: labels show, the state survives a reload of the panel (persisted in the layer's storage).
+        // Expanded: the rail reaches its full width (208 px, width .2s transition) and the labels show.
         await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
         await expect(page.locator('#flib-yt-root .cab.plv2')).not.toHaveClass(/\bmini\b/);
         await expect(page.locator('#flib-yt-root [data-testid="rail-chat"] .pl-l')).toBeVisible();
+        await expect.poll(async () => (await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeGreaterThanOrEqual(200);
         await shot(page, 't3-rail-open.png');
         await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
     });
@@ -827,7 +828,7 @@ test.describe('flib-youtube offline stand', () => {
         expect(await topAt(page, '#flib-yt-root [data-testid="sd-mode-l2"]'), 'settings drawer item').toBe('self');
         await page.locator('#flib-yt-root [data-testid="sd-close"]').click();
 
-        // Playwright's click on the rail scrolled the page while the popups were closing; the vote bar is in the stage, back at the top of the page.
+        // Playwright scrolled the page to reach rail-settings (its button sits at y=906 in a 900 px viewport; a programmatic click scrolls nothing, measured): the vote bar is in the stage, back at the top.
         await page.evaluate(() => { window.scrollTo(0, 0); });
         // Vote bar «👎» form (inside the stage): its title and the first score button.
         await page.locator('#flib-yt-root .vvb-btn').nth(1).click();
@@ -893,6 +894,9 @@ test.describe('flib-youtube offline stand', () => {
         await page.keyboard.press('f');
         await expect.poll(fsName).toBe('HTML');
         await expect.poll(flag).toBe(true);
+        // In full screen the top bar and the progress strip are back (the :not([data-yt-fs]) rule lets go).
+        await expect(page.locator('#flib-yt-root .video-topbar')).toBeVisible();
+        await expect(page.locator('#flib-yt-root .controls-bar')).toBeVisible();
         // The panel is inside the fullscreen element, not cut out of it.
         expect(await page.evaluate(() => document.documentElement.contains(document.getElementById('flib-yt-root')) && document.documentElement.contains(document.getElementById('movie_player')))).toBe(true);
         await page.waitForTimeout(500);
@@ -903,12 +907,16 @@ test.describe('flib-youtube offline stand', () => {
         expect(await page.evaluate(() => window.standFsLog)).toEqual(['HTML', null]);
         expect(await page.evaluate(() => window.stand.log.requestFullscreen)).toBe(1);
 
-        // The progress strip is hidden in normal mode (spec: only in YouTube full screen): the copy's own handler is reached by a synthetic click.
-        await page.locator('#flib-yt-root [data-testid="cb-fs-btn"]').dispatchEvent('click');
+        // Out again: both bars are hidden. ⛶ of the strip is reachable only in full screen: in again with F, a real click on it leaves.
+        await expect(page.locator('#flib-yt-root .video-topbar')).toBeHidden();
+        await expect(page.locator('#flib-yt-root .controls-bar')).toBeHidden();
+        await page.locator('#below h1').click();
+        await page.keyboard.press('f');
         await expect.poll(fsName).toBe('HTML');
         await expect.poll(flag).toBe(true);
-        expect(await page.evaluate(() => history.length)).toBe(history0);
-        await page.evaluate(() => document.exitFullscreen());
+        await page.waitForTimeout(500);
+        await page.locator('#flib-yt-root [data-testid="cb-fs-btn"]').click();
+        await expect.poll(fsName).toBe(null);
         await expect.poll(flag).toBe(false);
         expect(await page.evaluate(() => history.length)).toBe(history0);
     });
