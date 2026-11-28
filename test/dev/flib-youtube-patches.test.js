@@ -73,9 +73,10 @@ describe('createPatchPlugin', () => {
     /**
      * @param {import('../../dev/flib-youtube-patches.js').Patch[]} patches
      * @param {import('../../dev/flib-youtube-patches.js').ModuleSwap[]} swaps
+     * @param {import('../../dev/flib-youtube-patches.js').BuildName} [build]
      * @returns {Promise<string>}
      */
-    const bundle = async (patches, swaps) => {
+    const bundle = async (patches, swaps, build = 'panel') => {
         const result = await esbuild.build({
             entryPoints: [path.join(root, 'layer', 'entry.ts')],
             bundle: true,
@@ -84,7 +85,7 @@ describe('createPatchPlugin', () => {
             globalName: 'out',
             logLevel: 'silent',
             alias: {'flib-site': siteSrc},
-            plugins: [createPatchPlugin({siteSrc, patches, swaps})],
+            plugins: [createPatchPlugin({siteSrc, build, patches, swaps})],
         });
         return result.outputFiles[0].text;
     };
@@ -116,5 +117,23 @@ describe('createPatchPlugin', () => {
 
     test('a swap of a module that is never imported fails the build with its why', async () => {
         await expect(bundle([], [{file: 'player/Gone.ts', with: replacement, why: 'stale swap'}])).rejects.toThrow(/stale swap/);
+    });
+
+    test('entries scoped to the other build are neither applied nor reported stale', async () => {
+        const text = await bundle(
+            [{file: 'player/Gone.ts', find: 'a', replace: 'b', why: 'parity only', builds: ['parity']}, {file: 'player/Text.ts', find: 'hello', replace: 'bye', why: 'parity only', builds: ['parity']}],
+            [{file: 'player/Rail.ts', with: replacement, why: 'parity only', builds: ['parity']}],
+        );
+        expect(text).toContain('original');
+        expect(text).toContain('hello world');
+    });
+
+    test('entries scoped to this build are applied', async () => {
+        const text = await bundle([{file: 'player/Text.ts', find: 'hello', replace: 'bye', why: 'panel', builds: ['panel']}], [], 'panel');
+        expect(text).toContain('bye world');
+    });
+
+    test('an unused entry scoped to this build is still reported stale', async () => {
+        await expect(bundle([{file: 'player/Gone.ts', find: 'a', replace: 'b', why: 'stale scoped', builds: ['parity']}], [], 'parity')).rejects.toThrow(/stale scoped/);
     });
 });

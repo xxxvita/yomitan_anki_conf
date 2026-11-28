@@ -35,9 +35,10 @@ const realReactDomDir = path.join(repoDir, 'node_modules', 'react-dom') + path.s
 
 /**
  * The build-time patches of the copy; first in `plugins` of both builds (esbuild runs the first matching onLoad).
+ * @param {'panel' | 'parity'} build
  * @returns {import('esbuild').Plugin}
  */
-const patchPlugin = () => createPatchPlugin({siteSrc: path.join(siteDir, 'src'), patches, swaps});
+const patchPlugin = (/** @type {'panel' | 'parity'} */ build) => createPatchPlugin({siteSrc: path.join(siteDir, 'src'), build, patches, swaps});
 
 const SCOPE = '#flib-yt-root';
 const PORTAL = '#flib-yt-portals';
@@ -252,7 +253,7 @@ export async function buildFlibYoutube({outdir = defaultOutDir} = {}) {
         // entry.tsx starts itself only in the bundle; tests import it without side effects.
         define: {...FLIB_YT_DEFINE, __FLIB_YT_PANEL_AUTOSTART__: 'true', __FLIB_YT_FONT_FACES__: FONT_FACES_PLACEHOLDER},
         alias: {'flib-site': path.join(siteDir, 'src')},
-        plugins: [patchPlugin(), createPanelPlugin(outdir, fonts, keyframes)],
+        plugins: [patchPlugin('panel'), createPanelPlugin(outdir, fonts, keyframes)],
         // Written below, after the font rules (known only at the end of the build) replace the placeholder.
         write: false,
     });
@@ -338,7 +339,7 @@ export async function buildFlibYoutubeParityHarness({outdir = PARITY_HARNESS_OUT
         jsx: 'automatic',
         define: FLIB_YT_DEFINE,
         alias: {'flib-site': path.join(siteDir, 'src')},
-        plugins: [patchPlugin()],
+        plugins: [patchPlugin('parity')],
         loader: {'.png': 'file', '.webp': 'file', '.woff2': 'file', '.woff': 'file'},
         assetNames: '[name]-[hash]',
         // The spec serves `outdir` at https://flib.club/__parity/.

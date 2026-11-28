@@ -17,6 +17,8 @@
 import fs from 'fs';
 import path from 'path';
 
+/** @typedef {'panel' | 'parity'} BuildName */
+
 /**
  * A text patch of one file of the verbatim copy, applied while bundling.
  * @typedef {object} Patch
@@ -24,6 +26,7 @@ import path from 'path';
  * @property {string} find Literal text; it must occur exactly once in the file.
  * @property {string} replace Literal replacement.
  * @property {string} why The reason, shown when the patch no longer applies.
+ * @property {BuildName[]} [builds] The builds the patch is for (default: both).
  */
 
 /**
@@ -32,6 +35,7 @@ import path from 'path';
  * @property {string} file The swapped module, relative to vendor/flib-site/web/src.
  * @property {string} with Absolute path, or relative to the repository, of the replacement.
  * @property {string} why The reason, shown when the swap was never used.
+ * @property {BuildName[]} [builds] The builds the swap is for (default: both).
  */
 
 const repoDir = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -83,10 +87,14 @@ export function applyPatches(file, text, patches) {
 /**
  * esbuild plugin: patches the copy's .ts/.tsx files and swaps modules. A patch or swap that was
  * never used fails the build (a stale one after a sync of the copy).
- * @param {{siteSrc: string, patches: Patch[], swaps: ModuleSwap[]}} options
+ * @param {{siteSrc: string, build: BuildName, patches: Patch[], swaps: ModuleSwap[]}} options
+ *   Entries whose `builds` exclude `build` are neither applied nor checked for staleness.
  * @returns {import('esbuild').Plugin}
  */
-export function createPatchPlugin({siteSrc, patches, swaps}) {
+export function createPatchPlugin({siteSrc, build: buildName, patches: allPatches, swaps: allSwaps}) {
+    const inBuild = (/** @type {{builds?: BuildName[]}} */ entry) => typeof entry.builds === 'undefined' || entry.builds.includes(buildName);
+    const patches = allPatches.filter(inBuild);
+    const swaps = allSwaps.filter(inBuild);
     const root = path.resolve(siteSrc);
     const patchedFiles = new Set(patches.map((p) => p.file));
     /** @type {Set<string>} */
