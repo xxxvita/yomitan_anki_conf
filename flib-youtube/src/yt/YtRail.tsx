@@ -1,0 +1,114 @@
+/*
+ * Copyright (C) 2023-2025  Yomitan Authors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// The left menu of the panel on youtube.com (replaces the copy's LeftRail, see patches/index.mjs).
+// The copy's rail markup and classes (cab plv2, pl-rail, pl-nav, pl-ic, pl-l, pl-collapse) so that
+// player-v2.css and the Dusk tokens style it; the items are the ones the YouTube panel needs: my
+// route (disabled until it is wired), the subtitle modes, chat, settings. No home, notifications or
+// improved subtitles: they lead away from YouTube. Collapsed by default; the state is persisted in
+// the layer's storage (`flibYt:yt:railCollapsed`) through the build-defined localStorage.
+import {useCallback, useEffect, useState, type ReactNode} from 'react';
+import {FLIB_SITE_URL} from '../../../ext/js/data/flib-host.js';
+import {CabI} from 'flib-site/site/cabinet/cab-icons';
+// The stylesheets the copy's LeftRail imports (the swapped module no longer does).
+import 'flib-site/site/cabinet/cabinet.css';
+import 'flib-site/player/components/player-v2.css';
+import './yt-rail.css';
+
+type SubtitleMode = 'l2' | 'l2l1' | 'hidden';
+
+export type YtRailProps = {
+    drawerOpen?: boolean;
+    onDrawerClose?: () => void;
+    mode?: SubtitleMode;
+    modes?: Array<{value: SubtitleMode, label: string, testId: string}>;
+    onMode?: (m: SubtitleMode) => void;
+    chatOpen?: boolean;
+    onToggleChat?: () => void;
+    settingsOpen?: boolean;
+    onToggleSettings?: () => void;
+    onMyRoute?: () => void;
+};
+
+const COLLAPSED_KEY = 'yt:railCollapsed';
+const BADGE: Record<SubtitleMode, string> = {l2: 'EN', l2l1: 'EN+RU', hidden: '⦸'};
+
+function readCollapsed(): boolean {
+    try { return localStorage.getItem(COLLAPSED_KEY) !== 'false'; } catch { return true; }
+}
+
+export function YtRail({
+    drawerOpen = false, onDrawerClose, mode, modes = [], onMode,
+    chatOpen = false, onToggleChat, settingsOpen = false, onToggleSettings, onMyRoute,
+}: YtRailProps) {
+    const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
+    const toggleCollapsed = useCallback(() => {
+        setCollapsed((c) => {
+            const next = !c;
+            try { localStorage.setItem(COLLAPSED_KEY, String(next)); } catch { /* storage unavailable */ }
+            return next;
+        });
+    }, []);
+
+    useEffect(() => {
+        if (!drawerOpen) { return; }
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { onDrawerClose?.(); } };
+        window.addEventListener('keydown', onKey);
+        return () => { window.removeEventListener('keydown', onKey); };
+    }, [drawerOpen, onDrawerClose]);
+
+    const title = (label: string) => (collapsed ? label : undefined);
+    const item = (props: {id: string, label: string, icon: ReactNode, active?: boolean, pressed?: boolean, disabled?: boolean, onClick?: () => void}) => (
+        <button
+            key={props.id} type="button" data-testid={props.id}
+            className={props.active === true ? 'on is-active' : ''}
+            title={title(props.label)} aria-label={props.label}
+            aria-pressed={props.pressed} disabled={props.disabled}
+            onClick={props.onClick}
+        >
+            <span className="pl-ic">{props.icon}</span>
+            <span className="pl-l">{props.label}</span>
+        </button>
+    );
+
+    return (
+        <div className={'cab plv2' + (collapsed ? ' mini' : '')}>
+            <aside className={'pl-rail' + (drawerOpen ? ' open' : '')} data-testid="left-rail" aria-label="Меню плеера">
+                <div className="pl-brand">
+                    <a className="brand" href={FLIB_SITE_URL} target="_blank" rel="noopener noreferrer" aria-label="FLIBOOSTER" title="FLIBOOSTER">
+                        {collapsed ? <>F<b>B</b></> : <>FLI<b>BOOSTER</b></>}
+                    </a>
+                </div>
+                <nav className="pl-nav">
+                    {item({id: 'rail-my-route', label: 'Мой маршрут', icon: <CabI.route />, disabled: onMyRoute === undefined, onClick: () => { onDrawerClose?.(); onMyRoute?.(); }})}
+                    {modes.map((m) => item({
+                        id: m.testId, label: m.label, icon: <span className="yt-rail-badge">{BADGE[m.value]}</span>,
+                        active: mode === m.value, pressed: mode === m.value,
+                        onClick: () => { onMode?.(m.value); },
+                    }))}
+                    {item({id: 'rail-chat', label: 'Чат: Видео', icon: <span className="yt-rail-emoji">💬</span>, active: chatOpen, pressed: chatOpen, onClick: () => { onToggleChat?.(); }})}
+                    {item({id: 'rail-settings', label: 'Настройки субтитров', icon: <span className="yt-rail-emoji">⚙</span>, active: settingsOpen, pressed: settingsOpen, onClick: () => { onToggleSettings?.(); }})}
+                </nav>
+                <button type="button" className="pl-collapse" data-testid="rail-collapse" onClick={toggleCollapsed} aria-label={collapsed ? 'Развернуть меню' : 'Свернуть меню'}>
+                    <CabI.left style={{transform: collapsed ? 'rotate(180deg)' : 'none'}} /><span className="pl-l">Свернуть</span>
+                </button>
+            </aside>
+            {drawerOpen && <div className="pl-scrim" onClick={() => { onDrawerClose?.(); }} />}
+        </div>
+    );
+}
+
+export {YtRail as LeftRail};

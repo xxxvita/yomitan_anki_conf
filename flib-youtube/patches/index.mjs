@@ -20,7 +20,25 @@
  */
 
 /** @type {import('../../dev/flib-youtube-patches.js').Patch[]} */
-export const patches = [];
+export const patches = [
+    {
+        file: 'pages/PlayerPage.tsx',
+        find: '<LeftRail drawerOpen={railDrawer} onDrawerClose={closeRailDrawer} />',
+        replace: `<LeftRail drawerOpen={railDrawer} onDrawerClose={closeRailDrawer}
+        mode={shownMode}
+        modes={SUBTITLE_MODE_OPTIONS.map(m => ({value: m.value, label: t(m.labelKey), testId: 'rail-' + TOPBAR_MODE_TESTID[m.value]}))}
+        onMode={requestMode}
+        chatOpen={videoChat.state.open} onToggleChat={videoChat.toggleOpen}
+        settingsOpen={drawerOpen} onToggleSettings={() => setDrawerOpen(o => !o)} />`,
+        why: 'the left menu of the YouTube panel carries the subtitle modes, chat and settings (the top bar is hidden)',
+    },
+];
 
 /** @type {import('../../dev/flib-youtube-patches.js').ModuleSwap[]} */
-export const swaps = [];
+export const swaps = [
+    {
+        file: 'player/components/LeftRail.tsx',
+        with: 'flib-youtube/src/yt/YtRail.tsx',
+        why: 'the left menu of the YouTube panel has other items than the site\'s (no home, notifications; modes, chat, settings)',
+    },
+];

@@ -393,7 +393,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 3));
         await expect.poll(() => plateEn(page), {timeout: 8000}).toBe(cueTextAt(VIDEO_A, 4.5));
         // EN + RU.
-        await page.locator('#flib-yt-root [data-testid="sub-mode-enru"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
         await seekYoutube(page, 16.5);
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
@@ -401,16 +401,58 @@ test.describe('flib-youtube offline stand', () => {
         await shot(page, '01-default.png');
 
         // EN only, then hidden.
-        await page.locator('#flib-yt-root [data-testid="sub-mode-en"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0);
         await shot(page, '04-en-only.png');
-        await page.locator('#flib-yt-root [data-testid="sub-mode-off"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-off"]').click();
         await expect(page.locator('#flib-yt-root .subtitle-l2')).toHaveCount(0);
         await shot(page, '05-hidden-subs.png');
 
         // «C» again: the panel goes, the plates go.
         await openActionPopup(stand, page).then(async (p) => { await clickC(p, false); });
         await expect(page.locator('#flib-yt-root')).toHaveCount(0);
+    });
+
+    test('normal mode: no top bar or progress strip; collapsed rail switches modes, chat and settings', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        const rail = page.locator('#flib-yt-root [data-testid="left-rail"]');
+        await expect(rail).toBeVisible();
+        await expect(page.locator('#flib-yt-root .video-topbar')).toBeHidden();
+        await expect(page.locator('#flib-yt-root .controls-bar')).toBeHidden();
+        // Collapsed by default: 60 px, labels as titles.
+        await expect(page.locator('#flib-yt-root .cab.plv2')).toHaveClass(/\bmini\b/);
+        expect((await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeLessThanOrEqual(61);
+        await expect(page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]')).toHaveAttribute('title', /\S/);
+        await expect(page.locator('#flib-yt-root [data-testid="rail-my-route"]')).toBeDisabled();
+        await shot(page, 't3-rail.png');
+
+        await seekYoutube(page, 16.5);
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-off"]').click();
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0);
+        await expect(page.locator('#flib-yt-root .subtitle-l2')).toHaveCount(0);
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0);
+
+        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
+        await expect(page.locator('#flib-yt-root .settings-drawer')).toHaveClass(/open/);
+        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
+        await expect(page.locator('#flib-yt-root .settings-drawer')).not.toHaveClass(/open/);
+        await page.locator('#flib-yt-root [data-testid="rail-chat"]').click();
+        await expect(page.locator('#flib-yt-root .video-chat-panel')).toHaveClass(/open/);
+
+        // Expanded: labels show, the state survives a reload of the panel (persisted in the layer's storage).
+        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+        await expect(page.locator('#flib-yt-root .cab.plv2')).not.toHaveClass(/\bmini\b/);
+        await expect(page.locator('#flib-yt-root [data-testid="rail-chat"] .pl-l')).toBeVisible();
+        await shot(page, 't3-rail-open.png');
+        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
     });
 
     test('stage stays over the video: default, theater, resize, scroll (Review Focus 1)', async ({stand}) => {
@@ -440,7 +482,7 @@ test.describe('flib-youtube offline stand', () => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
-        await page.locator('#flib-yt-root [data-testid="sub-mode-enru"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
         await seekYoutube(page, 16.5);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
@@ -503,7 +545,7 @@ test.describe('flib-youtube offline stand', () => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
-        await page.locator('#flib-yt-root [data-testid="sub-mode-enru"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
         const cue = await setupLoop(page, 4, 1); // 16 .. 19.2
         await page.evaluate(() => { window.scrollTo(0, 120); }); // video and timeline in one screenshot
         const t0 = await page.evaluate(() => window.performance.now());
@@ -726,7 +768,7 @@ test.describe('flib-youtube offline stand', () => {
         const page = await openStand(stand);
         await showPanel(stand, page);
         await seekYoutube(page, 16.5);
-        await page.locator('#flib-yt-root [data-testid="sub-mode-enru"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
         // The copy reads the theme from its storage (chrome.storage.local `flibYt:flib:dusk-variant`,
         // written by the background); a failed preload leaves it on the default.
         expect.soft(stand.consoleErrors.filter((e) => e.includes('[flib-youtube]')), 'errors of the layer').toEqual([]);
@@ -759,7 +801,7 @@ test.describe('flib-youtube offline stand', () => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
-        await page.locator('#flib-yt-root [data-testid="sub-mode-enru"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
         await seekYoutube(page, 16.5);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
@@ -778,13 +820,15 @@ test.describe('flib-youtube offline stand', () => {
         await page.locator('#flib-yt-root [data-testid="vcp-close"]').click();
 
         // Gear: the subtitle settings drawer (over the timeline bar): ✕ and a mode button.
-        await page.locator('#flib-yt-root [data-testid="gear-btn"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
         await expect(page.locator('#flib-yt-root [data-testid="settings-drawer"]')).toHaveClass(/open/);
         await page.waitForTimeout(300); // slide-in
         expect(await topAt(page, '#flib-yt-root [data-testid="sd-close"]'), 'settings drawer ✕').toBe('self');
         expect(await topAt(page, '#flib-yt-root [data-testid="sd-mode-l2"]'), 'settings drawer item').toBe('self');
         await page.locator('#flib-yt-root [data-testid="sd-close"]').click();
 
+        // Playwright's click on the rail scrolled the page while the popups were closing; the vote bar is in the stage, back at the top of the page.
+        await page.evaluate(() => { window.scrollTo(0, 0); });
         // Vote bar «👎» form (inside the stage): its title and the first score button.
         await page.locator('#flib-yt-root .vvb-btn').nth(1).click();
         await expect(page.locator('#flib-yt-root .vvb-dislike-form')).toBeVisible();
@@ -811,7 +855,7 @@ test.describe('flib-youtube offline stand', () => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
-        await page.locator('#flib-yt-root [data-testid="sub-mode-enru"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
         // Cue 11 has no RU in the corpus (fixture): the menu asks the site to translate it.
         await seekYoutube(page, 46);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
@@ -859,7 +903,8 @@ test.describe('flib-youtube offline stand', () => {
         expect(await page.evaluate(() => window.standFsLog)).toEqual(['HTML', null]);
         expect(await page.evaluate(() => window.stand.log.requestFullscreen)).toBe(1);
 
-        await page.locator('#flib-yt-root [data-testid="cb-fs-btn"]').click();
+        // The progress strip is hidden in normal mode (spec: only in YouTube full screen): the copy's own handler is reached by a synthetic click.
+        await page.locator('#flib-yt-root [data-testid="cb-fs-btn"]').dispatchEvent('click');
         await expect.poll(fsName).toBe('HTML');
         await expect.poll(flag).toBe(true);
         expect(await page.evaluate(() => history.length)).toBe(history0);
@@ -887,7 +932,7 @@ test.describe('flib-youtube offline stand', () => {
         expect(urls.filter((u) => !u.startsWith(`chrome-extension://${stand.extensionId}/lib/flib-youtube/fonts/`))).toEqual([]);
         // The plates render in their own fonts: the first family of each plate is loaded for its text.
         await seekYoutube(page, 16.5);
-        await page.locator('#flib-yt-root [data-testid="sub-mode-enru"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
         const plates = await page.evaluate(() => ['.subtitle-l2', '.subtitle-l1'].map((sel) => {
             const el = /** @type {HTMLElement} */ (document.querySelector(`#flib-yt-root ${sel}`));
@@ -1092,10 +1137,10 @@ test.describe('flib-youtube offline stand', () => {
         await page.waitForTimeout(500);
         expect(await page.evaluate(() => document.documentElement.getAttribute('lang'))).toBe(lang0);
         await setupLoop(page, 2, 0.5);
-        await page.locator('#flib-yt-root [data-testid="sub-mode-enru"]').click();
-        await page.locator('#flib-yt-root [data-testid="sub-mode-en"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
         await page.locator('#flib-yt-root [data-cue]').nth(6).click();
-        await page.locator('#flib-yt-root [data-testid="gear-btn"]').click();
+        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
         await page.keyboard.press('Escape');
         await page.locator('#below h1').click();
         await page.keyboard.press('Space');

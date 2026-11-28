@@ -56,3 +56,10 @@ declare module 'flib-site/player/i18n' {
     export function getLocale(): Locale;
     export function setLocale(next: Locale): void;
 }
+
+// site/cabinet/cab-icons.tsx: the icons and the brand of the rail (YtRail.tsx).
+declare module 'flib-site/site/cabinet/cab-icons' {
+    import type {ComponentType, SVGProps} from 'react';
+    type Icon = ComponentType<SVGProps<SVGSVGElement>>;
+    export const CabI: {route: Icon, left: Icon, [name: string]: Icon};
+}

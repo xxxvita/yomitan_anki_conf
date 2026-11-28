@@ -94,6 +94,16 @@
 }
 
 /*
+ * Normal mode: no top bar and no progress strip; the left menu (yt/YtRail.tsx) holds their controls.
+ * In YouTube's full screen (data-yt-fs on the container, fs-flag.ts) both come back inside it. Written
+ * already scoped: the rule names the container itself.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .video-topbar,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .controls-bar {
+  display: none;
+}
+
+/*
  * The stage leaves the flow: position: fixed on the rectangle of #movie_player, which stage.ts keeps
  * in custom properties of the container, so the copy's .overlay (EN/RU plates, countdown, vote
  * bar ...) is drawn over YouTube's video. It is

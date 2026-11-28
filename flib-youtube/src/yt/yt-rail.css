@@ -1,0 +1,42 @@
+/*
+ * Copyright (C) 2023-2025  Yomitan Authors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+/* Additions to player-v2.css for YtRail: badge text of the mode items and the active state of toggles. */
+.plv2 .yt-rail-badge {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 18px;
+  min-width: 18px;
+  text-align: center;
+}
+
+.plv2 .yt-rail-emoji {
+  font-size: 16px;
+  line-height: 18px;
+}
+
+.plv2 .pl-nav button.is-active {
+  color: var(--fg);
+  border-left-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.plv2 .pl-nav button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

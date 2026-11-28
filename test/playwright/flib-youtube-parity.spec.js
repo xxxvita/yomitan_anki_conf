@@ -282,6 +282,18 @@ async function clickAt(side, locator, {button = 'left', fx = 0.5, fy = 0.5} = {}
     await side.page.mouse.click(box.x + box.width * fx, box.y + box.height * fy, {button});
 }
 
+/**
+ * The mode button as a user reaches it: the site's top bar, and on youtube.com the left menu (the top
+ * bar is hidden there). The DOM under `.player-page` is compared as it is, so the check reads the
+ * top bar's button (hidden or not) on both sides.
+ * @param {Side} side
+ * @param {'enru' | 'off'} suffix
+ * @returns {import('@playwright/test').Locator}
+ */
+function modeControl(side, suffix) {
+    return side.scope === '#flib-yt-root' ? q(side, `[data-testid="rail-sub-mode-${suffix}"]`) : q(side, `[data-testid="sub-mode-${suffix}"]`);
+}
+
 const CUES = /** @type {{cues: Array<{start: number, end: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues;
 const BOX = 4; // the 5th SUB box
 const BOX_START = CUES[BOX].start;
@@ -362,13 +374,13 @@ const SCENARIO = [
         // EN+RU is the copy's default mode: the click keeps it.
         name: 'mode EN+RU',
         at: BOX_START,
-        act: async (side) => { await q(side, '[data-testid="sub-mode-enru"]').click(); },
+        act: async (side) => { await modeControl(side, 'enru').click(); },
         check: async (side) => { await expect(q(side, '[data-testid="sub-mode-enru"]')).toHaveClass(/\bis-active\b/); },
     },
     {
         name: 'mode Hide',
         at: BOX_START,
-        act: async (side) => { await q(side, '[data-testid="sub-mode-off"]').click(); },
+        act: async (side) => { await modeControl(side, 'off').click(); },
         check: async (side) => { await expect(q(side, '[data-testid="sub-mode-off"]')).toHaveClass(/\bis-active\b/); },
     },
     {
