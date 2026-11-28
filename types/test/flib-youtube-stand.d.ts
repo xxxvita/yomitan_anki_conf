@@ -73,6 +73,7 @@ declare global {
     interface Window {
         stand: Stand;
         standBridgeLog: BridgeLog;
+        flibTestSaved?: Map<Node, string>;
         standKeyLog: {key: string, code: string, t: number}[];
         standFsLog: (string | null)[];
     }

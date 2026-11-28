@@ -186,6 +186,8 @@ async function expectStageOnPlayer(page, where) {
     expect(plate.x).toBeGreaterThanOrEqual(player.x - 1);
     expect(plate.y).toBeGreaterThanOrEqual(player.y + player.height - 1);
     expect(plate.x + plate.width).toBeLessThanOrEqual(player.x + player.width + 1);
+    const timeline = await rect(page, '#flib-yt-root [data-workspace-bar]');
+    expect(plate.y + plate.height).toBeLessThanOrEqual(timeline.y + 1);
 }
 
 /**
@@ -520,6 +522,103 @@ test.describe('flib-youtube offline stand', () => {
             viewport: window.innerHeight,
         }));
         console.log(`PANEL-HEIGHT ${JSON.stringify(heights)}`);
+    });
+
+    test('wrapped plates: EN and RU on two lines do not intersect, the band grows, the timeline never moves above its one-line place', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await seekYoutube(page, 16.5);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+        // The stand's column is about 1000 px wide (its own layout does not go narrower in a sane way), so the wrap comes from long text.
+        const longEn = 'Notice how could really use works as one piece, you hear it, you repeat it, and you keep it for good, so say it out loud again and again until it feels natural.';
+        const longRu = 'Заметьте, что «could really use» работает как одно целое: вы слышите это, повторяете и запоминаете это надолго, так что повторяйте вслух снова и снова, пока это не станет звучать естественно.';
+        /**
+         * Sets the text of the plates in place (the video is paused: React does not touch them until the next cue).
+         * @param {string} en
+         * @param {string} ru
+         */
+        const setText = async (en, ru) => {
+            await page.evaluate(([e, r]) => {
+                for (const [sel, text] of [['.subtitle-l2', e], ['.subtitle-l1', r]]) {
+                    const el = document.querySelector(`#flib-yt-root ${sel}`);
+                    if (el === null) { throw new Error(`no ${sel}`); }
+                    // EN is one span per word: the first text node takes the line, the others go empty (React's nodes stay).
+                    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+                    let first = true;
+                    for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+                        const saved = /** @type {Map<Node, string>} */ ((window.flibTestSaved ??= new Map()));
+                        if (!saved.has(n)) { saved.set(n, n.nodeValue ?? ''); }
+                        n.nodeValue = first ? text : '';
+                        first = false;
+                    }
+                    if (first) { throw new Error(`no text in ${sel}`); }
+                }
+            }, [en, ru]);
+            await page.waitForTimeout(100);
+        };
+        const measure = async () => {
+            await page.evaluate(() => { window.scrollTo(0, 0); });
+            return {
+                en: await rect(page, '#flib-yt-root .subtitle-overlay--l2'),
+                ru: await rect(page, '#flib-yt-root .subtitle-overlay--l1'),
+                band: await rect(page, '#flib-yt-root [data-testid="yt-plate-band"]'),
+                timeline: await rect(page, '#flib-yt-root [data-workspace-bar]'),
+                player: await rect(page, '#movie_player'),
+            };
+        };
+        /** @param {Record<"en" | "ru" | "band" | "timeline" | "player", {x: number, y: number, width: number, height: number}>} m */
+        const expectOrdered = (m) => {
+            expect(m.en.y + m.en.height, 'EN above RU').toBeLessThanOrEqual(m.ru.y + 1);
+            expect(m.ru.y + m.ru.height, 'RU above the timeline').toBeLessThanOrEqual(m.timeline.y + 1);
+            expect(m.en.y, 'EN under the player').toBeGreaterThanOrEqual(m.player.y + m.player.height - 1);
+        };
+
+        await setText('Hi', 'Привет');
+        const one = await measure();
+        expectOrdered(one);
+        // One-line EN + one-line RU: the band is at its reserved height.
+        // Both plates wrap.
+        await setText(longEn, longRu);
+        const both = await measure();
+        expect(both.en.height).toBeGreaterThan(one.en.height * 1.5);
+        expect(both.ru.height).toBeGreaterThan(one.ru.height * 1.5);
+        expectOrdered(both);
+        expect(both.band.height).toBeGreaterThan(one.band.height + 10);
+        expect(both.timeline.y).toBeGreaterThan(one.timeline.y + 10);
+        await page.locator('#flib-yt-root [data-testid="yt-plate-band"]').scrollIntoViewIfNeeded();
+        await shot(page, 't5-band-wrap.png');
+        // One-line EN + two-line RU.
+        await setText('Hi', longRu);
+        const ruOnly = await measure();
+        expect(ruOnly.ru.height).toBeGreaterThan(one.ru.height * 1.5);
+        expect(Math.abs(ruOnly.en.height - one.en.height)).toBeLessThanOrEqual(1);
+        expectOrdered(ruOnly);
+        expect(ruOnly.band.height).toBeGreaterThan(one.band.height);
+        // Back to one line each: the band returns to the reserved height, the timeline to the same place
+        // (it never goes higher than that: the band does not shrink below one EN + one RU line).
+        // Put React's own text back before the next cue (React updates only the nodes whose text changed).
+        await page.evaluate(() => {
+            for (const [n, v] of /** @type {Map<Node, string>} */ (window.flibTestSaved ?? new Map())) { n.nodeValue = v; }
+        });
+        await setText('Hi', 'Привет');
+        const again = await measure();
+        await page.evaluate(() => {
+            for (const [n, v] of /** @type {Map<Node, string>} */ (window.flibTestSaved ?? new Map())) { n.nodeValue = v; }
+        });
+        expect(Math.abs(again.band.height - one.band.height)).toBeLessThanOrEqual(1);
+        expect(Math.abs(again.timeline.y - one.timeline.y)).toBeLessThanOrEqual(1);
+        // The next real cue (one line at this width or not): never less than the reserved height.
+        await seekYoutube(page, 21);
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 21));
+        await page.waitForTimeout(200);
+        const next = await measure();
+        expect(next.band.height).toBeGreaterThanOrEqual(one.band.height - 1);
+        expect(next.timeline.y).toBeGreaterThanOrEqual(one.timeline.y - 1);
+        expectOrdered(next);
     });
 
     test('stage stays over the video: default, theater, resize, scroll (Review Focus 1)', async ({stand}) => {

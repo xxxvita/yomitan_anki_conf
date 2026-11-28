@@ -66,13 +66,15 @@ describe('YtPlateSlot', () => {
         const {getByTestId} = render(createElement(App, {onClick}));
         fireEvent.click(getByTestId('rerender'));
         const before = getByTestId('plate');
+        fireEvent.click(getByTestId('rerender'));
+        expect(getByTestId('plate')).toBe(before); // a re-render of the page does not re-create the plates
         await act(async () => { root.dataset.ytFs = ''; await Promise.resolve(); });
         const inPlace = getByTestId('plate');
         expect(inPlace).not.toBe(before);
         expect(getByTestId('overlay').contains(inPlace)).toBe(true);
         fireEvent.click(getByTestId('word'));
         expect(onClick).toHaveBeenCalledTimes(1);
-        expect(getByTestId('rerender').textContent).toBe('1');
+        expect(getByTestId('rerender').textContent).toBe('2');
         await act(async () => { delete root.dataset.ytFs; await Promise.resolve(); });
         expect(getByTestId('yt-plate-band').contains(getByTestId('plate'))).toBe(true);
         fireEvent.click(getByTestId('word'));
@@ -95,6 +97,19 @@ describe('YtPlateSlot', () => {
         const {getByTestId} = render(createElement(App, {onDown}));
         fireEvent.mouseDown(getByTestId('word'));
         expect(onDown).toHaveBeenCalledTimes(1);
+    });
+
+    it('a root that appears or is replaced after the subscription is followed', async () => {
+        root.remove();
+        const {getByTestId} = render(createElement(App));
+        expect(getByTestId('yt-plate-band').contains(getByTestId('plate'))).toBe(true);
+        const fresh = document.createElement('div');
+        fresh.id = 'flib-yt-root';
+        fresh.dataset.ytFs = '';
+        await act(async () => { document.body.append(fresh); await Promise.resolve(); });
+        expect(getByTestId('overlay').contains(getByTestId('plate'))).toBe(true);
+        fresh.remove();
+        document.body.append(root);
     });
 
     it('without a band the plates stay in place', () => {

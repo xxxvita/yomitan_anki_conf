@@ -19,7 +19,7 @@
 // the band under the player, so they never cover YouTube's video. In YouTube's full screen
 // (`data-yt-fs` on #flib-yt-root, fs-flag.ts) the band is not shown and the plates stay where the copy
 // renders them, in the stage's .overlay over the video.
-import {useLayoutEffect, useSyncExternalStore, type ReactNode} from 'react';
+import {useLayoutEffect, useRef, useSyncExternalStore, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import './plates.css';
 
@@ -48,12 +48,24 @@ function findRoot(): HTMLElement | null {
     return document.getElementById('flib-yt-root');
 }
 
+// `data-yt-fs` lives on #flib-yt-root (fs-flag.ts). The layer creates the container before it mounts the
+// copy, but the node can be replaced (the layer is hidden and shown again): the observer therefore watches
+// the document for the root's arrival or replacement and re-attaches its attribute observer to the new node.
 function subscribeFs(listener: () => void): () => void {
-    const root = findRoot();
-    if (root === null) { return () => {}; }
-    const observer = new MutationObserver(listener);
-    observer.observe(root, {attributes: true, attributeFilter: ['data-yt-fs']});
-    return () => { observer.disconnect(); };
+    let watched: HTMLElement | null = null;
+    const attributes = new MutationObserver(listener);
+    const attach = () => {
+        const root = findRoot();
+        if (root === watched) { return; }
+        attributes.disconnect();
+        watched = root;
+        if (root !== null) { attributes.observe(root, {attributes: true, attributeFilter: ['data-yt-fs']}); }
+        listener();
+    };
+    const tree = new MutationObserver(attach);
+    tree.observe(document.documentElement, {childList: true, subtree: true});
+    attach();
+    return () => { tree.disconnect(); attributes.disconnect(); };
 }
 
 function getFs(): boolean {
@@ -68,12 +80,20 @@ function stop(event: {stopPropagation: () => void}): void {
  * The band under the player the plates are shown in.
  */
 export function YtPlateBand() {
-    const ref = (node: HTMLDivElement | null) => {
-        setBand(node);
-        if (node !== null) { node.addEventListener('mousedown', stop, true); }
-    };
+    const ref = useRef<HTMLDivElement | null>(null);
+    // Registered once per mount (a callback ref would be called again by every re-render of the page).
     // The plates are React children of the slot, not of the band, so React's own capture prop below never
     // sees their events (React bubbles through its tree); the native capture listener on the node does.
+    useLayoutEffect(() => {
+        const node = ref.current;
+        if (node === null) { return; }
+        node.addEventListener('mousedown', stop, true);
+        setBand(node);
+        return () => {
+            node.removeEventListener('mousedown', stop, true);
+            if (getBand() === node) { setBand(null); }
+        };
+    }, []);
     return (
         <div ref={ref} className="flib-yt-plates" data-testid="yt-plate-band" onMouseDownCapture={stop} />
     );
