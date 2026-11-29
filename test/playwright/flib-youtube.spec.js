@@ -931,41 +931,7 @@ test.describe('flib-youtube offline stand', () => {
         await page.mouse.click(x, y);
         await expect.poll(async () => (await video(page)).t, {message: 'seek on the track lands on cue 7 (±1 cue)'}).toBeGreaterThanOrEqual(cues[6].start);
         expect((await video(page)).t).toBeLessThanOrEqual(cues[8].end);
-        // «G» + drag over the AUD track selects that track (patched: the drag's viewport y is divided by the zoom
-        // before it is compared with the track bands, which are in the bar's own px).
-        const aud = await page.evaluate(() => {
-            const gutter = document.querySelector('#flib-yt-root [data-testid="track-label-gutter"]');
-            const label = gutter === null ? null : ([...gutter.querySelectorAll('*')].find((el) => el.children.length === 0 && el.textContent?.trim() === 'AUD') ?? null);
-            if (label === null) { return null; }
-            const b = label.getBoundingClientRect();
-            return b.top + b.height / 2;
-        });
-        if (aud === null) { throw new Error('no AUD label'); }
-        const from = await page.locator('#flib-yt-root [data-cue]').nth(2).boundingBox();
-        const to = await page.locator('#flib-yt-root [data-cue]').nth(5).boundingBox();
-        if (from === null || to === null) { throw new Error('no cue box'); }
-        await page.keyboard.down('g');
-        await page.mouse.move(from.x + from.width / 2, aud);
-        await page.mouse.down();
-        await page.mouse.move(to.x + to.width / 2, aud, {steps: 6});
-        await page.mouse.up();
-        await page.keyboard.up('g');
-        // The committed selection (the copy's overlay: solid accent border, z-index 6) spans the AUD track.
-        const selection = await page.evaluate(() => {
-            const sel = [...document.querySelectorAll('#flib-yt-root [data-workspace-bar] div')].find((el) => {
-                const st = /** @type {HTMLElement} */ (el).style;
-                return st.zIndex === '6' && st.border.includes('solid') && st.pointerEvents === 'none';
-            }) ?? null;
-            if (sel === null) { return null; }
-            const b = sel.getBoundingClientRect();
-            return {top: b.top, bottom: b.bottom};
-        });
-        expect(selection, '«G»-drag over AUD selects the track').not.toBeNull();
-        if (selection !== null) {
-            expect(selection.top, 'selection covers the AUD label').toBeLessThanOrEqual(aud);
-            expect(selection.bottom, 'selection covers the AUD label').toBeGreaterThanOrEqual(aud);
-        }
-        await page.mouse.click(x, y); // a plain click clears the selection
+        // «G»-drag: no AUD lane on youtube.com, so it selects nothing (the test «one lane, SUB (no AUD) …»).
 
         // The sheet opens over the video above the panel and does not change the panel's height.
         await openMenuSheet(page);
@@ -1070,6 +1036,148 @@ test.describe('flib-youtube offline stand', () => {
         }
         expect(unstable, 'the fit settles, the panel stays inside the window, the quick cells inside the menu').toEqual([]);
         await page.setViewportSize(VIEWPORT);
+    });
+
+    test('one lane, SUB (no AUD), in normal mode and in full screen: the SUB boxes take AUD\'s height; a box click activates its cue; M marks a mute region under the boxes; «G»-drag selects nothing', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        const cues = /** @type {{cues: Array<{start: number, end: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues;
+        const bar = page.locator('#flib-yt-root [data-workspace-bar]');
+        // The copy's SUB box: 44 px (theme cueBlocks.height); AUD took 6 + 30 px of the bar (trackBands).
+        const SITE_BOX = 44;
+        const AUD = 6 + 30;
+        /**
+         * The lanes as a viewer sees them, in the bar's own px (viewport px / the fit's zoom).
+         * @returns {Promise<{labels: string[], audBox: number, audLabel: number, scale: number, boxH: number, boxBottom: number, barBottom: number, natural: number}>}
+         */
+        const lanes = async () => await page.evaluate(() => {
+            window.scrollTo(0, 0);
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const lift = /** @type {HTMLElement} */ (root.querySelector('.workspace-lift'));
+            const scale = Number(getComputedStyle(lift).zoom) || 1;
+            const gutter = /** @type {HTMLElement} */ (root.querySelector('[data-testid="track-label-gutter"]'));
+            const cue = /** @type {HTMLElement} */ (root.querySelector('[data-workspace-bar] [data-cue]'));
+            const box = cue.getBoundingClientRect();
+            const barBox = /** @type {HTMLElement} */ (cue.parentElement).getBoundingClientRect();
+            return {
+                labels: [...gutter.querySelectorAll('*')].filter((el) => el.children.length === 0 && /^[A-Z]{3}$/.test(el.textContent?.trim() ?? '')).map((el) => el.textContent?.trim() ?? ''),
+                audBox: root.querySelectorAll('[data-workspace-bar] div[title^="Original audio"]').length,
+                audLabel: root.querySelectorAll('[data-testid="aud-track-toggle"]').length,
+                scale,
+                boxH: box.height / scale,
+                boxBottom: (box.bottom - barBox.top) / scale,
+                barBottom: (barBox.bottom - barBox.top) / scale,
+                natural: lift.offsetHeight,
+            };
+        });
+        /**
+         * One lane in the current mode; the boxes are AUD's height taller than the site's.
+         * @param {string} mode
+         * @returns {Promise<{labels: string[], audBox: number, audLabel: number, scale: number, boxH: number, boxBottom: number, barBottom: number, natural: number}>} The lanes.
+         */
+        const expectOneLane = async (mode) => {
+            const l = await lanes();
+            console.log(`LANES ${mode} ${JSON.stringify(l)}`);
+            expect(l.labels, `${mode}: the gutter labels only SUB`).toEqual(['SUB']);
+            expect(l.audBox + l.audLabel, `${mode}: no AUD box, no AUD label`).toBe(0);
+            expect(l.boxH, `${mode}: the SUB box is AUD's height taller than the site's ${SITE_BOX} px`).toBeGreaterThanOrEqual(SITE_BOX + AUD - 1);
+            expect(l.boxH).toBeLessThanOrEqual(SITE_BOX + AUD + 1);
+            expect(l.boxBottom, `${mode}: the box inside the bar`).toBeLessThanOrEqual(l.barBottom);
+            return l;
+        };
+        /**
+         * A click on the centre of box `index` activates its cue: A-B on the cue, the video at its start.
+         * @param {number} index
+         */
+        const clickBox = async (index) => {
+            const box = await page.locator('#flib-yt-root [data-cue]').nth(index).boundingBox();
+            if (box === null) { throw new Error('no cue box'); }
+            await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+            await expect(bar).toHaveAttribute('data-ab-start', String(cues[index].start));
+            await expect(bar).toHaveAttribute('data-ab-end', String(cues[index].end));
+            await expect.poll(async () => (await video(page)).t).toBeCloseTo(cues[index].start, 0);
+        };
+        /**
+         * Key M over the A-B: one mute region, a strip under the SUB boxes inside the bar; its right-click opens the
+         * copy's RegionMenu, whose «delete» removes it.
+         * @param {string} mode
+         */
+        const muteRegion = async (mode) => {
+            await page.keyboard.press('m');
+            const region = page.locator('#flib-yt-root [data-testid="mute-region"]');
+            await expect(region).toHaveCount(1);
+            const r = await page.evaluate(() => {
+                const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+                const scale = Number(getComputedStyle(/** @type {HTMLElement} */ (root.querySelector('.workspace-lift'))).zoom) || 1;
+                const el = /** @type {HTMLElement} */ (root.querySelector('[data-testid="mute-region"]'));
+                const barBox = /** @type {HTMLElement} */ (el.parentElement).getBoundingClientRect();
+                const b = el.getBoundingClientRect();
+                const boxes = [...root.querySelectorAll('[data-workspace-bar] [data-cue]')].map((c) => (c.getBoundingClientRect().bottom - barBox.top) / scale);
+                return {top: (b.top - barBox.top) / scale, bottom: (b.bottom - barBox.top) / scale, height: b.height / scale, barBottom: (barBox.bottom - barBox.top) / scale, boxesBottom: Math.max(...boxes)};
+            });
+            console.log(`MUTE-REGION ${mode} ${JSON.stringify(r)}`);
+            expect(r.height, `${mode}: the region is drawn`).toBeGreaterThan(3);
+            expect(r.top, `${mode}: the region under the SUB boxes`).toBeGreaterThanOrEqual(r.boxesBottom);
+            expect(r.bottom, `${mode}: the region inside the bar`).toBeLessThanOrEqual(r.barBottom + 0.5);
+            const box = await region.boundingBox();
+            if (box === null) { throw new Error('no mute region box'); }
+            await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, {button: 'right'});
+            const menu = page.locator('[data-testid="region-menu"]');
+            await expect(menu).toHaveCount(1);
+            await menu.locator('[data-testid="region-menu-delete"]').click();
+            await expect(region).toHaveCount(0);
+        };
+        /**
+         * «G» + drag over the lane, across boxes 2..5: no track selection (the copy's overlay: solid border,
+         * z-index 6), A-B unchanged.
+         * @param {string} mode
+         */
+        const gDragSelectsNothing = async (mode) => {
+            const ab = [await bar.getAttribute('data-ab-start'), await bar.getAttribute('data-ab-end')];
+            const from = await page.locator('#flib-yt-root [data-cue]').nth(2).boundingBox();
+            const to = await page.locator('#flib-yt-root [data-cue]').nth(5).boundingBox();
+            if (from === null || to === null) { throw new Error('no cue box'); }
+            await page.keyboard.down('g');
+            await page.mouse.move(from.x + from.width / 2, from.y + 2);
+            await page.mouse.down();
+            await page.mouse.move(to.x + to.width / 2, to.y + to.height + 2, {steps: 6});
+            await page.mouse.up();
+            await page.keyboard.up('g');
+            const selection = await page.evaluate(() => [...document.querySelectorAll('#flib-yt-root [data-workspace-bar] div')].filter((el) => {
+                const st = /** @type {HTMLElement} */ (el).style;
+                return st.zIndex === '6' && st.border.includes('solid') && st.pointerEvents === 'none';
+            }).length);
+            expect(selection, `${mode}: «G»-drag on the single lane selects no track`).toBe(0);
+            expect([await bar.getAttribute('data-ab-start'), await bar.getAttribute('data-ab-end')], `${mode}: A-B unchanged`).toEqual(ab);
+        };
+
+        // Normal mode, roomy (scale 1) and tight (zoomed): one lane; the natural height does not depend on the zoom.
+        const roomy = await expectOneLane('normal');
+        await page.setViewportSize({width: VIEWPORT.width, height: 760});
+        await expect.poll(async () => (await lanes()).scale, {message: 'tight: zoomed'}).toBeLessThan(1);
+        const tight = await expectOneLane('normal, zoomed');
+        expect(Math.abs(tight.natural - roomy.natural), 'the natural height does not depend on the zoom').toBeLessThanOrEqual(1);
+        await clickBox(3);
+        await muteRegion('normal, zoomed');
+        await gDragSelectsNothing('normal, zoomed');
+        await shot(page, 'aud-normal.png');
+        await page.setViewportSize(VIEWPORT);
+
+        // Full screen: the same single lane at scale 1.
+        await page.locator('#below h1').click();
+        await page.locator('#movie_player .ytp-fullscreen-button').click();
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs'))).toBe(true);
+        await expect.poll(async () => (await lanes()).scale).toBe(1);
+        await expectOneLane('full screen');
+        await clickBox(6);
+        await muteRegion('full screen');
+        await gDragSelectsNothing('full screen');
+        await shot(page, 'aud-fullscreen.png');
+        await page.evaluate(() => document.exitFullscreen());
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs'))).toBe(false);
     });
 
     test('normal mode, short player: the menu\'s sheet stays below the player top and scrolls; the settings drawer scrolls, every control reachable', async ({stand}) => {

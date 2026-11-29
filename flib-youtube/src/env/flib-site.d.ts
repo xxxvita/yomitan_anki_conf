@@ -65,6 +65,17 @@ declare module 'flib-site/player/theme/player-theme' {
     export function getPlayerTheme(variant: DuskVariant): {cssVars?: Record<string, string>};
 }
 
+// player/workspace/theme/dusk.ts: the timeline's theme, whose SUB lane the panel makes taller (lanes.test.ts).
+declare module 'flib-site/player/workspace/theme/dusk' {
+    export type DuskVariant = 'site' | 'refined' | 'indigo' | 'mono' | 'original';
+    export function buildDuskPlayerTheme(variant?: DuskVariant): {
+        bar: {height: number};
+        cueBlocks: {height: number};
+        tracks: {subtitles: {y: number, height: number}};
+        [field: string]: unknown;
+    };
+}
+
 // player/shadow-access.ts: the gate of the «Шадоуинг» pill, mirrored by the menu (YtRail.tsx).
 declare module 'flib-site/player/shadow-access' {
     export function hasShadowingAccess(): boolean;

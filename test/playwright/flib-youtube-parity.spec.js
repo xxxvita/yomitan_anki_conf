@@ -28,7 +28,9 @@
  *
  * Compared: the `.player-page` subtree, and the portal subtree (document.body's portaled children
  * on the site, #flib-yt-portals on youtube.com). Normalization, and nothing more: resource URLs ->
- * `<asset>`, `--php` rounded to 0.1 %, the `@keyframes` name prefix.
+ * `<asset>`, `--php` rounded to 0.1 %, the `@keyframes` name prefix, and the timeline's lanes (the
+ * extension has no AUD lane, its SUB lane is taller: spec «Дорожки AUD в расширении нет», the panel-only
+ * patches; see `canonicalLanes`).
  *
  *   PW_DISABLE_TS_ESM=1 bwrap --dev-bind / / --unshare-net npx playwright test -c playwright.flib-youtube.config.js flib-youtube-parity
  *
@@ -172,9 +174,30 @@ async function settledSnapshot(side, extensionId) {
             // The site: what the copy portaled into <body> (everything but #root and the bundle).
             [...document.body.children].filter((el) => el.id !== 'root' && el.tagName !== 'SCRIPT') :
             [...(document.getElementById(portals)?.children ?? [])]);
+        // 4. The lanes (owner 2026-11-30, panel build only): the site's AUD lane (its box and its gutter
+        //    label) is left out, and so are the vertical lengths that follow from the lanes: the SUB boxes'
+        //    height and line height, the gutter labels' and the lane separators' top, the mute regions' top
+        //    and height (drawn on AUD on the site, under the SUB boxes on youtube.com). Everything else of
+        //    these elements is compared.
+        const canonicalLanes = (/** @type {Element} */ page) => {
+            for (const el of page.querySelectorAll('[data-workspace-bar] div[title^="Original audio"], [data-testid="aud-track-toggle"]')) { el.remove(); }
+            const drop = (/** @type {string} */ selector, /** @type {string[]} */ props) => {
+                for (const el of page.querySelectorAll(selector)) {
+                    for (const prop of props) { /** @type {HTMLElement} */ (el).style.removeProperty(prop); }
+                }
+            };
+            drop('[data-cue]', ['height', 'line-height']);
+            drop('[data-testid="track-label-gutter"] > *', ['top']);
+            drop('[data-testid="mute-region"]', ['top', 'height']);
+            for (const el of page.querySelectorAll('[data-workspace-bar] div')) {
+                const st = /** @type {HTMLElement} */ (el).style;
+                if (st.height === '1px' && st.left === '0px' && st.right === '0px' && st.zIndex === '1') { st.removeProperty('top'); }
+            }
+            return page;
+        };
         const read = () => {
             const page = document.querySelector(`${scope} .player-page`);
-            return {page: page === null ? '' : page.outerHTML, portals: portalNodes().map((el) => el.outerHTML).join('')};
+            return {page: page === null ? '' : canonicalLanes(/** @type {Element} */ (page.cloneNode(true))).outerHTML, portals: portalNodes().map((el) => el.outerHTML).join('')};
         };
         /** @type {() => Promise<number>} The frame's timestamp. */
         const frame = () => new Promise((resolve) => { requestAnimationFrame(resolve); });
@@ -384,13 +407,7 @@ const SCENARIO = [
         act: async (side) => { await clickMode(side, 'off'); },
         check: async (side) => { await expect(q(side, '[data-testid="sub-mode-off"]')).toHaveClass(/\bis-active\b/); },
     },
-    {
-        // The AUD track's own right-click: the next waveform mode, with a pill for 1.2 s.
-        name: 'right-click the AUD track',
-        at: BOX_START,
-        act: async (side) => { await clickAt(side, q(side, '[data-testid="aud-track-toggle"]'), {button: 'right'}); },
-        check: async (side) => { await expect(q(side, '[data-testid="aud-track-toggle"]')).toHaveAttribute('title', /дБ/); },
-    },
+    // No «right-click the AUD track» (the waveform mode): youtube.com has no AUD lane (owner 2026-11-30).
     {
         name: 'key m (mute region over A-B)',
         at: BOX_START,
@@ -415,7 +432,13 @@ const SCENARIO = [
         name: 'right-click the mute region (RegionMenu, portaled)',
         at: BOX_START,
         align: '[data-testid="mute-region"]',
-        act: async (side) => { await clickAt(side, q(side, '[data-testid="mute-region"]'), {button: 'right'}); },
+        // 2 px under the region's top edge on both sides (a 6 px strip on youtube.com, the AUD lane on the site):
+        // the copy opens the menu at the click's point.
+        act: async (side) => {
+            const box = await q(side, '[data-testid="mute-region"]').boundingBox();
+            if (box === null) { throw new Error(`${side.name}: the mute region has no box`); }
+            await side.page.mouse.click(box.x + box.width / 2, box.y + 2, {button: 'right'});
+        },
         check: async (side) => {
             await expect(side.page.locator('[data-testid="region-menu"]')).toHaveCount(1);
             await expect(side.page.locator(`${side.scope} [data-testid="region-menu"]`)).toHaveCount(0);

@@ -127,6 +127,109 @@ export const patches = [
         builds: ['panel'],
         why: 'on youtube.com the focused iframe after a window blur is not a player of ours (YouTube plays in a <video>) but a foreign one, Yomitan\'s card: blurring it tore the focus out of the card\'s fields, so F turned on YouTube\'s full screen and letters were not typed; only an iframe inside the panel is blurred (none on YouTube)',
     },
+    // No AUD lane in the extension (spec «Дорожки AUD в расширении нет», owner 2026-11-30): the timeline has one
+    // lane, SUB, taller by AUD's height (normal mode and full screen); the site keeps both. The lane model is
+    // flib-youtube/src/yt/lanes.ts.
+    {
+        file: 'player/workspace/WorkspacePanel.tsx',
+        find: '  const theme = useMemo(() => buildDuskPlayerTheme(variant), [variant])',
+        replace: '  const theme = useMemo(() => ytSubOnlyTheme(buildDuskPlayerTheme(variant)), [variant])',
+        requires: ['useMemo', 'buildDuskPlayerTheme', 'variant'],
+        builds: ['panel'],
+        why: 'no AUD lane: the SUB lane (bar.height) and its boxes (cueBlocks.height, tracks.subtitles.height) are taller by what AUD took, so the panel keeps its height and the cue boxes get the room',
+    },
+    {
+        file: 'player/workspace/WorkspacePanel.tsx',
+        find: "import { buildDuskPlayerTheme, type DuskVariant } from './theme/dusk'\n",
+        replace: "import { buildDuskPlayerTheme, type DuskVariant } from './theme/dusk'\nimport { subOnlyTheme as ytSubOnlyTheme } from '../../../../../../flib-youtube/src/yt/lanes'\n",
+        requires: ['buildDuskPlayerTheme', 'DuskVariant'],
+        builds: ['panel'],
+        why: 'no AUD lane: import of the theme with the taller SUB lane',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: `    const audTop = th.bar.height + 6;
+    const audH   = 30;
+    const youTop = audTop + audH + 6;
+    const youH   = 24;
+    return { audTop, audH, youTop, youH };`,
+        replace: `    const { audTop, audH, youTop, youH } = ytLaneBands(th.bar.height);
+    return { audTop, audH, youTop, youH };`,
+        requires: ['trackBands', 'th'],
+        builds: ['panel'],
+        why: 'no AUD lane: the bands every reader takes from trackBands (G-drag commit and live overlay, the committed selection, mute regions, the YOU lane): YOU right under SUB, and the band the copy draws its mute regions in (key M; tracks.aud is the only kind the site makes) is a thin strip at the bar\'s bottom under the SUB boxes',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: '          height: th.bar.height + 6 + 30 + (youTrackVisible ? 6 + 24 : 0) + 4,',
+        replace: '          height: ytBarBoxHeight(th.bar.height, youTrackVisible),',
+        requires: ['barRef'],
+        builds: ['panel'],
+        why: 'no AUD lane: the bar box has no room for it (with the taller SUB lane its height is the copy\'s own, so the fit under the player does not change)',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: `              {/* ── Track 2 · AUD (audio waveform + EN pill, locked to EN) ── */}
+              <div
+                title="Original audio (EN — locked for now)"`,
+        replace: `              {/* flib-youtube: no AUD lane (waveform, speech groups, dub combos) */}
+              {false && (<div
+                title="Original audio (EN — locked for now)"`,
+        requires: ['speechSegments', 'WaveformCanvas', 'groupOverlappingSegments'],
+        builds: ['panel'],
+        why: 'no AUD lane: its box is not rendered (start; on YouTube it held no waveform, the gateway has none, and no dub combos)',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: `                })()}
+              </div>
+
+              {wavePill && (`,
+        replace: `                })()}
+              </div>)}
+
+              {wavePill && (`,
+        requires: ['wavePill', 'waveformModeLabel'],
+        builds: ['panel'],
+        why: 'no AUD lane: its box is not rendered (end)',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: `                <TrackLabel
+                  n={2}
+                  top={audTop + audH / 2 - 7}
+                  label="AUD"
+                  audioState={muted ? 'off' : 'on'}
+                  onClick={onToggleMute}
+                  onContextMenu={handleCycleWaveform}
+                  title={(muted
+                    ? 'Звук видео выключен — клик: включить'
+                    : 'Звук видео включён — клик: выключить')
+                    + ' · ' + t('player.waveformHint', { mode: waveformModeLabel(waveformMode) })}
+                  testid="aud-track-toggle"
+                />
+`,
+        replace: '',
+        requires: ['TrackLabel'],
+        builds: ['panel'],
+        why: 'no AUD lane: no «2 AUD» label in the gutter (its click muted the video, YouTube\'s own mute does that; its right-click cycled the waveform the gateway does not have)',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: "import { exerciseAbRange } from './exercise-workspace';\n",
+        replace: "import { exerciseAbRange } from './exercise-workspace';\nimport { barBoxHeight as ytBarBoxHeight, laneBands as ytLaneBands } from '../../../../../../flib-youtube/src/yt/lanes';\n",
+        requires: ['exerciseAbRange'],
+        builds: ['panel'],
+        why: 'no AUD lane: import of the lane bands and the bar box height',
+    },
+    {
+        file: 'player/workspace/track-selection.ts',
+        find: '    aud: touches(bands.audTop, bands.audH),',
+        replace: '    aud: false, // flib-youtube: no AUD lane',
+        requires: ['rectToTracks', 'touches', 'bands'],
+        builds: ['panel'],
+        why: 'no AUD lane: «G»-drag never selects it (its band is only where the mute regions are drawn), only YOU when shown',
+    },
 ];
 
 /** @type {import('../../dev/flib-youtube-patches.js').ModuleSwap[]} */
