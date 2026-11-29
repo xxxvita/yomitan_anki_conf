@@ -601,6 +601,10 @@ type ApiSurface = {
         params: void;
         return: {kind: 'clip', videoId: string} | {kind: 'site'} | {kind: 'error'};
     };
+    flibYoutubeTranslateLines: {
+        params: {lines: string[]};
+        return: {results: Array<{ru: string} | {error: string}>, stopCode?: string, retryAfterSec?: number};
+    };
     flibYoutubeStorageGetAll: {
         params: void;
         return: {items: Record<string, string>};

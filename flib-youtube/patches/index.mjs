@@ -104,9 +104,16 @@ export const patches = [
     {
         file: 'pages/PlayerPage.tsx',
         find: "dispatchTranslate({ type: 'error' }); console.warn('[translate] error'); break",
-        replace: "dispatchTranslate({ type: 'error' }); showToast('Перевод сейчас недоступен'); console.warn('[translate] error'); break",
+        replace: "dispatchTranslate({ type: 'error' }); showToast((res as { message?: string }).message ?? 'Перевод сейчас недоступен'); console.warn('[translate] error'); break",
         requires: ['showToast'],
-        why: 'a failed «Перевести» (5xx other than 503, network, malformed answer) shows a toast instead of a console line only',
+        why: 'a failed «Перевести» shows a toast instead of a console line only: the reason the layer\'s translate-api.ts gives (monthly AI limit, no personal key, key refused) or the copy\'s «Перевод сейчас недоступен»',
+    },
+    {
+        file: 'pages/PlayerPage.tsx',
+        find: "          dispatchTranslate({ type: 'ok' })\n          break",
+        replace: "          { const note = (res as { note?: string }).note; if (note) showToast(note) }\n          dispatchTranslate({ type: 'ok' })\n          break",
+        requires: ['showToast'],
+        why: 'a «Перевести» the background stopped midway (limit, key, rate) fills what it translated and says how many (the note of the layer\'s translate-api.ts)',
     },
     {
         file: 'player/hooks/useClearSelectionOutsidePlates.ts',
@@ -118,6 +125,12 @@ export const patches = [
 
 /** @type {import('../../dev/flib-youtube-patches.js').ModuleSwap[]} */
 export const swaps = [
+    {
+        file: 'player/translate-api.ts',
+        with: 'flib-youtube/src/yt/translate-api.ts',
+        builds: ['panel'],
+        why: 'on youtube.com «Перевести» translates through the extension\'s background with the personal key (flibYoutubeTranslateLines: sentence cache, gateway chat completions), not the site\'s BFF; the parity build keeps the site\'s module (its harness has no extension background)',
+    },
     {
         file: 'player/components/LeftRail.tsx',
         with: 'flib-youtube/src/yt/YtRail.tsx',

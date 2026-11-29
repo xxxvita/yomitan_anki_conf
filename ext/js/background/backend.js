@@ -53,6 +53,7 @@ import {FlibEventsSender} from './flib-events-sender.js';
 import {FlibYoutubeBeta} from './flib-youtube-beta.js';
 import {FlibYoutubeProxy} from './flib-youtube-proxy.js';
 import {FlibYoutubeRoute} from './flib-youtube-route.js';
+import {FlibYoutubeTranslate} from './flib-youtube-translate.js';
 import {FlibYoutubeStorage} from './flib-youtube-storage.js';
 import {OptionsUtil} from '../data/options-util.js';
 import {getAllPermissions, hasPermissions, hasRequiredPermissionsForOptions} from '../data/permissions-util.js';
@@ -215,6 +216,11 @@ export class Backend {
         this._flibYoutubeStorage = new FlibYoutubeStorage(chrome.storage.local, flibYoutubeEnabled);
         /** @type {FlibYoutubeRoute} */
         this._flibYoutubeRoute = new FlibYoutubeRoute({gateway: this._flibGateway, isEnabled: flibYoutubeEnabled});
+        /** @type {FlibYoutubeTranslate} */
+        this._flibYoutubeTranslate = new FlibYoutubeTranslate({
+            translate: async (key, sender) => await this._translateSentenceCached(key, mayUseSentenceCache(true, sender)),
+            isEnabled: flibYoutubeEnabled,
+        });
         /** @type {FlibYoutubeProxy} */
         this._flibYoutubeProxy = new FlibYoutubeProxy({fetchImpl: (url, init) => fetch(url, init), isEnabled: flibYoutubeEnabled});
         /**
@@ -438,6 +444,7 @@ export class Backend {
             ['flibYoutubeGetState',          this._onApiFlibYoutubeGetState.bind(this)],
             ['flibYoutubeSetPanelVisible',   this._onApiFlibYoutubeSetPanelVisible.bind(this)],
             ['flibYoutubeRouteClip',         this._onApiFlibYoutubeRouteClip.bind(this)],
+            ['flibYoutubeTranslateLines',    this._onApiFlibYoutubeTranslateLines.bind(this)],
             ['flibYoutubeStorageGetAll',     this._onApiFlibYoutubeStorageGetAll.bind(this)],
             ['flibYoutubeStorageSet',        this._onApiFlibYoutubeStorageSet.bind(this)],
             ['flibYoutubeStorageRemove',     this._onApiFlibYoutubeStorageRemove.bind(this)],
@@ -1050,6 +1057,14 @@ export class Backend {
     /** @type {import('api').ApiHandler<'flibYoutubeRouteClip'>} */
     async _onApiFlibYoutubeRouteClip(_params, sender) {
         return await this._flibYoutubeRoute.getClip({url: sender.url});
+    }
+
+    /**
+     * «Перевести» панели на youtube.com: строки субтитров личным ключом, путём перевода фразы.
+     * @type {import('api').ApiHandler<'flibYoutubeTranslateLines'>}
+     */
+    async _onApiFlibYoutubeTranslateLines(params, sender) {
+        return await this._flibYoutubeTranslate.translateLines(params, sender);
     }
 
     /** @type {import('api').ApiHandler<'flibYoutubeGetState'>} */
@@ -1846,14 +1861,25 @@ export class Backend {
         const key = normalizeSentenceKey(sentence);
         if (key === '') { throw createFlibError('flib_word_empty'); }
         if (key.length > FLIB_SENTENCE_MAX_CHARS) { throw createFlibError('flib_sentence_too_long'); }
-        const cacheAllowed = mayUseSentenceCache(useCache, sender);
+        return {translation: await this._translateSentenceCached(key, mayUseSentenceCache(useCache, sender))};
+    }
+
+    /**
+     * Перевод одной нормализованной фразы: кэш предложений (если можно), иначе шлюз и запись в кэш.
+     * Общий для flibSentenceTranslate и flibYoutubeTranslateLines.
+     * @param {string} key Уже нормализованный ключ в пределах FLIB_SENTENCE_MAX_CHARS.
+     * @param {boolean} cacheAllowed
+     * @returns {Promise<string>}
+     * @throws {Error} Ошибки шлюза (коды flib-gateway-client).
+     */
+    async _translateSentenceCached(key, cacheAllowed) {
         if (cacheAllowed) {
             const cached = await this._readFlibSentenceCache(key);
-            if (cached !== null) { return {translation: cached}; }
+            if (cached !== null) { return cached; }
         }
-        const result = await this._flibGateway.translateSentence(key);
-        if (cacheAllowed) { await this._writeFlibSentenceCache(key, result.translation); }
-        return result;
+        const {translation} = await this._flibGateway.translateSentence(key);
+        if (cacheAllowed) { await this._writeFlibSentenceCache(key, translation); }
+        return translation;
     }
 
     /**

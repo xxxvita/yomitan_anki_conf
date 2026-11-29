@@ -127,14 +127,63 @@ let routeFixture = 'route-state.json';
 export function setRouteFixture(name) { routeFixture = name; }
 
 /**
- * https://cache.flib.club/*: the Flib gateway, only what the panel's background asks for
- * (`GET /v1/route/state` with the personal key).
+ * How the stand's gateway answers `POST /v1/openai/chat/completions` (the background's translation of a line):
+ * - ok: `{"tr": <RU>}` as the model's content, RU from translate-<id>.json by the EN line;
+ * - okThenQuota: the first `ok` requests as ok, then 429 quota_exhausted;
+ * - quota: 429 `{"error":"quota_exhausted"}`; rate: 429 with Retry-After 1; down: 503; refused: 401.
+ * @typedef {{kind: 'ok'} | {kind: 'okThenQuota', ok: number} | {kind: 'quota'} | {kind: 'rate'} | {kind: 'down'} | {kind: 'refused'}} ChatScenario
+ */
+/** @type {ChatScenario} */
+let chatScenario = {kind: 'ok'};
+let chatAnswered = 0;
+
+/**
+ * @param {ChatScenario} scenario
+ */
+export function setChatScenario(scenario) {
+    chatScenario = scenario;
+    chatAnswered = 0;
+}
+
+/**
+ * @param {import('@playwright/test').Route} route
+ * @returns {Promise<number>}
+ */
+async function serveChat(route) {
+    const req = route.request();
+    const json = async (/** @type {number} */ status, /** @type {unknown} */ body, /** @type {Record<string, string>} */ headers = {}) => {
+        await route.fulfill({status, headers: {'Content-Type': 'application/json', ...headers}, body: JSON.stringify(body)});
+        return status;
+    };
+    if (!/^Bearer \S+$/.test(req.headers().authorization ?? '')) { return await json(401, {error: 'unauthorized'}); }
+    const n = chatAnswered++;
+    const kind = chatScenario.kind === 'okThenQuota' ? (n < chatScenario.ok ? 'ok' : 'quota') : chatScenario.kind;
+    switch (kind) {
+        case 'quota': return await json(429, {error: 'quota_exhausted'});
+        case 'rate': return await json(429, {error: 'rate_limited'}, {'Retry-After': '1'});
+        case 'down': return await json(503, {error: 'unavailable'});
+        case 'refused': return await json(401, {error: 'unauthorized'});
+        default: break;
+    }
+    // {messages: [system, {role: 'user', content: '#DATA {"s": <line>}'}]}
+    const body = /** @type {{messages?: Array<{role: string, content: string}>}} */ (/** @type {unknown} */ (req.postDataJSON()) ?? {});
+    const user = (body.messages ?? []).find((m) => m.role === 'user')?.content ?? '';
+    const line = /** @type {{s?: string}} */ (parseJson(user.replace(/^#DATA /, '') || '{}')).s ?? '';
+    const all = /** @type {{cues: Array<{en: string, ru: string}>}} */ (fixture(`translate-${VIDEO_A}.json`)).cues;
+    const ru = all.find((c) => c.en === line)?.ru ?? `RU ${line}`;
+    return await json(200, {choices: [{message: {role: 'assistant', content: JSON.stringify({tr: ru})}}]});
+}
+
+/**
+ * https://cache.flib.club/*: the Flib gateway, only what the panel's background asks for with the personal key:
+ * `GET /v1/route/state` and `POST /v1/openai/chat/completions` (setChatScenario).
  * @param {import('@playwright/test').Route} route
  * @param {URL} url
  * @returns {Promise<number>}
  */
 export async function serveGateway(route, url) {
     const req = route.request();
+    if (url.pathname === '/v1/openai/chat/completions' && req.method() === 'POST') { return await serveChat(route); }
     const status = url.pathname === '/v1/route/state' && req.method() === 'GET' && /^Bearer \S+$/.test(req.headers().authorization ?? '') ? 200 : 404;
     await route.fulfill({status, headers: {'Content-Type': 'application/json'}, body: status === 200 ? JSON.stringify(fixture(routeFixture)) : '{"error":"not_on_the_stand"}'});
     return status;
@@ -209,6 +258,7 @@ export async function launchStand() {
     /** @type {NetRecord[]} */
     const net = [];
     routeFixture = 'route-state.json';
+    setChatScenario({kind: 'ok'});
     /** @type {string[]} */
     const consoleErrors = [];
     context.on('page', (p) => {
@@ -344,6 +394,30 @@ export async function showPanel(stand, page) {
 export async function waitPanelReady(page, cueCount = 14) {
     await expect(page.locator('#flib-yt-root')).toHaveCount(1);
     await expect(page.locator('#flib-yt-root [data-cue]')).toHaveCount(cueCount);
+}
+
+/**
+ * The extension's personal key (the background asks the stand's gateway with it: «Мой маршрут», «Перевести»).
+ * @param {Stand} stand
+ */
+export async function setPersonalKey(stand) {
+    await backend(stand, 'flibSecretsSet', {personalKey: 'tpk_' + 'a'.repeat(32)});
+}
+
+/**
+ * @param {Stand} stand
+ * @returns {number} The background's line translations sent to the stand's gateway.
+ */
+export function chatRequests(stand) {
+    return stand.net.filter((r) => r.url === 'https://cache.flib.club/v1/openai/chat/completions' && r.method === 'POST').length;
+}
+
+/**
+ * @param {Stand} stand
+ * @returns {number} Requests to the site's translate BFF (never on YouTube now).
+ */
+export function bffTranslateRequests(stand) {
+    return stand.net.filter((r) => r.url === 'https://flib.club/api/youtube/subtitles/translate').length;
 }
 
 /**

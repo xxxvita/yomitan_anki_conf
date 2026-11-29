@@ -344,6 +344,8 @@ video goes to the YouTube page; the rest of the route state stays in the
 background. Without a key, or when the current clip is not a YouTube video, the
 item opens your route page on the site in a new tab.
 
+**«Перевести» (Translate) in the panel** sends the text of the current subtitle line (or of the A-B lines) to the Flib server, which forwards it to OpenAI under your personal key; it is made by the extension's background only when you press the button, and nothing is sent until then.
+
 Everything else is refused in the extension without a request (403). The panel's
 analytics events and `sendBeacon` calls are answered inside the extension with
 204: **nothing is sent**. Requests under `/api/video/` are answered inside the
@@ -527,5 +529,5 @@ youtube.com ничего не подключается и ничего не от
 по умолчанию `cache.flib.club`) состояние вашего маршрута с вашим личным ключом; на
 страницу YouTube из ответа попадает только id текущего ролика. Без ключа или если
 текущий ролик не с YouTube, пункт открывает страницу маршрута на сайте в новой
-вкладке. Свои настройки панель хранит в расширении (ключи `flibYt:`), а не в
+вкладке. Кнопка «Перевести» в панели отправляет текст текущей строки субтитров (или строк A-B) на сервер Flib, который передаёт его OpenAI под вашим личным ключом; запрос делает фон расширения только по вашему нажатию, до нажатия ничего не отправляется. Свои настройки панель хранит в расширении (ключи `flibYt:`), а не в
 хранилище youtube.com.

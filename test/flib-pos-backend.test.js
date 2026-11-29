@@ -71,6 +71,7 @@ function makeContext() {
         _withFlibSentenceCache: Backend.prototype._withFlibSentenceCache,
         _readFlibSentenceCache: Backend.prototype._readFlibSentenceCache,
         _writeFlibSentenceCache: Backend.prototype._writeFlibSentenceCache,
+        _translateSentenceCached: Backend.prototype._translateSentenceCached,
         _logFlibSentenceCacheFailure: Backend.prototype._logFlibSentenceCacheFailure,
         _getExtensionBaseUrl: () => EXT_BASE,
         _getExtensionId: () => EXT_ID,

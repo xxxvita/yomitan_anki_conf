@@ -44,11 +44,15 @@ import {
     openStand,
     registeredFlibScripts,
     VIEWPORT,
+    bffTranslateRequests,
+    chatRequests,
     clickInMenuSheet,
     closeMenuSheet,
     openMenuSheet,
     setGlobalSetting,
     setProfileSetting,
+    setChatScenario,
+    setPersonalKey,
     setRailMode,
     setRouteFixture,
     showPanel,
@@ -617,6 +621,7 @@ test.describe('flib-youtube offline stand', () => {
 
     test('normal mode: no button row under the timeline; the menu\'s Перевести, A-B, Шадоуинг and Fit do what the row\'s buttons do', async ({stand}) => {
         await enableBeta(stand);
+        await setPersonalKey(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
         await waitPanelReady(page);
@@ -682,9 +687,10 @@ test.describe('flib-youtube offline stand', () => {
         await seekYoutube(page, 46);
         await expect(menuControl(page, 'translate')).toBeEnabled();
         await expect(menuControl(page, 'translate')).toHaveAttribute('title', await pill.translate.getAttribute('title') ?? '');
-        const translates = () => stand.net.filter((r) => r.url === 'https://flib.club/api/youtube/subtitles/translate' && r.method === 'POST').length;
+        // The background translates it with the personal key (the stand's gateway), never the site's BFF.
         await menuControl(page, 'translate').click();
-        await expect.poll(translates).toBe(1);
+        await expect.poll(() => chatRequests(stand)).toBe(1);
+        expect(bffTranslateRequests(stand)).toBe(0);
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Попробуйте тот же приём со своим любимым сериалом/);
 
         // Шадоуинг: the stand's guest has no Shadowing access, so the copy's pill is locked; the menu says the same.
@@ -1368,7 +1374,7 @@ test.describe('flib-youtube offline stand', () => {
     test('«Мой маршрут»: another clip loads its watch page in this tab; the same clip only says so; a non-YouTube clip opens the site', async ({stand}) => {
         await enableBeta(stand);
         // The personal key is the extension's: the background asks the stand's gateway (cache.flib.club) with it.
-        await backend(stand, 'flibSecretsSet', {personalKey: 'tpk_' + 'a'.repeat(32)});
+        await setPersonalKey(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
         const button = page.locator('#flib-yt-root [data-testid="quick-route"]');
@@ -1598,10 +1604,11 @@ test.describe('flib-youtube offline stand', () => {
 
     test('translate menu (right-click a plate) is above the plates and its item works', async ({stand}) => {
         await enableBeta(stand);
+        await setPersonalKey(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
         await setRailMode(page, 'enru');
-        // Cue 11 has no RU in the corpus (fixture): the menu asks the site to translate it.
+        // Cue 11 has no RU in the corpus (fixture): the menu asks the background to translate it.
         await seekYoutube(page, 46);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 46));
@@ -1618,41 +1625,38 @@ test.describe('flib-youtube offline stand', () => {
         await shot(page, '06-translate-menu.png');
         await item.click();
         await expect(page.locator('[data-testid="translate-menu"]')).toHaveCount(0);
-        await expect.poll(() => stand.net.filter((r) => r.url === 'https://flib.club/api/youtube/subtitles/translate' && r.method === 'POST').length).toBe(1);
+        await expect.poll(() => chatRequests(stand)).toBe(1);
+        expect(bffTranslateRequests(stand)).toBe(0);
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Попробуйте тот же приём со своим любимым сериалом/);
     });
 
-    test('«Перевести» that fails says so every time: a toast for busy (503 daemon_unavailable, video playing), error and forbidden, visible over the panel in normal mode and in full screen, not zoomed', async ({stand}) => {
+    test('«Перевести» goes through the personal key (background, gateway), never the site\'s BFF; every outcome says so: RU and EN+RU, quota, no key, busy, partial; toasts on top in both modes, not zoomed', async ({stand}) => {
         await enableBeta(stand);
-        /** @type {{status: number, body: unknown}} */
-        let answer = {status: 503, body: {error: 'daemon_unavailable'}};
-        // After the stand's own route: this one wins. The answer comes late, as from a busy BFF: the line playing
-        // when it was asked is gone by then.
-        await stand.context.route('https://flib.club/api/youtube/subtitles/translate', async (route) => {
-            await new Promise((resolve) => { setTimeout(resolve, 1200); });
-            await route.fulfill({status: answer.status, headers: {'Content-Type': 'application/json', 'Retry-After': '1'}, body: JSON.stringify(answer.body)});
-        });
         const page = await openStand(stand);
         // A window where the timeline is fitted (scale below 1): the toast must not shrink with it.
         await page.setViewportSize({width: VIEWPORT.width, height: 760});
         await showPanel(stand, page);
         await waitPanelReady(page);
         await expect.poll(() => page.evaluate(() => Number(document.getElementById('flib-yt-root')?.style.getPropertyValue('--flib-yt-fit')))).toBeLessThan(1);
+        await setRailMode(page, 'en');
         const toast = page.locator('[data-testid="mini-toast"]');
+        const quick = page.locator('#flib-yt-root [data-testid="quick-translate"]');
         /**
-         * Plays cue 11 (no RU in the corpus), presses `button` and reads the toast that follows.
+         * Plays the cue at `t` (cues 10-13 have no RU in the corpus; the background caches what it translated, so
+         * each case takes a cue of its own), presses `button` and reads the toast that follows.
          * @param {import('@playwright/test').Locator} button
+         * @param {number} t
          * @param {string} name
-         * @returns {Promise<{text: string, height: number, fontSize: string, top: boolean, inView: boolean}>}
+         * @returns {Promise<{text: string, height: number, fontSize: string}>}
          */
-        const press = async (button, name) => {
+        const press = async (button, t, name) => {
             await expect(toast).toHaveCount(0, {timeout: 5000});
-            await page.evaluate(() => {
-                window.stand.player.seekTo(45, true);
+            await page.evaluate((at) => {
+                window.stand.player.seekTo(at, true);
                 window.stand.player.playVideo();
-            });
-            await expect.poll(() => plateEn(page), {message: `${name}: cue 11 on the plate`}).toBe(cueTextAt(VIDEO_A, 45.5));
-            await expect(button, `${name}: enabled on cue 11`).toBeEnabled();
+            }, t);
+            await expect.poll(() => plateEn(page), {message: `${name}: the cue on the plate`}).toBe(cueTextAt(VIDEO_A, t + 0.3));
+            await expect(button, `${name}: enabled`).toBeEnabled();
             await button.click();
             await expect(toast, `${name}: a toast`).toBeVisible({timeout: 4000});
             const info = await toast.evaluate((el) => {
@@ -1669,36 +1673,79 @@ test.describe('flib-youtube offline stand', () => {
             await shot(page, `translate-toast-${name}.png`);
             return info;
         };
-        const quick = page.locator('#flib-yt-root [data-testid="quick-translate"]');
-        const busy = await press(quick, 'normal-503');
-        expect(busy.text).toMatch(/^Переводчик занят — попробуйте через \d+ с$/);
-        answer = {status: 500, body: {error: 'internal'}};
-        expect((await press(quick, 'normal-500')).text).toBe('Перевод сейчас недоступен');
 
-        // Full screen: the row's own pill (the menu is hidden there).
+        // No personal key: the background asks nothing and says so.
+        const noKey = await press(quick, 54.2, 'no-key');
+        expect(noKey.text).toBe('Нужен личный ключ (Настройки расширения → Личный ключ)');
+        expect(chatRequests(stand)).toBe(0);
+
+        await setPersonalKey(stand);
+        // Rate limited: the copy's busy toast and a disabled button for the Retry-After (1 s).
+        setChatScenario({kind: 'rate'});
+        expect((await press(quick, 40.8, 'busy-429')).text).toBe('Слишком часто — попробуйте через 1 с');
+        // The monthly limit.
+        setChatScenario({kind: 'quota'});
+        expect((await press(quick, 49.4, 'quota')).text).toBe('Лимит ИИ на месяц исчерпан');
+        // A key the gateway refuses.
+        setChatScenario({kind: 'refused'});
+        expect((await press(quick, 49.4, 'key-refused')).text).toBe('Личный ключ не принят');
+
+        // OK: RU on the plate and the mode turns to EN+RU (cue 11; the press itself gives no toast).
+        setChatScenario({kind: 'ok'});
+        const before = chatRequests(stand);
+        await page.evaluate(() => {
+            window.stand.player.seekTo(45, true);
+            window.stand.player.pauseVideo();
+        });
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 45.3));
+        await quick.click();
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Попробуйте тот же приём со своим любимым сериалом/);
+        await expect(page.locator('#flib-yt-root [data-testid="quick-subs"]')).toHaveText('EN+RU');
+        expect(chatRequests(stand) - before).toBe(1);
+
+        // Partial: the A-B window over cues 12 and 13, the limit runs out after the first line.
+        await setupLoop(page, 12, 0);
+        await page.locator('#flib-yt-root [data-cue]').nth(13).click({modifiers: ['Shift']});
+        const bar = page.locator('#flib-yt-root [data-workspace-bar]');
+        await expect(bar).toHaveAttribute('data-ab-end', '59.4');
+        await expect(page.locator('#flib-yt-root [data-loop-active]')).toHaveAttribute('data-loop-active', 'true');
+        await page.evaluate(() => {
+            window.stand.player.seekTo(50, true);
+            window.stand.player.pauseVideo();
+        });
+        setChatScenario({kind: 'okThenQuota', ok: 1});
+        await expect(quick).toBeEnabled();
+        await quick.click();
+        await expect(toast).toHaveText('Переведено 1 из 2');
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Выбирайте пять строк в день/);
+        await menuControl(page, 'ab').click();
+        await expect(page.locator('#flib-yt-root [data-loop-active]')).toHaveAttribute('data-loop-active', 'false');
+        await page.evaluate(() => {
+            window.stand.player.seekTo(56, true);
+            window.stand.player.pauseVideo();
+        });
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0); // cue 13 was not translated
+
+        // Full screen, the row's own pill: the gateway down is the copy's busy toast, the same size as in normal mode.
         await page.locator('#below h1').click();
         await page.locator('#movie_player .ytp-fullscreen-button').click();
         await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs') ?? null)).toBe(true);
-        const pill = page.locator('#flib-yt-root [data-testid="translate-pill"]');
-        answer = {status: 503, body: {error: 'daemon_unavailable'}};
-        const fsBusy = await press(pill, 'fs-503');
-        expect(fsBusy.text).toMatch(/^Переводчик занят/);
-        expect(Math.abs(fsBusy.height - busy.height), 'the same toast size in both modes (not zoomed with the timeline)').toBeLessThanOrEqual(1);
-        expect(fsBusy.fontSize).toBe(busy.fontSize);
-        answer = {status: 403, body: {error: 'forbidden'}};
-        expect((await press(pill, 'fs-403')).text).toBe('Перевод сейчас недоступен');
-        // Forbidden holds for the session: the pill says so and stays disabled, as on the site.
-        await expect(pill).toBeDisabled();
-        await expect(pill).toHaveAttribute('title', 'Перевод сейчас недоступен');
+        setChatScenario({kind: 'down'});
+        const fsBusy = await press(page.locator('#flib-yt-root [data-testid="translate-pill"]'), 54.2, 'fs-503');
+        expect(fsBusy.text).toBe('Переводчик занят — попробуйте через 5 с');
+        expect(Math.abs(fsBusy.height - noKey.height), 'the same toast size in both modes (not zoomed with the timeline)').toBeLessThanOrEqual(1);
+        expect(fsBusy.fontSize).toBe(noKey.fontSize);
         await page.evaluate(() => document.exitFullscreen());
         await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
-        await expect(quick).toBeDisabled();
-        await expect(quick).toHaveAttribute('title', 'Перевод сейчас недоступен');
+
+        // Never the site's subtitle-translate BFF on YouTube.
+        expect(bffTranslateRequests(stand), 'no request to /api/youtube/subtitles/translate').toBe(0);
         await page.setViewportSize(VIEWPORT);
     });
 
     test('translate capsule sits directly above the EN plate and is clickable, in normal mode and in full screen (final I1)', async ({stand}) => {
         await enableBeta(stand);
+        await setPersonalKey(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
         await waitPanelReady(page);
@@ -1706,7 +1753,7 @@ test.describe('flib-youtube offline stand', () => {
         await seekYoutube(page, 46);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 46));
-        const translates = () => stand.net.filter((r) => r.url === 'https://flib.club/api/youtube/subtitles/translate' && r.method === 'POST').length;
+        const translates = () => chatRequests(stand);
         const capsuleSel = '#flib-yt-root .subtitle-overlay--l2 .translate-capsule';
         /**
          * @param {string} name

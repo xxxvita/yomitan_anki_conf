@@ -56,6 +56,7 @@ import {startStageSync} from './stage';
 import {syncYoutubeChrome} from './yt/fs-chrome';
 import {startFit} from './yt/fit';
 import {installMyRoute, type RouteClipAnswer} from './yt/my-route';
+import {installTranslateLines, rememberSubtitles, type TranslateLinesAnswer} from './yt/translate-store';
 
 export {CONTAINER_ID, PORTALS_ID, STORAGE_PREFIX};
 
@@ -163,7 +164,10 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
     const send = deps.sendMessage ?? chromeSend;
     const proxy = async (request: ProxyRequest): Promise<ProxyResponse> => {
         const {action, ...params} = request;
-        return await call(send, action, params) as ProxyResponse;
+        const answer = await call(send, action, params) as ProxyResponse;
+        // «Перевести» (yt/translate-api.ts) resolves its window to the cue texts of the copy's own subtitle answer.
+        rememberSubtitles(request.method, request.path, answer?.status, answer?.body);
+        return answer;
     };
     const realFetch = deps.realFetch ?? globalThis.fetch.bind(globalThis);
     const globals = globalThis as unknown as Record<string, unknown>;
@@ -181,6 +185,9 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
     const isOurs = (node: Node) => mounted !== null && (mounted.container.contains(node) || mounted.portals.contains(node));
     const stopLinks = interceptSiteLinks(doc, isOurs, open);
     // «Мой маршрут» of the left menu (yt/YtRail.tsx): the route is read by the background.
+    // «Перевести» of the copy (swapped player/translate-api.ts): the lines are translated by the background with the
+    // personal key (flibYoutubeTranslateLines). An answer after a stop is dropped by the copy (unmounted).
+    installTranslateLines({translateLines: async (lines) => await call(send, 'flibYoutubeTranslateLines', {lines}) as TranslateLinesAnswer});
     installMyRoute({
         get currentVideoId() { return videoIdOf(win.location); },
         fetchClip: async () => await call(send, 'flibYoutubeRouteClip') as RouteClipAnswer,
@@ -349,6 +356,7 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
             hotkeys();
             stopLinks();
             installMyRoute(null);
+            installTranslateLines(null);
             stopFullscreen();
             stopFonts();
             stopLang();
