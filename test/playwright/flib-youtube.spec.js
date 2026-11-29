@@ -1297,7 +1297,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs') ?? null)).toBe(true);
         await expect(page.locator('#flib-yt-root [data-testid="yt-plate-stack"] .subtitle-overlay')).toHaveCount(2);
         await expectFsPanelOnScreen(page, true);
-        // The click on the title scrolled the page; YouTube's full screen keeps the page scrollable: back to the player.
+        // The click on the title scrolled the stand's page (live YouTube blocks scrolling in full screen; the stand does not): back to the player.
         await page.evaluate(() => { window.scrollTo(0, 0); });
         await page.waitForTimeout(200);
         expect((await rect(page, '#movie_player')).y).toBe(0);

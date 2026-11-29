@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **2026-11-29:** полоса плашек под плеером (`YtPlateBand`) снята после живой проверки владельца, см. раздел «Правка по живой проверке» в спеке. Задачи про полосу ниже описывают отменённый дизайн.
+
 **Goal:** Put the useful payload (EN/RU plates and the track) right under YouTube's player, move the copy's top-bar controls into a collapsed left menu, and show plates over the video in YouTube's full screen, all without editing the verbatim copy.
 
 **Architecture:** The copy stays byte-identical. YouTube-only differences are build-time patches: exact find/replace edits and whole-module replacements, applied by an esbuild plugin. The build fails when a patch no longer matches. Layer components (`YtRail`, `YtPlateSlot`, `YtPlateBand`) live in `flib-youtube/src/yt/`. A `data-yt-fs` flag on `#flib-yt-root` switches the layout between normal mode and YouTube's full screen (`<html>` is the fullscreen element on youtube.com).
