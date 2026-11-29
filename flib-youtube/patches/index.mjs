@@ -42,21 +42,14 @@ export const patches = [
           <SubtitleL1Overlay cues={cues} activeIndex={activeIndex} mode={shownMode} suppressed={inMuteRegion} ruByIndex={translatedRu} revealedByIndex={revealedByIndex} ruHidden={gateRuHidden} />
           </YtPlateSlot>`,
         requires: ['SubtitleOverlay', 'SubtitleL1Overlay', 'cues', 'activeIndex', 'shownMode', 'inMuteRegion', 'onSubtitleWordClick', 'gateRuHidden', 'openTranslateMenu', 'onTranslateLine', 'plateTranslateBusy', 'plateShowCapsule', 'gateBlur', 'onWordsRevealed', 'translatedRu', 'revealedByIndex'],
-        why: 'normal mode: the EN/RU plates go into a band under the player (in YouTube full screen they stay in the stage)',
-    },
-    {
-        file: 'pages/PlayerPage.tsx',
-        find: '        </PlayerRoot>\n',
-        replace: '        </PlayerRoot>\n        <YtPlateBand />\n',
-        requires: ['PlayerRoot'],
-        why: 'the band under the player that holds the plates (PlateSlot.tsx)',
+        why: 'in YouTube full screen the plates stand in one column above our panel; otherwise in place, as on the site',
     },
     {
         file: 'pages/PlayerPage.tsx',
         find: "import { LeftRail } from '../player/components/LeftRail'\n",
-        replace: "import { LeftRail } from '../player/components/LeftRail'\nimport { YtPlateBand, YtPlateSlot } from '../../../../../flib-youtube/src/yt/PlateSlot'\n",
+        replace: "import { LeftRail } from '../player/components/LeftRail'\nimport { YtPlateSlot } from '../../../../../flib-youtube/src/yt/PlateSlot'\n",
         requires: ['LeftRail'],
-        why: 'imports of the plate band and slot',
+        why: 'import of the plate slot',
     },
 ];
 

@@ -18,7 +18,7 @@
 import {createElement, useState, type ReactNode} from 'react';
 import {act, cleanup, fireEvent, render} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {YtPlateBand, YtPlateSlot} from '../PlateSlot';
+import {YtPlateSlot} from '../PlateSlot';
 
 function Plates({onDown, onClick}: {onDown?: () => void, onClick?: () => void}): ReactNode {
     return createElement('div', {'data-testid': 'plate', onMouseDown: onDown}, createElement('span', {'data-testid': 'word', onClick}, 'coffee'));
@@ -29,7 +29,6 @@ function App({onDown, onClick}: {onDown?: () => void, onClick?: () => void}): Re
     return createElement('div', {'data-testid': 'page'},
         createElement('div', {'data-testid': 'overlay'},
             createElement(YtPlateSlot, {mode: 'l2l1'}, createElement(Plates, {onDown, onClick}))),
-        createElement(YtPlateBand),
         createElement('button', {'data-testid': 'rerender', onClick: () => { setN(n + 1); }}, String(n)));
 }
 
@@ -45,50 +44,18 @@ describe('YtPlateSlot', () => {
         root.remove();
     });
 
-    it('without the flag the plates render inside the band, not in place', () => {
-        const {getByTestId} = render(createElement(App));
-        const band = getByTestId('yt-plate-band');
-        expect(band.contains(getByTestId('plate'))).toBe(true);
-        expect(getByTestId('overlay').contains(getByTestId('plate'))).toBe(false);
-        expect(band.className).toBe('flib-yt-plates');
-        expect(band.dataset.subMode).toBe('l2l1');
+    it('without the flag the plates render in place, with no wrapper element (the copy places them over the video)', () => {
+        const {getByTestId, queryByTestId} = render(createElement(App));
+        expect(getByTestId('plate').parentElement).toBe(getByTestId('overlay'));
+        expect(getByTestId('overlay').children).toHaveLength(1);
+        expect(queryByTestId('yt-plate-stack')).toBeNull();
     });
 
-    it('with the flag the plates render in place', async () => {
-        root.dataset.ytFs = '';
-        const {getByTestId} = render(createElement(App));
-        expect(getByTestId('overlay').contains(getByTestId('plate'))).toBe(true);
-        expect(getByTestId('yt-plate-band').contains(getByTestId('plate'))).toBe(false);
-    });
-
-    it('toggling the flag moves the plates (re-created in the new parent), the words stay clickable, page state stays', async () => {
-        const onClick = vi.fn();
-        const {getByTestId} = render(createElement(App, {onClick}));
-        fireEvent.click(getByTestId('rerender'));
-        const before = getByTestId('plate');
-        fireEvent.click(getByTestId('rerender'));
-        expect(getByTestId('plate')).toBe(before); // a re-render of the page does not re-create the plates
-        await act(async () => { root.dataset.ytFs = ''; await Promise.resolve(); });
-        const inPlace = getByTestId('plate');
-        expect(inPlace).not.toBe(before);
-        expect(getByTestId('overlay').contains(inPlace)).toBe(true);
-        fireEvent.click(getByTestId('word'));
-        expect(onClick).toHaveBeenCalledTimes(1);
-        expect(getByTestId('rerender').textContent).toBe('2');
-        await act(async () => { delete root.dataset.ytFs; await Promise.resolve(); });
-        expect(getByTestId('yt-plate-band').contains(getByTestId('plate'))).toBe(true);
-        fireEvent.click(getByTestId('word'));
-        expect(onClick).toHaveBeenCalledTimes(2);
-    });
-
-    it('a mousedown inside the band does not reach the plate, a click does', () => {
+    it('without the flag the copy\'s drag works: a mousedown reaches the plate', () => {
         const onDown = vi.fn();
-        const onClick = vi.fn();
-        const {getByTestId} = render(createElement(App, {onDown, onClick}));
+        const {getByTestId} = render(createElement(App, {onDown}));
         fireEvent.mouseDown(getByTestId('word'));
-        expect(onDown).not.toHaveBeenCalled();
-        fireEvent.click(getByTestId('word'));
-        expect(onClick).toHaveBeenCalledTimes(1);
+        expect(onDown).toHaveBeenCalledTimes(1);
     });
 
     it('in full screen the plates are in one stack in the overlay (EN above RU at its bottom, plates.css), with the mode', () => {
@@ -97,11 +64,11 @@ describe('YtPlateSlot', () => {
         const stack = getByTestId('yt-plate-stack');
         expect(stack.className).toBe('flib-yt-plates-fs');
         expect(stack.dataset.subMode).toBe('l2l1');
-        expect(getByTestId('overlay').contains(stack)).toBe(true);
-        expect(stack.contains(getByTestId('plate'))).toBe(true);
+        expect(stack.parentElement).toBe(getByTestId('overlay'));
+        expect(getByTestId('plate').parentElement).toBe(stack);
     });
 
-    it('in full screen too a mousedown does not reach the plate (the copy\'s drag is off), a click does', () => {
+    it('in full screen a mousedown does not reach the plate (the copy\'s drag is off), a click does', () => {
         root.dataset.ytFs = '';
         const onDown = vi.fn();
         const onClick = vi.fn();
@@ -112,21 +79,36 @@ describe('YtPlateSlot', () => {
         expect(onClick).toHaveBeenCalledTimes(1);
     });
 
+    it('toggling the flag moves the plates between in place and the stack, the words stay clickable, page state stays', async () => {
+        const onClick = vi.fn();
+        const {getByTestId, queryByTestId} = render(createElement(App, {onClick}));
+        fireEvent.click(getByTestId('rerender'));
+        const before = getByTestId('plate');
+        fireEvent.click(getByTestId('rerender'));
+        expect(getByTestId('plate')).toBe(before); // a re-render of the page does not re-create the plates
+        await act(async () => { root.dataset.ytFs = ''; await Promise.resolve(); });
+        const stack = getByTestId('yt-plate-stack');
+        expect(stack.contains(getByTestId('plate'))).toBe(true);
+        fireEvent.click(getByTestId('word'));
+        expect(onClick).toHaveBeenCalledTimes(1);
+        expect(getByTestId('rerender').textContent).toBe('2');
+        await act(async () => { delete root.dataset.ytFs; await Promise.resolve(); });
+        expect(queryByTestId('yt-plate-stack')).toBeNull();
+        expect(getByTestId('plate').parentElement).toBe(getByTestId('overlay'));
+        fireEvent.click(getByTestId('word'));
+        expect(onClick).toHaveBeenCalledTimes(2);
+    });
+
     it('a root that appears or is replaced after the subscription is followed', async () => {
         root.remove();
-        const {getByTestId} = render(createElement(App));
-        expect(getByTestId('yt-plate-band').contains(getByTestId('plate'))).toBe(true);
+        const {getByTestId, queryByTestId} = render(createElement(App));
+        expect(queryByTestId('yt-plate-stack')).toBeNull();
         const fresh = document.createElement('div');
         fresh.id = 'flib-yt-root';
         fresh.dataset.ytFs = '';
         await act(async () => { document.body.append(fresh); await Promise.resolve(); });
-        expect(getByTestId('overlay').contains(getByTestId('plate'))).toBe(true);
-        fresh.remove();
-        document.body.append(root);
-    });
-
-    it('without a band the plates stay in place', () => {
-        const {getByTestId} = render(createElement('div', {'data-testid': 'overlay'}, createElement(YtPlateSlot, {mode: 'l2'}, createElement(Plates))));
-        expect(getByTestId('overlay').contains(getByTestId('plate'))).toBe(true);
+        expect(getByTestId('yt-plate-stack').contains(getByTestId('plate'))).toBe(true);
+        await act(async () => { fresh.remove(); document.body.append(root); await Promise.resolve(); });
+        expect(getByTestId('plate').parentElement).toBe(getByTestId('overlay'));
     });
 });

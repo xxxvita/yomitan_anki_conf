@@ -16,6 +16,7 @@
  */
 // @vitest-environment jsdom
 // YouTube's own bottom bar in full screen: hidden while our panel is shown (its progress strip does the job).
+// YouTube's #columns (our container's ancestor) in full screen: shown again while the container has data-yt-fs.
 import {afterEach, describe, expect, it} from 'vitest';
 import {FS_CHROME_STYLE_ID, syncYoutubeChrome} from '../fs-chrome';
 
@@ -44,6 +45,7 @@ function page(): {container: HTMLElement, showPanel: () => void, hidePanel: () =
 afterEach(() => {
     document.body.replaceChildren();
     delete html.dataset.flibYtFsPanel;
+    delete html.dataset.flibYtFs;
     document.getElementById(FS_CHROME_STYLE_ID)?.remove();
 });
 
@@ -109,6 +111,49 @@ describe('syncYoutubeChrome', () => {
         container.dataset.ytFs = '';
         await flush();
         expect(html.dataset.flibYtFsPanel).toBeUndefined();
+    });
+
+    it('data-flib-yt-fs follows the full-screen flag alone, the panel shown or hidden by Z', async () => {
+        const {container, showPanel, hidePanel} = page();
+        const stop = syncYoutubeChrome(container, document);
+        expect(html.dataset.flibYtFs).toBeUndefined();
+        container.dataset.ytFs = '';
+        await flush();
+        expect(html.dataset.flibYtFs, 'full screen, no panel yet').toBe('');
+        showPanel();
+        await flush();
+        expect(html.dataset.flibYtFs).toBe('');
+        hidePanel(); // Z
+        await flush();
+        expect(html.dataset.flibYtFs, 'full screen, panel hidden by Z').toBe('');
+        delete container.dataset.ytFs;
+        await flush();
+        expect(html.dataset.flibYtFs, 'full screen over').toBeUndefined();
+        container.dataset.ytFs = '';
+        await flush();
+        expect(html.dataset.flibYtFs).toBe('');
+        stop();
+        expect(html.dataset.flibYtFs, 'stop clears it').toBeUndefined();
+        delete container.dataset.ytFs;
+        container.dataset.ytFs = '';
+        await flush();
+        expect(html.dataset.flibYtFs, 'nothing follows after stop').toBeUndefined();
+    });
+
+    it('is set at once when started in full screen without the panel', () => {
+        const {container} = page();
+        container.dataset.ytFs = '';
+        const stop = syncYoutubeChrome(container, document);
+        expect(html.dataset.flibYtFs).toBe('');
+        expect(html.dataset.flibYtFsPanel).toBeUndefined();
+        stop();
+    });
+
+    it('the stylesheet shows YouTube\'s #columns again under data-flib-yt-fs (YouTube hides it in full screen)', () => {
+        const {container} = page();
+        const stop = syncYoutubeChrome(container, document);
+        expect(document.getElementById(FS_CHROME_STYLE_ID)?.textContent).toContain('html[data-flib-yt-fs] ytd-watch-flexy[fullscreen] #columns.ytd-watch-flexy { display: flex !important; }');
+        stop();
     });
 
     it('a stylesheet left by a dead instance is replaced, not doubled', () => {

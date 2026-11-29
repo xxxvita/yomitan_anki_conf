@@ -88,6 +88,9 @@ ytd-watch-flexy[fullscreen] #full-bleed-container { display: block; height: 100v
 ytd-watch-flexy[fullscreen] #full-bleed-container #player-container { height: 100%; }
 ytd-watch-flexy[fullscreen] #full-bleed-container #movie_player { border-radius: 0; }
 ytd-watch-flexy[fullscreen] #player { display: none; }
+/* YouTube hides the page under the player in full screen (its rule, measured on youtube.com 2026-11-29); the
+   extension's container sits in #primary-inner inside #columns and must bring it back (fs-chrome.ts). */
+ytd-watch-flexy[fullscreen] #columns.ytd-watch-flexy { display: none; }
 #columns { display: flex; gap: 24px; max-width: 1754px; margin: 0 auto; padding: 24px 24px 0; box-sizing: border-box; }
 #primary { flex: 1 1 auto; min-width: 0; max-width: 1280px; }
 #secondary { flex: 0 0 402px; }
@@ -137,7 +140,7 @@ ytd-watch-flexy[theater] #player { display: none; }
     <ytd-page-manager id="page-manager">
       <ytd-watch-flexy>
         <div id="full-bleed-container"></div>
-        <div id="columns">
+        <div id="columns" class="ytd-watch-flexy">
           <div id="primary">
             <div id="primary-inner">
               <div id="player">

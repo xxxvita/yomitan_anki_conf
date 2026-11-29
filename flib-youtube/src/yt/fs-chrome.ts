@@ -24,11 +24,24 @@
 // <style> element written here, not part of panel.css: the build scopes every rule of panel.css to the
 // layer's nodes (dev/flib-css-scope.js), and this one names YouTube's nodes. The same state goes on the
 // container as `data-yt-fs-panel` for layer.css (the rest of our panel goes when the workspace goes).
-// stop() removes both attributes and the stylesheet (hide, another video, beta off: entry.tsx unmount).
+// stop() removes the attributes and the stylesheet (hide, another video, beta off: entry.tsx unmount).
+//
+// The same stylesheet keeps our container on screen in full screen. YouTube hides the page below the player
+// there: `ytd-watch-flexy[fullscreen] #columns.ytd-watch-flexy { display: none; }` (measured on youtube.com,
+// 2026-11-29), and our container sits in #primary-inner inside #columns, so the whole panel and the plates
+// (which live in the container too) were display: none while `data-yt-fs` was set. While the container has
+// `data-yt-fs` this module puts `data-flib-yt-fs` on <html>, whether the panel is shown or Z hid it (the
+// plates need it either way), and the stylesheet gives #columns back its display. #columns then lies below
+// the screen with no scroll (YouTube's body.no-scroll); our panel and the stage are fixed to the viewport
+// (layer.css, stage.ts), so nothing else moves. YouTube's same rule for `[theater][i-max-theater-mode]` is
+// not measured and not touched.
 
 export const FS_CHROME_STYLE_ID = 'flib-yt-fs-chrome';
 
-const CSS = 'html[data-flib-yt-fs-panel] #movie_player .ytp-chrome-bottom { display: none !important; }';
+const CSS = [
+    'html[data-flib-yt-fs-panel] #movie_player .ytp-chrome-bottom { display: none !important; }',
+    'html[data-flib-yt-fs] ytd-watch-flexy[fullscreen] #columns.ytd-watch-flexy { display: flex !important; }',
+].join('\n');
 
 /**
  * @returns Stops following, removes the attributes and the stylesheet.
@@ -41,16 +54,26 @@ export function syncYoutubeChrome(container: HTMLElement, doc: Document): () => 
     style.id = FS_CHROME_STYLE_ID;
     style.textContent = CSS;
     (doc.head ?? html).append(style);
-    const clear = () => {
+    const clearPanel = () => {
         delete html.dataset.flibYtFsPanel;
         delete container.dataset.ytFsPanel;
     };
+    const clear = () => {
+        delete html.dataset.flibYtFs;
+        clearPanel();
+    };
     const update = () => {
-        if (container.hasAttribute('data-yt-fs') && container.querySelector('[data-workspace-bar]') !== null) {
+        if (!container.hasAttribute('data-yt-fs')) {
+            clear();
+            return;
+        }
+        // Full screen: #columns stays shown whether or not the panel is (the plates live in the container too).
+        html.dataset.flibYtFs = '';
+        if (container.querySelector('[data-workspace-bar]') !== null) {
             html.dataset.flibYtFsPanel = '';
             container.dataset.ytFsPanel = '';
         } else {
-            clear();
+            clearPanel();
         }
     };
     const win = doc.defaultView;
