@@ -29,9 +29,14 @@ export const patches = [
         modes={SUBTITLE_MODE_OPTIONS.map(m => ({value: m.value, label: t(m.labelKey), testId: 'rail-' + TOPBAR_MODE_TESTID[m.value]}))}
         onMode={requestMode}
         chatOpen={videoChat.state.open} onToggleChat={videoChat.toggleOpen}
-        settingsOpen={drawerOpen} onToggleSettings={() => setDrawerOpen(o => !o)} />`,
-        requires: ['LeftRail', 'railDrawer', 'closeRailDrawer', 'shownMode', 'SUBTITLE_MODE_OPTIONS', 'TOPBAR_MODE_TESTID', 't', 'requestMode', 'videoChat', 'drawerOpen', 'setDrawerOpen'],
-        why: 'the left menu of the YouTube panel carries the subtitle modes, chat and settings (the top bar is hidden)',
+        settingsOpen={drawerOpen} onToggleSettings={() => setDrawerOpen(o => !o)}
+        onTranslate={() => doTranslate(translateSelection, { flipMode: true })}
+        translateDisabled={translateDisabled} translateTitle={translateTitle} translatePlural={translatePlural}
+        abOn={ws.looping} onToggleAB={() => (ws.looping ? ws.stopLoop() : ws.setABLoop(ws.rangeStart, ws.rangeEnd))}
+        shadowOn={shadowState.active} onToggleShadow={onToggleShadow}
+        onFit={() => ws.fitToRange()} />`,
+        requires: ['LeftRail', 'railDrawer', 'closeRailDrawer', 'shownMode', 'SUBTITLE_MODE_OPTIONS', 'TOPBAR_MODE_TESTID', 't', 'requestMode', 'videoChat', 'drawerOpen', 'setDrawerOpen', 'doTranslate', 'translateSelection', 'translateDisabled', 'translateTitle', 'translatePlural', 'ws', 'shadowState', 'onToggleShadow'],
+        why: 'the left menu of the YouTube panel carries the subtitle modes, chat and settings (the top bar is hidden) and the button row\'s Перевести, A-B, Шадоуинг and Fit (the row is hidden in normal mode): the same handlers and state PlayerPage gives the row (WorkspacePanel: onTranslate, onToggleLoop, shadowActive/onToggleShadow; its onFitToRange is ws.fitToRange)',
     },
     {
         file: 'pages/PlayerPage.tsx',
@@ -76,6 +81,12 @@ export const patches = [
         find: "import { rectToTracks } from './track-selection';\n",
         replace: "import { rectToTracks } from './track-selection';\nimport { localScale as ytLocalScale } from '../../../../../../flib-youtube/src/yt/fit-math';\n",
         why: 'import of the zoom of the fitted timeline (viewport px per px of the bar)',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: "      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>",
+        replace: "      <div data-yt-transport-row=\"\" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>",
+        why: 'the button row under the timeline (transport, zoom, Fit, time, Шадоуинг, Перевести, Диктант, Пазлы, A-B, Закрыть) gets a name: layer.css hides it in normal mode (its Перевести, A-B, Шадоуинг and Fit are in the left menu), full screen keeps it',
     },
     {
         file: 'player/hooks/useClearSelectionOutsidePlates.ts',

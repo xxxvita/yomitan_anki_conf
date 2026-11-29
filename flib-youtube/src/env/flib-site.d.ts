@@ -55,6 +55,14 @@ declare module 'flib-site/player/i18n' {
     export type Locale = 'ru' | 'en';
     export function getLocale(): Locale;
     export function setLocale(next: Locale): void;
+    export function useLocale(): Locale;
+    export function useT(): (key: string, params?: Record<string, string | number>) => string;
+}
+
+// player/shadow-access.ts: the gate of the «Шадоуинг» pill, mirrored by the menu (YtRail.tsx).
+declare module 'flib-site/player/shadow-access' {
+    export function hasShadowingAccess(): boolean;
+    export function shadowLockedTitle(): string;
 }
 
 // site/cabinet/cab-icons.tsx: the icons and the brand of the rail (YtRail.tsx).

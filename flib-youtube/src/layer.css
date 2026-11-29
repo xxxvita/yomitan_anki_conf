@@ -108,6 +108,25 @@
 }
 
 /*
+ * Normal mode: no button row under the timeline either (spec «Нижняя строка кнопок уходит в меню» item 1; the build
+ * names it data-yt-transport-row, patches/index.mjs): its Перевести, A-B, Шадоуинг and Fit are in the left menu.
+ * The row stays mounted, its state and handlers are the copy's. Full screen keeps it (the menu is hidden there).
+ * !important: the row's display is an inline style.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-transport-row] {
+  display: none !important;
+}
+
+/*
+ * «Диктант» and «Пазлы» are not on YouTube yet (owner 2026-11-29): hidden in both modes (the copy only toasts «Скоро»).
+ * !important: the pills' inline styles.
+ */
+[data-tour='player-dictation'],
+[data-tour='player-drill'] {
+  display: none !important;
+}
+
+/*
  * Normal mode: the panel starts right at the player's bottom (spec «Дорожка помещается под плеером» item 1): the
  * copy's 16 px top padding of .player-page goes.
  */

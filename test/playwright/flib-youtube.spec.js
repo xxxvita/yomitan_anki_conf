@@ -317,6 +317,16 @@ async function seekYoutube(page, t) {
 }
 
 /**
+ * The menu's control of a function that came from the copy's button row (hidden in normal mode).
+ * @param {import('@playwright/test').Page} page
+ * @param {'translate' | 'ab' | 'shadow' | 'fit'} id
+ * @returns {import('@playwright/test').Locator}
+ */
+function menuControl(page, id) {
+    return page.locator(`#flib-yt-root [data-testid="rail-${id}"]`);
+}
+
+/**
  * Clicks the SUB box of cue `index` (sets A-B to the cue and seeks to A), turns the A-B loop on and
  * sets the pause at B to `pause` seconds with the copy's own mini-scale.
  * @param {import('@playwright/test').Page} page
@@ -330,8 +340,9 @@ async function setupLoop(page, index, pause) {
     const bar = page.locator('#flib-yt-root [data-workspace-bar]');
     await expect(bar).toHaveAttribute('data-ab-start', String(cue.start));
     await expect(bar).toHaveAttribute('data-ab-end', String(cue.end));
+    // The copy's A-B pill (hidden in normal mode) mirrors the loop; the menu's A-B toggles it.
     const loop = page.locator('#flib-yt-root [data-loop-active]');
-    if ((await loop.getAttribute('data-loop-active')) !== 'true') { await loop.click(); }
+    if ((await loop.getAttribute('data-loop-active')) !== 'true') { await menuControl(page, 'ab').click(); }
     await expect(loop).toHaveAttribute('data-loop-active', 'true');
     if (pause > 0) {
         await page.locator('#flib-yt-root [data-testid="pause-at-b-add"]').click();
@@ -512,6 +523,86 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(async () => (await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeGreaterThanOrEqual(200);
         await shot(page, 't3-rail-open.png');
         await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+    });
+
+    test('normal mode: no button row under the timeline; the menu\'s Перевести, A-B, Шадоуинг and Fit do what the row\'s buttons do', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        const row = page.locator('#flib-yt-root [data-yt-transport-row]');
+        await expect(row).toHaveCount(1); // mounted: its state and handlers are the copy's
+        await expect(row).toBeHidden();
+        await expect(page.locator('#flib-yt-root [data-tour="player-dictation"]')).toBeHidden();
+        await expect(page.locator('#flib-yt-root [data-tour="player-drill"]')).toBeHidden();
+        const pill = {
+            loop: page.locator('#flib-yt-root [data-loop-active]'),
+            translate: page.locator('#flib-yt-root [data-testid="translate-pill"]'),
+            fit: page.locator('#flib-yt-root [data-yt-transport-row] button', {hasText: /^Fit$/}),
+            shadow: page.locator('#flib-yt-root [data-yt-transport-row] button', {hasText: /Шадоуинг/}),
+        };
+
+        // A-B: the menu toggles the copy's loop, both ways, and shows its state.
+        const bar = page.locator('#flib-yt-root [data-workspace-bar]');
+        await page.locator('#flib-yt-root [data-cue]').nth(3).click();
+        const cue3 = /** @type {{cues: Array<{start: number, end: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues[3];
+        await expect(bar).toHaveAttribute('data-ab-start', String(cue3.start));
+        await expect(pill.loop).toHaveAttribute('data-loop-active', 'false');
+        await expect(menuControl(page, 'ab')).toHaveAttribute('aria-pressed', 'false');
+        await expect(menuControl(page, 'ab')).toHaveAttribute('title', await pill.loop.getAttribute('title') ?? '');
+        await menuControl(page, 'ab').click();
+        await expect(pill.loop).toHaveAttribute('data-loop-active', 'true');
+        await expect(menuControl(page, 'ab')).toHaveAttribute('aria-pressed', 'true');
+        await expect(menuControl(page, 'ab')).toHaveAttribute('title', await pill.loop.getAttribute('title') ?? '');
+        await menuControl(page, 'ab').click();
+        await expect(pill.loop).toHaveAttribute('data-loop-active', 'false');
+        await expect(menuControl(page, 'ab')).toHaveAttribute('aria-pressed', 'false');
+
+        // Fit: the view becomes the A-B range (cue 3) with the copy's margins, exactly as the row's Fit does.
+        /** @returns {Promise<{count: number, widest: number, sig: string}>} The cue boxes drawn: how many, the widest one's share of the track, their places. */
+        const view = async () => await page.evaluate(() => {
+            const track = /** @type {HTMLElement} */ (document.querySelector('#flib-yt-root [data-workspace-bar]')).getBoundingClientRect();
+            const boxes = [...document.querySelectorAll('#flib-yt-root [data-cue]')].map((el) => el.getBoundingClientRect());
+            return {
+                count: boxes.length,
+                widest: Math.max(0, ...boxes.map((b) => Math.round((b.width / track.width) * 1000) / 1000)),
+                sig: boxes.map((b) => `${Math.round(b.left)}:${Math.round(b.width)}`).join(' '),
+            };
+        });
+        const before = await view();
+        await menuControl(page, 'fit').click();
+        await expect.poll(async () => (await view()).widest, {message: 'the menu\'s Fit zooms onto the A-B range'}).toBeGreaterThan(0.5);
+        const byMenu = await view();
+        console.log(`FIT-VIEW before ${before.count} boxes, widest ${before.widest}; after ${byMenu.count}, widest ${byMenu.widest}`);
+        // Back out with the copy's own wheel (pan), then the row's hidden Fit: the same view.
+        const box = await bar.boundingBox();
+        if (box === null) { throw new Error('no bar'); }
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.wheel(0, 300);
+        await expect.poll(async () => (await view()).sig).not.toBe(byMenu.sig);
+        await pill.fit.evaluate((el) => { /** @type {HTMLElement} */ (el).click(); });
+        await expect.poll(async () => (await view()).sig, {message: 'the row\'s Fit gives the same view'}).toBe(byMenu.sig);
+
+        // Перевести: mirrors the pill's disabled state and title; between two cues there is nothing to translate.
+        await seekYoutube(page, 44.7);
+        await expect.poll(() => pill.translate.isDisabled()).toBe(true);
+        await expect(menuControl(page, 'translate')).toBeDisabled();
+        // Cue 11 has no RU in the corpus: the menu sends the request and RU appears.
+        await seekYoutube(page, 46);
+        await expect(menuControl(page, 'translate')).toBeEnabled();
+        await expect(menuControl(page, 'translate')).toHaveAttribute('title', await pill.translate.getAttribute('title') ?? '');
+        const translates = () => stand.net.filter((r) => r.url === 'https://flib.club/api/youtube/subtitles/translate' && r.method === 'POST').length;
+        await menuControl(page, 'translate').click();
+        await expect.poll(translates).toBe(1);
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Попробуйте тот же приём со своим любимым сериалом/);
+
+        // Шадоуинг: the stand's guest has no Shadowing access, so the copy's pill is locked; the menu says the same.
+        const locked = await pill.shadow.isDisabled();
+        console.log(`SHADOW-LOCKED ${locked} ${await pill.shadow.getAttribute('title')}`);
+        expect(await menuControl(page, 'shadow').isDisabled(), 'menu Шадоуинг disabled exactly when the pill is').toBe(locked);
+        await expect(menuControl(page, 'shadow')).toHaveAttribute('title', await pill.shadow.getAttribute('title') ?? '');
+        await shot(page, 'menu-row-gone.png');
     });
 
     test('normal mode: the plates are over the video in the stage, the timeline track starts right under the player; «Скрыть» shows no plates', async ({stand}) => {
@@ -695,7 +786,7 @@ test.describe('flib-youtube offline stand', () => {
             });
         });
         console.log(`FIT-RAIL ${JSON.stringify(items)}`);
-        expect(items).toHaveLength(8);
+        expect(items).toHaveLength(12);
         expect(items.filter((i) => !i.inside || !i.inRail || !i.hit), 'rail items inside the panel and the rail, on top').toEqual([]);
 
         // A click on the centre of a cue box sets A-B to that cue and seeks to it (the coordinate math under zoom).
@@ -1483,7 +1574,8 @@ test.describe('flib-youtube offline stand', () => {
         await expect(rail).toBeVisible();
         const r = await rect(page, '#flib-yt-root [data-testid="left-rail"]');
         expect(r.x, 'rail on screen').toBeGreaterThanOrEqual(0);
-        expect(r.width, 'mini rail').toBeLessThanOrEqual(61);
+        const cols = await page.evaluate(() => Number(document.getElementById('flib-yt-root')?.style.getPropertyValue('--flib-yt-rail-cols')));
+        expect(r.width, 'mini rail: 60 px columns of icons').toBeLessThanOrEqual(60 * Math.max(1, cols) + 1);
         await expect(page.locator('#flib-yt-root [data-testid="rail-collapse"]')).toBeVisible();
         await shot(page, 'fix-narrow-rail.png');
         await seekYoutube(page, 16.5);
@@ -1581,6 +1673,14 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root [data-testid="left-rail"]')).toBeHidden();
         await expect(ytBar).toBeHidden();
         await expect(workspace).toBeVisible();
+        // The copy's button row is back (the menu is hidden), without «Диктант» and «Пазлы».
+        await expect(page.locator('#flib-yt-root [data-yt-transport-row]')).toBeVisible();
+        await expect(page.locator('#flib-yt-root [data-loop-active]')).toBeVisible();
+        await expect(page.locator('#flib-yt-root [data-testid="translate-pill"]')).toBeVisible();
+        await expect(page.locator('#flib-yt-root [data-yt-transport-row] button', {hasText: /Шадоуинг/})).toBeVisible();
+        await expect(page.locator('#flib-yt-root [data-tour="player-dictation"]')).toBeHidden();
+        await expect(page.locator('#flib-yt-root [data-tour="player-drill"]')).toBeHidden();
+        await shot(page, 'menu-fs-row.png');
         // The fit of normal mode is off: the timeline at scale 1.
         expect(await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.querySelector('#flib-yt-root .workspace-lift'))).zoom)).toBe('1');
 

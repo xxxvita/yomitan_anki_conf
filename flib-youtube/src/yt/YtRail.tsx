@@ -24,6 +24,8 @@ import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
 import {FLIB_SITE_URL} from '../../../ext/js/data/flib-host.js';
 import {getMyRoute, openMyRoute, type MyRouteResult} from './my-route';
 import {CabI} from 'flib-site/site/cabinet/cab-icons';
+import {useT} from 'flib-site/player/i18n';
+import {hasShadowingAccess, shadowLockedTitle} from 'flib-site/player/shadow-access';
 // The stylesheets the copy's LeftRail imports (the swapped module no longer does).
 import 'flib-site/site/cabinet/cabinet.css';
 import 'flib-site/player/components/player-v2.css';
@@ -41,6 +43,19 @@ export type YtRailProps = {
     onToggleChat?: () => void;
     settingsOpen?: boolean;
     onToggleSettings?: () => void;
+    /** The button row's «Перевести» (PlayerPage: doTranslate of the current selection, its disabled state and title). */
+    onTranslate?: () => void;
+    translateDisabled?: boolean;
+    translateTitle?: string;
+    translatePlural?: boolean;
+    /** The row's A-B pill: the loop's state and PlayerPage's toggle (ws.stopLoop / ws.setABLoop on the live range). */
+    abOn?: boolean;
+    onToggleAB?: () => void;
+    /** The row's «Шадоуинг» pill: shadowState.active and onToggleShadow; its start is gated like the pill's. */
+    shadowOn?: boolean;
+    onToggleShadow?: () => void;
+    /** The row's Fit: ws.fitToRange. */
+    onFit?: () => void;
 };
 
 const NOTE_MS = 4000;
@@ -56,7 +71,12 @@ function readCollapsed(): boolean {
 export function YtRail({
     drawerOpen = false, onDrawerClose, mode, modes = [], onMode,
     chatOpen = false, onToggleChat, settingsOpen = false, onToggleSettings,
+    onTranslate, translateDisabled = false, translateTitle, translatePlural = false,
+    abOn = false, onToggleAB, shadowOn = false, onToggleShadow, onFit,
 }: YtRailProps) {
+    const t = useT();
+    // The pill's gate (WorkspacePanelThemed.tsx, Э6): only the start is locked; a running session can always stop.
+    const shadowLocked = !hasShadowingAccess() && !shadowOn;
     const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
     const toggleCollapsed = useCallback(() => {
         setCollapsed((c) => {
@@ -102,11 +122,11 @@ export function YtRail({
     }, [drawerOpen, onDrawerClose]);
 
     const title = (label: string) => (collapsed ? label : undefined);
-    const item = (props: {id: string, label: string, icon: ReactNode, active?: boolean, pressed?: boolean, disabled?: boolean, onClick?: () => void}) => (
+    const item = (props: {id: string, label: string, icon: ReactNode, active?: boolean, pressed?: boolean, disabled?: boolean, title?: string, onClick?: () => void}) => (
         <button
             key={props.id} type="button" data-testid={props.id}
             className={props.active === true ? 'on is-active' : ''}
-            title={title(props.label)} aria-label={props.label}
+            title={props.title ?? title(props.label)} aria-label={props.label}
             aria-pressed={props.pressed} disabled={props.disabled}
             onClick={props.onClick}
         >
@@ -130,6 +150,21 @@ export function YtRail({
                         active: mode === m.value, pressed: mode === m.value,
                         onClick: () => { onMode?.(m.value); },
                     }))}
+                    {typeof onTranslate === 'function' && (() => {
+                        const label = translatePlural ? (t('player.translateLabelPlural') || 'Перевести блоки субтитров') : (t('player.translateLabel') || 'Перевести');
+                        return item({id: 'rail-translate', label, icon: <span className="yt-rail-badge">RU</span>, disabled: translateDisabled, title: translateTitle ?? title(label), onClick: () => { onTranslate(); }});
+                    })()}
+                    {typeof onToggleAB === 'function' && item({
+                        id: 'rail-ab', label: 'A-B', icon: <span className="yt-rail-badge">A-B</span>, active: abOn, pressed: abOn,
+                        title: abOn ? (t('player.loopOff') || 'A-B повтор: выкл') : (t('player.loopOn') || 'A-B повтор: вкл'),
+                        onClick: () => { onToggleAB(); },
+                    })}
+                    {typeof onToggleShadow === 'function' && item({
+                        id: 'rail-shadow', label: t('player.shadowLabel') || 'Шадоуинг', icon: <span className="yt-rail-emoji">🎤</span>, active: shadowOn, pressed: shadowOn,
+                        disabled: shadowLocked, title: shadowLocked ? shadowLockedTitle() : (shadowOn ? 'Стоп Шадоуинг' : 'Старт Шадоуинг'),
+                        onClick: () => { onToggleShadow(); },
+                    })}
+                    {typeof onFit === 'function' && item({id: 'rail-fit', label: 'Fit', icon: <span className="yt-rail-badge">Fit</span>, title: 'Fit to range', onClick: () => { onFit(); }})}
                     {item({id: 'rail-chat', label: 'Чат: Видео', icon: <span className="yt-rail-emoji">💬</span>, active: chatOpen, pressed: chatOpen, onClick: () => { onToggleChat?.(); }})}
                     {item({id: 'rail-settings', label: 'Настройки субтитров', icon: <span className="yt-rail-emoji">⚙</span>, active: settingsOpen, pressed: settingsOpen, onClick: () => { onToggleSettings?.(); }})}
                 </nav>

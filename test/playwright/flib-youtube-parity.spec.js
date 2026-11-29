@@ -367,7 +367,8 @@ const SCENARIO = [
     {
         name: 'A-B on',
         at: BOX_START,
-        act: async (side) => { await q(side, '[data-loop-active]').click(); },
+        // On youtube.com the row with the A-B pill is hidden: the left menu's A-B runs the same toggle.
+        act: async (side) => { await q(side, side.scope === '#flib-yt-root' ? '[data-testid="rail-ab"]' : '[data-loop-active]').click(); },
         check: async (side) => { await expect(q(side, '[data-loop-active]')).toHaveAttribute('data-loop-active', 'true'); },
     },
     {

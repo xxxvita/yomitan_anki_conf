@@ -88,6 +88,35 @@ describe('YtRail', () => {
         expect(getByTestId('rail-settings').className).toMatch(/is-active/);
     });
 
+    it('the button row\'s functions call the copy\'s handlers and mirror its state (Перевести, A-B, Шадоуинг, Fit)', () => {
+        const onTranslate = vi.fn();
+        const onToggleAB = vi.fn();
+        const onToggleShadow = vi.fn();
+        const onFit = vi.fn();
+        const props = {onTranslate, onToggleAB, onToggleShadow, onFit, translateDisabled: true, translateTitle: 'Переводчик занят — подождите 5 с', abOn: true, shadowOn: true};
+        const {getByTestId, rerender} = mount(props);
+        const translate = getByTestId('rail-translate') as HTMLButtonElement;
+        expect(translate.disabled).toBe(true);
+        expect(translate.title).toBe('Переводчик занят — подождите 5 с');
+        expect(getByTestId('rail-ab').getAttribute('aria-pressed')).toBe('true');
+        expect(getByTestId('rail-ab').title).toBe('A-B повтор: выкл');
+        // A running session can always stop, whatever the access.
+        expect((getByTestId('rail-shadow') as HTMLButtonElement).disabled).toBe(false);
+        expect(getByTestId('rail-shadow').title).toBe('Стоп Шадоуинг');
+        fireEvent.click(getByTestId('rail-ab'));
+        fireEvent.click(getByTestId('rail-shadow'));
+        fireEvent.click(getByTestId('rail-fit'));
+        expect(onToggleAB).toHaveBeenCalledTimes(1);
+        expect(onToggleShadow).toHaveBeenCalledTimes(1);
+        expect(onFit).toHaveBeenCalledTimes(1);
+        rerender(createElement(YtRail, {modes: MODES, ...props, translateDisabled: false, translateTitle: undefined, abOn: false, shadowOn: false}));
+        fireEvent.click(getByTestId('rail-translate'));
+        expect(onTranslate).toHaveBeenCalledTimes(1);
+        expect(getByTestId('rail-ab').title).toBe('A-B повтор: вкл');
+        // No Shadowing access (no session, no flib:access): the start is locked, as the pill's.
+        expect((getByTestId('rail-shadow') as HTMLButtonElement).disabled).toBe(true);
+    });
+
     describe('my route', () => {
         const install = async (answer: unknown, currentVideoId: string | null = 'stndClipA01') => {
             const {installMyRoute} = await import('../my-route');
