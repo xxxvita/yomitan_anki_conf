@@ -1622,6 +1622,81 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Попробуйте тот же приём со своим любимым сериалом/);
     });
 
+    test('«Перевести» that fails says so every time: a toast for busy (503 daemon_unavailable, video playing), error and forbidden, visible over the panel in normal mode and in full screen, not zoomed', async ({stand}) => {
+        await enableBeta(stand);
+        /** @type {{status: number, body: unknown}} */
+        let answer = {status: 503, body: {error: 'daemon_unavailable'}};
+        // After the stand's own route: this one wins. The answer comes late, as from a busy BFF: the line playing
+        // when it was asked is gone by then.
+        await stand.context.route('https://flib.club/api/youtube/subtitles/translate', async (route) => {
+            await new Promise((resolve) => { setTimeout(resolve, 1200); });
+            await route.fulfill({status: answer.status, headers: {'Content-Type': 'application/json', 'Retry-After': '1'}, body: JSON.stringify(answer.body)});
+        });
+        const page = await openStand(stand);
+        // A window where the timeline is fitted (scale below 1): the toast must not shrink with it.
+        await page.setViewportSize({width: VIEWPORT.width, height: 760});
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await expect.poll(() => page.evaluate(() => Number(document.getElementById('flib-yt-root')?.style.getPropertyValue('--flib-yt-fit')))).toBeLessThan(1);
+        const toast = page.locator('[data-testid="mini-toast"]');
+        /**
+         * Plays cue 11 (no RU in the corpus), presses `button` and reads the toast that follows.
+         * @param {import('@playwright/test').Locator} button
+         * @param {string} name
+         * @returns {Promise<{text: string, height: number, fontSize: string, top: boolean, inView: boolean}>}
+         */
+        const press = async (button, name) => {
+            await expect(toast).toHaveCount(0, {timeout: 5000});
+            await page.evaluate(() => {
+                window.stand.player.seekTo(45, true);
+                window.stand.player.playVideo();
+            });
+            await expect.poll(() => plateEn(page), {message: `${name}: cue 11 on the plate`}).toBe(cueTextAt(VIDEO_A, 45.5));
+            await expect(button, `${name}: enabled on cue 11`).toBeEnabled();
+            await button.click();
+            await expect(toast, `${name}: a toast`).toBeVisible({timeout: 4000});
+            const info = await toast.evaluate((el) => {
+                const node = /** @type {HTMLElement} */ (el);
+                const b = node.getBoundingClientRect();
+                node.style.pointerEvents = 'auto';
+                const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+                node.style.pointerEvents = '';
+                return {text: node.textContent ?? '', height: b.height, fontSize: getComputedStyle(node).fontSize, top: hit !== null && node.contains(hit), inView: b.top >= 0 && b.bottom <= window.innerHeight};
+            });
+            console.log(`TRANSLATE-TOAST ${name} ${JSON.stringify(info)}`);
+            expect(info.top, `${name}: the toast is on top`).toBe(true);
+            expect(info.inView, `${name}: the toast is in the window`).toBe(true);
+            await shot(page, `translate-toast-${name}.png`);
+            return info;
+        };
+        const quick = page.locator('#flib-yt-root [data-testid="quick-translate"]');
+        const busy = await press(quick, 'normal-503');
+        expect(busy.text).toMatch(/^Переводчик занят — попробуйте через \d+ с$/);
+        answer = {status: 500, body: {error: 'internal'}};
+        expect((await press(quick, 'normal-500')).text).toBe('Перевод сейчас недоступен');
+
+        // Full screen: the row's own pill (the menu is hidden there).
+        await page.locator('#below h1').click();
+        await page.locator('#movie_player .ytp-fullscreen-button').click();
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs') ?? null)).toBe(true);
+        const pill = page.locator('#flib-yt-root [data-testid="translate-pill"]');
+        answer = {status: 503, body: {error: 'daemon_unavailable'}};
+        const fsBusy = await press(pill, 'fs-503');
+        expect(fsBusy.text).toMatch(/^Переводчик занят/);
+        expect(Math.abs(fsBusy.height - busy.height), 'the same toast size in both modes (not zoomed with the timeline)').toBeLessThanOrEqual(1);
+        expect(fsBusy.fontSize).toBe(busy.fontSize);
+        answer = {status: 403, body: {error: 'forbidden'}};
+        expect((await press(pill, 'fs-403')).text).toBe('Перевод сейчас недоступен');
+        // Forbidden holds for the session: the pill says so and stays disabled, as on the site.
+        await expect(pill).toBeDisabled();
+        await expect(pill).toHaveAttribute('title', 'Перевод сейчас недоступен');
+        await page.evaluate(() => document.exitFullscreen());
+        await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
+        await expect(quick).toBeDisabled();
+        await expect(quick).toHaveAttribute('title', 'Перевод сейчас недоступен');
+        await page.setViewportSize(VIEWPORT);
+    });
+
     test('translate capsule sits directly above the EN plate and is clickable, in normal mode and in full screen (final I1)', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);

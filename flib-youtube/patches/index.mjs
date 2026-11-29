@@ -89,6 +89,26 @@ export const patches = [
         why: 'the button row under the timeline (transport, zoom, Fit, time, Шадоуинг, Перевести, Диктант, Пазлы, A-B, Закрыть) gets a name: layer.css hides it in normal mode (its Перевести, A-B, Шадоуинг and Fit are in the left menu), full screen keeps it',
     },
     {
+        file: 'pages/PlayerPage.tsx',
+        find: "          if (!stale) showToast(res.kind === '429'",
+        replace: "          showToast(res.kind === '429'",
+        why: 'every failed «Перевести» says so on youtube.com: the busy toast (429/503, e.g. daemon_unavailable) shows even when the answer is stale',
+    },
+    {
+        file: 'pages/PlayerPage.tsx',
+        find: "dispatchTranslate({ type: 'forbidden' }); console.warn('[translate] forbidden — оператору выдать allow_youtube_translate на tpk BFF'); break",
+        replace: "dispatchTranslate({ type: 'forbidden' }); showToast('Перевод сейчас недоступен'); console.warn('[translate] forbidden — оператору выдать allow_youtube_translate на tpk BFF'); break",
+        requires: ['showToast'],
+        why: 'a forbidden «Перевести» shows a toast with the copy\'s own wording (its pill title for this state) instead of a console line only',
+    },
+    {
+        file: 'pages/PlayerPage.tsx',
+        find: "dispatchTranslate({ type: 'error' }); console.warn('[translate] error'); break",
+        replace: "dispatchTranslate({ type: 'error' }); showToast('Перевод сейчас недоступен'); console.warn('[translate] error'); break",
+        requires: ['showToast'],
+        why: 'a failed «Перевести» (5xx other than 503, network, malformed answer) shows a toast instead of a console line only',
+    },
+    {
         file: 'player/hooks/useClearSelectionOutsidePlates.ts',
         find: "        if (ae?.tagName === 'IFRAME') {",
         replace: "        if (ae?.tagName === 'IFRAME' && ae.closest('#flib-yt-root') !== null) {",
