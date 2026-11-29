@@ -102,3 +102,20 @@ describe('the panel patch of track-selection.ts', () => {
         expect(site(66, 80, {audTop: 66, audH: 30, youTop: 102, youH: 24, youVisible: false})).toEqual({aud: true, you: false});
     });
 });
+
+describe('the panel patches of WorkspacePanelThemed.tsx', () => {
+    const file = 'player/workspace/WorkspacePanelThemed.tsx';
+    const siteSrc = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'vendor', 'flib-site', 'web', 'src');
+    const patched = (build: 'panel' | 'parity'): string => applyPatches(file, fs.readFileSync(path.join(siteSrc, file), 'utf8'), patches.filter((p) => p.file === file && (typeof p.builds === 'undefined' || p.builds.includes(build))));
+
+    it('the panel has no YOU lane (one flag, even with attempts, recordings or force-show) and no AUD box or label; the site keeps both', () => {
+        const panel = patched('panel');
+        const site = patched('parity');
+        expect(panel).toMatch(/^ {2}const youTrackVisible = false;/m);
+        expect(panel).not.toMatch(/youTrackVisible = youTrackForceShown/);
+        expect(panel).not.toMatch(/label="AUD"/);
+        expect(panel).toMatch(/\{false && \(<div\n\s+title="Original audio/);
+        expect(site).toMatch(/const youTrackVisible = youTrackForceShown \|\| hasUserResponses \|\| hasRecordings;/);
+        expect(site).toMatch(/label="AUD"/);
+    });
+});

@@ -1038,8 +1038,13 @@ test.describe('flib-youtube offline stand', () => {
         await page.setViewportSize(VIEWPORT);
     });
 
-    test('one lane, SUB (no AUD), in normal mode and in full screen: the SUB boxes take AUD\'s height; a box click activates its cue; M marks a mute region under the boxes; «G»-drag selects nothing', async ({stand}) => {
+    test('one lane, SUB (no AUD, no YOU even with shadow attempts), in normal mode and in full screen: the SUB boxes take AUD\'s height; a box click activates its cue; M marks a mute region under the boxes; «G»-drag selects nothing', async ({stand}) => {
         await enableBeta(stand);
+        // Shadow attempts of this clip in the copy's storage (useShadowAttempts: `flib:shadow:<videoId>`): on the site
+        // they are the content that shows the YOU lane; the panel never shows it.
+        const attempts = [3, 4].map((cue, i) => ({id: `stand-${i}`, cue_index: cue, text: 'heard', marks: [], match_pct: 70 + i, audio_start_sec: 10 + i, audio_end_sec: 12 + i, created_at: '2026-11-30T00:00:00.000Z'}));
+        const shadowKey = `flibYt:flib:shadow:${VIDEO_A}`;
+        await stand.ext.evaluate(async ([key, value]) => { await chrome.storage.local.set({[key]: value}); }, [shadowKey, JSON.stringify(attempts)]);
         const page = await openStand(stand);
         await showPanel(stand, page);
         await waitPanelReady(page);
@@ -1051,7 +1056,7 @@ test.describe('flib-youtube offline stand', () => {
         const AUD = 6 + 30;
         /**
          * The lanes as a viewer sees them, in the bar's own px (viewport px / the fit's zoom).
-         * @returns {Promise<{labels: string[], audBox: number, audLabel: number, scale: number, boxH: number, boxBottom: number, barBottom: number, natural: number}>}
+         * @returns {Promise<{labels: string[], audBox: number, audLabel: number, you: number, scale: number, boxH: number, boxBottom: number, barBottom: number, natural: number}>}
          */
         const lanes = async () => await page.evaluate(() => {
             window.scrollTo(0, 0);
@@ -1066,6 +1071,8 @@ test.describe('flib-youtube offline stand', () => {
                 labels: [...gutter.querySelectorAll('*')].filter((el) => el.children.length === 0 && /^[A-Z]{3}$/.test(el.textContent?.trim() ?? '')).map((el) => el.textContent?.trim() ?? ''),
                 audBox: root.querySelectorAll('[data-workspace-bar] div[title^="Original audio"]').length,
                 audLabel: root.querySelectorAll('[data-testid="aud-track-toggle"]').length,
+                // YOU: its gutter label, its «◉ YOU» button.
+                you: root.querySelectorAll('[data-testid="you-track-toggle"]').length + [...root.querySelectorAll('[data-workspace-bar] button')].filter((b) => /YOU/.test(b.textContent ?? '')).length,
                 scale,
                 boxH: box.height / scale,
                 boxBottom: (box.bottom - barBox.top) / scale,
@@ -1076,13 +1083,15 @@ test.describe('flib-youtube offline stand', () => {
         /**
          * One lane in the current mode; the boxes are AUD's height taller than the site's.
          * @param {string} mode
-         * @returns {Promise<{labels: string[], audBox: number, audLabel: number, scale: number, boxH: number, boxBottom: number, barBottom: number, natural: number}>} The lanes.
+         * @returns {Promise<{labels: string[], audBox: number, audLabel: number, you: number, scale: number, boxH: number, boxBottom: number, barBottom: number, natural: number}>} The lanes.
          */
         const expectOneLane = async (mode) => {
             const l = await lanes();
             console.log(`LANES ${mode} ${JSON.stringify(l)}`);
             expect(l.labels, `${mode}: the gutter labels only SUB`).toEqual(['SUB']);
             expect(l.audBox + l.audLabel, `${mode}: no AUD box, no AUD label`).toBe(0);
+            expect(l.you, `${mode}: no YOU lane with shadow attempts`).toBe(0);
+            expect(l.barBottom, `${mode}: the bar box is SUB and the strip under it only (no YOU room)`).toBeLessThanOrEqual(100.5);
             expect(l.boxH, `${mode}: the SUB box is AUD's height taller than the site's ${SITE_BOX} px`).toBeGreaterThanOrEqual(SITE_BOX + AUD - 1);
             expect(l.boxH).toBeLessThanOrEqual(SITE_BOX + AUD + 1);
             expect(l.boxBottom, `${mode}: the box inside the bar`).toBeLessThanOrEqual(l.barBottom);
@@ -1156,6 +1165,7 @@ test.describe('flib-youtube offline stand', () => {
 
         // Normal mode, roomy (scale 1) and tight (zoomed): one lane; the natural height does not depend on the zoom.
         const roomy = await expectOneLane('normal');
+        expect(await stand.ext.evaluate(async (key) => (await chrome.storage.local.get(key))[key], shadowKey), 'the shadow attempts are still stored').toBe(JSON.stringify(attempts));
         await page.setViewportSize({width: VIEWPORT.width, height: 760});
         await expect.poll(async () => (await lanes()).scale, {message: 'tight: zoomed'}).toBeLessThan(1);
         const tight = await expectOneLane('normal, zoomed');

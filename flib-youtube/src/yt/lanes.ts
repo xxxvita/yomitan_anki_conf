@@ -15,7 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 // The lanes of the YouTube panel's timeline (spec «Дорожки AUD в расширении нет», owner 2026-11-30): the copy's
-// second lane AUD is not there, its height goes to the SUB lane. The copy imports this through build patches
+// second lane AUD is not there, its height goes to the SUB lane; nor is its third lane YOU (the user's voice: no
+// recording or playback in the extension; a panel patch keeps the copy's `youTrackVisible` false). The copy imports this through build patches
 // (patches/index.mjs, panel build only); the site keeps its lanes.
 //
 // The copy's bar (WorkspacePanelThemed.tsx) is `bar.height` of SUB, then a 6 px gap and AUD 30 px, then (when it
@@ -62,7 +63,8 @@ export function subOnlyTheme<T extends SubLaneTheme>(theme: T): T {
  * - `aud*`: no lane. The copy still draws its mute regions there (`tracks.aud` is the only kind the site makes),
  *   so it is the thin strip at the bottom of the bar, under the SUB boxes; «G»-drag never selects it (the
  *   panel's track-selection patch).
- * - `you*`: YOU right under the SUB lane, as in the copy but without AUD above it.
+ * - `you*`: where YOU would be, right under the SUB lane. The panel never shows YOU (`youTrackVisible` is false),
+ *   so nothing is drawn or hit-tested there; the copy's code still reads the fields.
  * @param barHeight
  */
 export function laneBands(barHeight: number): {audTop: number, audH: number, youTop: number, youH: number} {
@@ -75,9 +77,9 @@ export function laneBands(barHeight: number): {audTop: number, audH: number, you
 }
 
 /**
- * The height of the copy's bar box without the AUD lane: SUB, YOU when shown, the room under the lanes. With
- * subOnlyTheme's `barHeight` it equals the copy's own box (AUD's height went to SUB), so the panel's natural height
- * and the fit under the player do not change.
+ * The height of the copy's bar box without the AUD lane: SUB, YOU when shown (never in the panel), the room under
+ * the lanes. With subOnlyTheme's `barHeight` it equals the copy's own box (AUD's height went to SUB), so the panel's
+ * natural height and the fit under the player do not change.
  * @param barHeight
  * @param youVisible
  */

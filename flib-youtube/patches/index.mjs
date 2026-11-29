@@ -228,7 +228,15 @@ export const patches = [
         replace: '    aud: false, // flib-youtube: no AUD lane',
         requires: ['rectToTracks', 'touches', 'bands'],
         builds: ['panel'],
-        why: 'no AUD lane: «G»-drag never selects it (its band is only where the mute regions are drawn), only YOU when shown',
+        why: 'no AUD lane: «G»-drag never selects it (its band is only where the mute regions are drawn); with no YOU lane either it selects nothing',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: '  const youTrackVisible = youTrackForceShown || hasUserResponses || hasRecordings;',
+        replace: '  const youTrackVisible = false; // flib-youtube: no YOU lane (no recording or playback of the user\'s voice)',
+        requires: ['youTrackVisible', 'rectToTracks'],
+        builds: ['panel'],
+        why: 'no YOU lane either (owner 2026-11-30: no recording or playback of the user\'s voice, the room goes to the SUB boxes): the one flag every YOU reader takes is off (the bar box height, «G»-drag hit testing via youVisible, the lane, its separator, its gutter label, its «◉ YOU» button), even with shadow attempts, recordings or the store\'s force-show; the shadowing card keeps its own attempt list',
     },
 ];
 
