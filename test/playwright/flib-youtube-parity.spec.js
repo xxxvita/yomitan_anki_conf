@@ -516,6 +516,13 @@ test.describe('flib-youtube DOM parity with the site', () => {
         const width = await page.evaluate(() => document.getElementById('flib-yt-root')?.getBoundingClientRect().width ?? 0);
         expect(width).toBeGreaterThan(0);
         await harness.evaluate((w) => { /** @type {HTMLElement} */ (document.getElementById('root')).style.width = `${w}px`; }, width);
+        // The collapsed menu: on youtube.com it lays its icons out in columns in the height of the fitted panel
+        // (yt-rail.css, yt/fit.ts; scoped to the extension's container), on the site it is one 60 px column. The
+        // menu is outside the compared .player-page, but its width is the timeline's: the site's menu gets the
+        // same width, so the timeline gets the same pixels.
+        const railWidth = await page.evaluate(() => document.querySelector('#flib-yt-root [data-testid="left-rail"]')?.getBoundingClientRect().width ?? 0);
+        expect(railWidth).toBeGreaterThan(0);
+        await harness.addStyleTag({content: `#root [data-testid="left-rail"] { width: ${railWidth}px !important; }`});
         await Promise.all([page, harness].map((p) => p.evaluate(async () => { await document.fonts.ready; })));
 
         const extWorld = await panelWorld(page);

@@ -41,12 +41,15 @@
   cursor: default;
 }
 
-/* The short note of «Мой маршрут» (same clip / route unavailable): beside the rail, out of its clipped box. */
+/*
+ * The short note of «Мой маршрут» (same clip / route unavailable): beside the rail, out of its clipped box.
+ * z-index above the copy's timeline bar (1005, layer.css): the fitted panel reaches the window's bottom edge.
+ */
 .plv2 .yt-rail-note {
   position: fixed;
   left: 72px;
   bottom: 24px;
-  z-index: 90;
+  z-index: 1066;
   max-width: 280px;
   padding: 10px 14px;
   border: 1px solid var(--rule);
@@ -107,4 +110,67 @@
   .plv2.yt-rail-root .pl-collapse {
     display: flex;
   }
+}
+
+/*
+ * Normal mode with the timeline fitted under the player (spec «Дорожка помещается под плеером» item 3; yt/fit.ts
+ * sets data-yt-fit and --flib-yt-rail-h = the panel's height without the menu). Written already scoped: the
+ * rules name the container itself. Off in full screen (the menu is hidden there).
+ *
+ * Collapsed: the menu takes the panel's height and no more; its items (brand, «Мой маршрут», EN, EN+RU, «Скрыть»,
+ * chat, settings, «Развернуть») are 60x44 cells that flow top to bottom, then into the next column; a panel tall
+ * enough for all of them gives one column, as before. fit.ts gives the rows and columns (railGrid: a column-flow
+ * grid alone is measured as wide as one row of all its items). The nav is `display: contents` so its buttons
+ * are cells.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .cab.plv2.yt-rail-root {
+  height: var(--flib-yt-rail-h, auto);
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .yt-rail-root.mini .pl-rail {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--flib-yt-rail-rows, 8), 44px);
+  grid-template-columns: repeat(var(--flib-yt-rail-cols, 1), 60px);
+  align-content: start;
+  box-sizing: border-box;
+  width: auto;
+  height: 100%;
+  padding: 0;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .yt-rail-root.mini .pl-nav {
+  display: contents;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .yt-rail-root.mini .pl-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .yt-rail-root.mini .pl-collapse {
+  margin-top: 0;
+}
+
+/*
+ * Expanded (labels): the menu does not stretch the panel. It opens over the video, its bottom on the panel's top
+ * edge, at the panel's left edge; the panel keeps a 60 px slot for it. z-index above the copy's timeline bar
+ * (1005) and the stage (1000), below the drawers (1070).
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .cab.plv2.yt-rail-root:not(.mini) {
+  width: 60px;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .yt-rail-root:not(.mini) .pl-rail {
+  position: absolute;
+  left: 0;
+  top: auto;
+  bottom: 100%;
+  z-index: 1065;
+  width: 208px;
+  height: auto;
+  transform: none;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.4);
 }

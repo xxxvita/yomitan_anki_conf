@@ -108,6 +108,49 @@
 }
 
 /*
+ * Normal mode: the panel starts right at the player's bottom (spec «Дорожка помещается под плеером» item 1): the
+ * copy's 16 px top padding of .player-page goes.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .player-page {
+  padding-top: 0;
+}
+
+/*
+ * Normal mode, the timeline fitted under the player (yt/fit.ts sets data-yt-fit and --flib-yt-fit): the whole
+ * .workspace-lift (ruler, lanes, button row) is zoomed; its width stays the panel's, its height and details
+ * shrink. The left menu no longer stretches the panel (yt-rail.css lays it out in --flib-yt-rail-h): the row
+ * keeps each side at its own height, so the panel's height is measured without the menu.
+ * Off in full screen.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .player-shell {
+  align-items: flex-start;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .workspace-lift {
+  zoom: var(--flib-yt-fit, 1);
+}
+
+/*
+ * Normal mode: the settings drawer and «Чат: Видео» are absolute in .fs-root (from under the hidden top bar
+ * down to its bottom), which here is only the panel under the player, a strip as short as the fitted timeline.
+ * They open over the video instead, at its right edge, from the top of the stage (the video, stage.ts) to the
+ * top of YouTube's control bar, at their own size (340 px, at most 85 % of the video's width). Not zoomed:
+ * neither is inside .workspace-lift.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .settings-drawer,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .video-chat-panel {
+  --flib-yt-drawer-w: min(340px, calc(var(--flib-yt-stage-width, 0px) * 0.85));
+  position: fixed;
+  top: var(--flib-yt-stage-top, 0px);
+  bottom: auto;
+  left: calc(var(--flib-yt-stage-left, 0px) + var(--flib-yt-stage-width, 0px) - var(--flib-yt-drawer-w));
+  right: auto;
+  width: var(--flib-yt-drawer-w);
+  max-width: none;
+  height: var(--flib-yt-stage-height, 0px);
+}
+
+/*
  * YouTube's full screen: our panel (the copy's .player-page without the left menu: progress strip, timeline,
  * bottom buttons) is pinned to the bottom of the screen over the video. stage.ts ends the stage at its top,
  * so the plates sit just above it; yt/fs-chrome.ts hides YouTube's own bar meanwhile (our strip does its

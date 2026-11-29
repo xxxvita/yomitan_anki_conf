@@ -54,6 +54,7 @@ import {interceptSiteLinks, openOnSite} from './OpenOnSite';
 import {trackYoutubeFullscreen} from './fs-flag';
 import {startStageSync} from './stage';
 import {syncYoutubeChrome} from './yt/fs-chrome';
+import {startFit} from './yt/fit';
 import {installMyRoute, type RouteClipAnswer} from './yt/my-route';
 
 export {CONTAINER_ID, PORTALS_ID, STORAGE_PREFIX};
@@ -136,6 +137,8 @@ type Mounted = {
     stopFsFlag: () => void,
     /** YouTube's bar in full screen (yt/fs-chrome.ts): its attributes and stylesheet go with the mount. */
     stopChrome: () => void,
+    /** The timeline fitted under the player in normal mode (yt/fit.ts). */
+    stopFit: () => void,
 };
 
 /**
@@ -244,6 +247,7 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
             // so none of its timers can reach the player afterwards.
             m.unrender();
             m.stopStage();
+            m.stopFit();
             m.stopChrome();
             m.stopFsFlag();
             m.container.remove();
@@ -310,7 +314,8 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
         const stopStage = startStageSync(container, doc);
         const stopFsFlag = trackYoutubeFullscreen(container, doc);
         const stopChrome = syncYoutubeChrome(container, doc);
-        mounted = {videoId, container, portals, unrender, stopStage, stopFsFlag, stopChrome};
+        const stopFit = startFit(container, doc);
+        mounted = {videoId, container, portals, unrender, stopStage, stopFsFlag, stopChrome, stopFit};
     };
 
     const onNavigate = () => { sync(); };

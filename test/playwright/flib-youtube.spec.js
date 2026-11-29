@@ -446,9 +446,11 @@ test.describe('flib-youtube offline stand', () => {
         await expect(rail).toBeVisible();
         await expect(page.locator('#flib-yt-root .video-topbar')).toBeHidden();
         await expect(page.locator('#flib-yt-root .controls-bar')).toBeHidden();
-        // Collapsed by default: 60 px, labels as titles.
+        // Collapsed by default: 60 px columns of icons (as many as the panel's height needs, yt/fit.ts), labels as titles.
         await expect(page.locator('#flib-yt-root .cab.plv2')).toHaveClass(/\bmini\b/);
-        expect((await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeLessThanOrEqual(61);
+        const cols = await page.evaluate(() => Number(document.getElementById('flib-yt-root')?.style.getPropertyValue('--flib-yt-rail-cols')));
+        expect(cols).toBeGreaterThanOrEqual(1);
+        expect((await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeLessThanOrEqual(60 * cols + 1);
         await expect(page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]')).toHaveAttribute('title', /\S/);
         await expect(page.locator('#flib-yt-root [data-testid="rail-my-route"]')).toBeEnabled();
         await shot(page, 't3-rail.png');
@@ -521,16 +523,14 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root .player-stage .overlay .subtitle-overlay--l1')).toHaveCount(1);
 
         // The copy's timeline track ([data-workspace-bar]: the cue boxes, the copy's own selector for it) is the
-        // first thing under the player: no plates, no top bar, no progress strip between them. Measured on the stand
-        // at 1440x900: TRACK-GAP 16.08 = the container starts at the player's bottom and the copy's .player-page has
-        // padding: 16px (vendor app.css) above the track, plus sub-pixel layout. The bound of 20 px keeps that and
-        // rounding, and fails on anything inserted between them (one plate line alone is ~40 px).
+        // first thing under the player, flush (spec «Дорожка помещается под плеером» item 1: layer.css drops the copy's
+        // 16 px top padding of .player-page): no plates, no top bar, no progress strip, no gap between them.
         const player = await rect(page, '#movie_player');
         const track = await rect(page, '#flib-yt-root [data-workspace-bar]');
         const gap = track.y - (player.y + player.height);
         console.log(`TRACK-GAP ${gap}`);
         expect(gap, 'track starts under the player').toBeGreaterThanOrEqual(-1);
-        expect(gap, 'track directly under the player').toBeLessThanOrEqual(20);
+        expect(gap, 'track directly under the player').toBeLessThanOrEqual(1);
         await expect(page.locator('#flib-yt-root [data-workspace-bar] [data-cue]').first()).toBeVisible();
 
         // Word clicks reach the copy (the site's word window).
@@ -560,6 +560,225 @@ test.describe('flib-youtube offline stand', () => {
             viewport: window.innerHeight,
         }));
         console.log(`PANEL-HEIGHT ${JSON.stringify(heights)}`);
+    });
+
+    test('normal mode: the timeline fits under the player (flush, scaled to the window, floor 0.5, no upscaling); clicks and drags land; rail grid; popovers unscaled', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
+        await seekYoutube(page, 16.5);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+        /** @typedef {{scale: number, zoom: string, panelTop: number, panelBottom: number, playerBottom: number, vh: number, track: number, room: number, natural: number, lift: number}} Fit */
+        /** @returns {Promise<Fit>} */
+        const fit = async () => await page.evaluate(() => {
+            window.scrollTo(0, 0);
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const lift = /** @type {HTMLElement} */ (root.querySelector('.workspace-lift'));
+            const r = root.getBoundingClientRect();
+            return {
+                scale: Number(root.style.getPropertyValue('--flib-yt-fit')),
+                zoom: getComputedStyle(lift).zoom,
+                panelTop: r.top,
+                panelBottom: r.bottom,
+                playerBottom: /** @type {HTMLElement} */ (document.getElementById('movie_player')).getBoundingClientRect().bottom,
+                vh: window.innerHeight,
+                track: /** @type {HTMLElement} */ (root.querySelector('[data-workspace-bar]')).getBoundingClientRect().width,
+                // The width the timeline has in the panel (.fs-root, not zoomed); the menu's columns take the rest.
+                room: /** @type {HTMLElement} */ (root.querySelector('.fs-root')).getBoundingClientRect().width,
+                natural: lift.offsetHeight,
+                lift: lift.getBoundingClientRect().height,
+            };
+        });
+        /**
+         * Waits until the scale is settled in the given range and returns the state.
+         * @param {number} lo
+         * @param {number} hi
+         * @returns {Promise<Fit>}
+         */
+        const settled = async (lo, hi) => {
+            await expect.poll(async () => {
+                const f = await fit();
+                return f.scale >= lo && f.scale <= hi && Math.abs(f.lift - f.natural * f.scale) < 1;
+            }, {message: `scale in [${lo}, ${hi}]`}).toBe(true);
+            await page.waitForTimeout(200);
+            return await fit();
+        };
+        /**
+         * The word window opened from the EN plate.
+         * @returns {Promise<{x: number, y: number, width: number, height: number}>} Its box.
+         */
+        const wordWindow = async () => {
+            await seekYoutube(page, 16.5);
+            await page.evaluate(() => { window.stand.player.pauseVideo(); });
+            await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+            await page.locator('#flib-yt-root .subtitle-l2 [data-word]', {hasText: /^coffee/}).click();
+            const popup = page.locator('[data-testid="word-popup"]');
+            await expect(popup).toBeVisible();
+            const box = await popup.boundingBox();
+            await page.locator('[data-testid="word-popup"] .wp-close').click();
+            await expect(popup).toHaveCount(0);
+            if (box === null) { throw new Error('no word window'); }
+            return box;
+        };
+
+        // Lots of room (1440x900): scale 1, never above; the panel starts right at the player's bottom.
+        const roomy = await settled(1, 1);
+        console.log(`FIT-ROOMY ${JSON.stringify(roomy)}`);
+        expect(roomy.zoom).toBe('1');
+        expect(Math.abs(roomy.panelTop - roomy.playerBottom), 'panel flush under the player').toBeLessThanOrEqual(1);
+        expect(roomy.panelBottom, 'enough room: the panel ends above the window edge').toBeLessThanOrEqual(roomy.vh);
+        const wordUnscaled = await wordWindow();
+
+        // Little room (760 px tall, same player): the panel ends at the window's bottom edge, the track keeps its width.
+        await page.setViewportSize({width: VIEWPORT.width, height: 760});
+        const tight = await settled(0.5001, 0.9999);
+        console.log(`FIT-TIGHT ${JSON.stringify(tight)}`);
+        expect(Math.abs(tight.panelTop - tight.playerBottom), 'panel flush under the player').toBeLessThanOrEqual(1);
+        expect(Math.abs(tight.panelBottom - tight.vh), 'panel ends at the window edge').toBeLessThanOrEqual(2);
+        // The zoom keeps the track as wide as the room the panel gives it (the menu's grid may take another column).
+        expect(Math.abs(roomy.track - roomy.room), 'unscaled track fills its room').toBeLessThanOrEqual(2);
+        expect(Math.abs(tight.track - tight.room), 'visible track width unchanged by the zoom').toBeLessThanOrEqual(2);
+        expect(Number(tight.zoom)).toBeCloseTo(tight.scale, 3);
+        // A screenshot right after the resize may catch the timeline unpainted (headless compositor, measured): later.
+        await page.waitForTimeout(1500);
+        await shot(page, 't6-fit-tight.png');
+
+        // The rail: every item inside the panel's rectangle (grid of 60x44 cells).
+        const items = await page.evaluate(() => {
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const panel = root.getBoundingClientRect();
+            const rail = /** @type {HTMLElement} */ (root.querySelector('[data-testid="left-rail"]'));
+            return [...rail.querySelectorAll('.pl-brand, .pl-nav button, .pl-collapse')].map((el) => {
+                const b = el.getBoundingClientRect();
+                return {
+                    id: /** @type {HTMLElement} */ (el).dataset.testid ?? el.className,
+                    inside: b.width > 0 && b.height > 0 && b.left >= panel.left - 1 && b.right <= panel.right + 1 && b.top >= panel.top - 1 && b.bottom <= panel.bottom + 1,
+                    hit: (() => { const h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return h !== null && el.contains(h); })(),
+                };
+            });
+        });
+        console.log(`FIT-RAIL ${JSON.stringify(items)}`);
+        expect(items).toHaveLength(8);
+        expect(items.filter((i) => !i.inside || !i.hit), 'rail items inside the panel and on top').toEqual([]);
+
+        // A click on the centre of a cue box sets A-B to that cue and seeks to it (the coordinate math under zoom).
+        const cues = /** @type {{cues: Array<{start: number, end: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues;
+        const bar = page.locator('#flib-yt-root [data-workspace-bar]');
+        const box = await page.locator('#flib-yt-root [data-cue]').nth(3).boundingBox();
+        if (box === null) { throw new Error('no cue box'); }
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(bar).toHaveAttribute('data-ab-start', String(cues[3].start));
+        await expect(bar).toHaveAttribute('data-ab-end', String(cues[3].end));
+        await expect.poll(async () => (await video(page)).t).toBeCloseTo(cues[3].start, 0);
+        // A click on the track off the cue boxes at the x of cue 7's centre seeks there (±1 cue).
+        const target = await page.locator('#flib-yt-root [data-cue]').nth(7).boundingBox();
+        if (target === null) { throw new Error('no cue box'); }
+        const x = target.x + target.width / 2;
+        const y = await page.evaluate((cx) => {
+            const root = /** @type {HTMLElement} */ (document.querySelector('#flib-yt-root [data-workspace-bar]'));
+            const r = root.getBoundingClientRect();
+            for (let cy = r.top + 1; cy < r.bottom; cy += 1) {
+                const h = document.elementFromPoint(cx, cy);
+                if (h !== null && root.contains(h) && h.closest('[data-cue], button, input, [data-handle], [data-no-gesture], [data-shadow-exercise]') === null) { return cy; }
+            }
+            return null;
+        }, x);
+        if (y === null) { throw new Error('no free spot on the track'); }
+        await page.mouse.click(x, y);
+        await expect.poll(async () => (await video(page)).t, {message: 'seek on the track lands on cue 7 (±1 cue)'}).toBeGreaterThanOrEqual(cues[6].start);
+        expect((await video(page)).t).toBeLessThanOrEqual(cues[8].end);
+        // «G» + drag over the AUD track selects that track (patched: the drag's viewport y is divided by the zoom
+        // before it is compared with the track bands, which are in the bar's own px).
+        const aud = await page.evaluate(() => {
+            const gutter = document.querySelector('#flib-yt-root [data-testid="track-label-gutter"]');
+            const label = gutter === null ? null : ([...gutter.querySelectorAll('*')].find((el) => el.children.length === 0 && el.textContent?.trim() === 'AUD') ?? null);
+            if (label === null) { return null; }
+            const b = label.getBoundingClientRect();
+            return b.top + b.height / 2;
+        });
+        if (aud === null) { throw new Error('no AUD label'); }
+        const from = await page.locator('#flib-yt-root [data-cue]').nth(2).boundingBox();
+        const to = await page.locator('#flib-yt-root [data-cue]').nth(5).boundingBox();
+        if (from === null || to === null) { throw new Error('no cue box'); }
+        await page.keyboard.down('g');
+        await page.mouse.move(from.x + from.width / 2, aud);
+        await page.mouse.down();
+        await page.mouse.move(to.x + to.width / 2, aud, {steps: 6});
+        await page.mouse.up();
+        await page.keyboard.up('g');
+        // The committed selection (the copy's overlay: solid accent border, z-index 6) spans the AUD track.
+        const selection = await page.evaluate(() => {
+            const sel = [...document.querySelectorAll('#flib-yt-root [data-workspace-bar] div')].find((el) => {
+                const st = /** @type {HTMLElement} */ (el).style;
+                return st.zIndex === '6' && st.border.includes('solid') && st.pointerEvents === 'none';
+            }) ?? null;
+            if (sel === null) { return null; }
+            const b = sel.getBoundingClientRect();
+            return {top: b.top, bottom: b.bottom};
+        });
+        expect(selection, '«G»-drag over AUD selects the track').not.toBeNull();
+        if (selection !== null) {
+            expect(selection.top, 'selection covers the AUD label').toBeLessThanOrEqual(aud);
+            expect(selection.bottom, 'selection covers the AUD label').toBeGreaterThanOrEqual(aud);
+        }
+        await page.mouse.click(x, y); // a plain click clears the selection
+
+        // The expanded rail opens over the video above the panel and does not change the panel's height.
+        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+        await expect(page.locator('#flib-yt-root .cab.plv2')).not.toHaveClass(/\bmini\b/);
+        await expect(page.locator('#flib-yt-root [data-testid="rail-chat"] .pl-l')).toBeVisible();
+        const open = await fit();
+        expect(Math.abs((open.panelBottom - open.panelTop) - (tight.panelBottom - tight.panelTop)), 'expanded rail: same panel height').toBeLessThanOrEqual(1);
+        const rail = await rect(page, '#flib-yt-root [data-testid="left-rail"]');
+        expect(rail.y + rail.height, 'expanded rail above the panel').toBeLessThanOrEqual(open.panelTop + 1);
+        expect(rail.width).toBeGreaterThanOrEqual(200);
+        expect(await topAt(page, '#flib-yt-root [data-testid="rail-chat"]'), 'expanded rail over the video').toBe('self');
+        await shot(page, 't6-fit-rail-open.png');
+        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+        await expect(page.locator('#flib-yt-root .cab.plv2')).toHaveClass(/\bmini\b/);
+
+        // The settings drawer and the chat open over the video at their own size, fully visible.
+        for (const [button, panel] of [['rail-settings', '.settings-drawer'], ['rail-chat', '.video-chat-panel']]) {
+            await page.locator(`#flib-yt-root [data-testid="${button}"]`).click();
+            await expect(page.locator(`#flib-yt-root ${panel}`)).toHaveClass(/open/);
+            await page.waitForTimeout(300);
+            const d = await rect(page, `#flib-yt-root ${panel}`);
+            const player = await rect(page, '#movie_player');
+            expect(d.width, `${panel}: own width`).toBeGreaterThanOrEqual(339);
+            expect(d.height, `${panel}: over the video, not squeezed into the panel`).toBeGreaterThan(300);
+            expect(d.y, `${panel}: inside the viewport`).toBeGreaterThanOrEqual(0);
+            expect(d.x + d.width, `${panel}: at the video's right edge`).toBeLessThanOrEqual(player.x + player.width + 1);
+            expect(d.y + d.height, `${panel}: over the video`).toBeLessThanOrEqual(player.y + player.height + 1);
+            await shot(page, `t6-fit-${button}.png`);
+            await page.locator(`#flib-yt-root [data-testid="${button}"]`).click();
+            await expect(page.locator(`#flib-yt-root ${panel}`)).not.toHaveClass(/open/);
+        }
+
+        // The word window is not scaled.
+        const wordScaled = await wordWindow();
+        expect(Math.abs(wordScaled.width - wordUnscaled.width), 'word window width').toBeLessThanOrEqual(2);
+        expect(Math.abs(wordScaled.height - wordUnscaled.height), 'word window height').toBeLessThanOrEqual(2);
+
+        // Very little room: the scale floors at 0.5 and the panel goes past the window's edge.
+        await page.setViewportSize({width: VIEWPORT.width, height: 640});
+        const floor = await settled(0.5, 0.5);
+        console.log(`FIT-FLOOR ${JSON.stringify(floor)}`);
+        expect(floor.panelBottom, 'floor: the panel goes past the window edge').toBeGreaterThan(floor.vh + 1);
+        expect(Math.abs(floor.track - floor.room), 'visible track width unchanged by the zoom').toBeLessThanOrEqual(2);
+
+        // Room again: back to 1.
+        await page.setViewportSize(VIEWPORT);
+        await settled(1, 1);
+        // Scrolling never changes the scale.
+        await page.setViewportSize({width: VIEWPORT.width, height: 760});
+        const before = await settled(0.5001, 0.9999);
+        await page.evaluate(() => { window.scrollBy(0, 300); });
+        await page.waitForTimeout(300);
+        expect(await page.evaluate(() => Number(document.getElementById('flib-yt-root')?.style.getPropertyValue('--flib-yt-fit')))).toBe(before.scale);
+        await page.setViewportSize(VIEWPORT);
     });
 
     test('stage stays over the video: default, theater, resize, scroll (Review Focus 1)', async ({stand}) => {
@@ -1194,6 +1413,8 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root [data-testid="left-rail"]')).toBeHidden();
         await expect(ytBar).toBeHidden();
         await expect(workspace).toBeVisible();
+        // The fit of normal mode is off: the timeline at scale 1.
+        expect(await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.querySelector('#flib-yt-root .workspace-lift'))).zoom)).toBe('1');
 
         // The plates: in the stack in the stage's .overlay, over the video, above the panel's top, EN above RU, not intersecting.
         await expect(page.locator('#flib-yt-root .player-stage .overlay [data-testid="yt-plate-stack"] .subtitle-overlay')).toHaveCount(2);
@@ -1281,6 +1502,28 @@ test.describe('flib-youtube offline stand', () => {
         expect(await page.evaluate((sel) => getComputedStyle(/** @type {Element} */ (document.querySelector(sel))).position, panelSel)).not.toBe('fixed');
         await page.evaluate(() => { window.scrollTo(0, 0); });
         await expectStageOnPlayer(page, 'after full screen');
+    });
+
+    test('full screen: the fit of normal mode is off (scale 1, the panel at the screen bottom); leaving it fits again', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await page.setViewportSize({width: VIEWPORT.width, height: 760});
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        const zoom = () => page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.querySelector('#flib-yt-root .workspace-lift'))).zoom);
+        await expect.poll(async () => Number(await zoom()), {message: 'normal mode: scaled'}).toBeLessThan(1);
+        await page.locator('#below h1').click();
+        await page.locator('#movie_player .ytp-fullscreen-button').click();
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs'))).toBe(true);
+        await expect.poll(zoom, {message: 'full screen: scale 1'}).toBe('1');
+        await expect(page.locator('#flib-yt-root [data-testid="left-rail"]')).toBeHidden();
+        await expectFsPanelOnScreen(page, false);
+        await page.evaluate(() => document.exitFullscreen());
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs'))).toBe(false);
+        await page.evaluate(() => { window.scrollTo(0, 0); });
+        await expect.poll(async () => Number(await zoom()), {message: 'normal mode again: scaled'}).toBeLessThan(1);
+        await expect.poll(() => page.evaluate(() => Math.abs(/** @type {HTMLElement} */ (document.getElementById('flib-yt-root')).getBoundingClientRect().bottom - window.innerHeight)), {message: 'panel ends at the window edge again'}).toBeLessThanOrEqual(2);
+        await page.setViewportSize(VIEWPORT);
     });
 
     test('full screen: wrapped EN and RU plates grow upwards above the panel and do not intersect', async ({stand}) => {

@@ -51,6 +51,32 @@ export const patches = [
         requires: ['LeftRail'],
         why: 'import of the plate slot',
     },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: `          const yTop = Math.min(d.y0, d.y1) - bar.top;
+          const yBot = Math.max(d.y0, d.y1) - bar.top;`,
+        replace: `          const ytS = ytLocalScale(barRef.current);
+          const yTop = (Math.min(d.y0, d.y1) - bar.top) / ytS;
+          const yBot = (Math.max(d.y0, d.y1) - bar.top) / ytS;`,
+        requires: ['barRef'],
+        why: 'the timeline fitted under the player is zoomed: the «G»-drag rectangle (viewport px) is compared with the track bands (the bar\'s own px), so it is divided by the zoom (1 on the site)',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: `          const yTop   = Math.min(gDragRect.y0, gDragRect.y1) - bar.top;
+          const yBot   = Math.max(gDragRect.y0, gDragRect.y1) - bar.top;`,
+        replace: `          const ytS = ytLocalScale(barRef.current);
+          const yTop   = (Math.min(gDragRect.y0, gDragRect.y1) - bar.top) / ytS;
+          const yBot   = (Math.max(gDragRect.y0, gDragRect.y1) - bar.top) / ytS;`,
+        requires: ['barRef'],
+        why: 'the live «G»-drag rectangle: the same conversion as on release (zoomed timeline under the player)',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: "import { rectToTracks } from './track-selection';\n",
+        replace: "import { rectToTracks } from './track-selection';\nimport { localScale as ytLocalScale } from '../../../../../../flib-youtube/src/yt/fit-math';\n",
+        why: 'import of the zoom of the fitted timeline (viewport px per px of the bar)',
+    },
 ];
 
 /** @type {import('../../dev/flib-youtube-patches.js').ModuleSwap[]} */
