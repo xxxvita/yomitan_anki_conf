@@ -760,6 +760,22 @@ test.describe('flib-youtube offline stand', () => {
         await expect(loop).toHaveAttribute('data-loop-active', 'false');
     });
 
+    test('a coarse pointer (touch screen): the panel does not start collapsed, the menu and the timeline are there; the sheet names Z', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        const cdp = await stand.context.newCDPSession(page);
+        await cdp.send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 1});
+        expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the emulation gives a coarse pointer').toBe(true);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await expect(page.locator('#flib-yt-root [data-workspace-bar]')).toBeVisible();
+        await expect(page.locator('#flib-yt-root [data-testid="left-rail"]')).toBeVisible();
+        expect(await page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-collapsed'))).toBe(false);
+        await openMenuSheet(page);
+        await expect(page.locator('#flib-yt-root [data-testid="sheet-hint"]')).toContainText('Z — спрятать/показать панель');
+        await cdp.detach();
+    });
+
     test('a field in a shadow root (another extension\'s overlay, open or closed): «a» and «z» are typed, A-B and the panel stay, the page gets the keys', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);

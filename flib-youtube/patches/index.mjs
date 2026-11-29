@@ -245,6 +245,14 @@ export const patches = [
         why: 'no YOU lane either (owner 2026-11-30): the YOU lane is never shown in the extension, its room goes to the SUB boxes; this only hides the lane (the shadowing card keeps its mic, audio and attempt list): the one flag every YOU reader takes is off (the bar box height, «G»-drag hit testing via youVisible, the lane, its separator, its gutter label, its «◉ YOU» button), even with shadow attempts, recordings or the store\'s force-show',
     },
     {
+        file: 'pages/PlayerPage.tsx',
+        find: '  const [timelineCollapsed, setTimelineCollapsed] = useState(prefersCoarsePointer)',
+        replace: '  const [timelineCollapsed, setTimelineCollapsed] = useState(false) // flib-youtube: never starts collapsed',
+        requires: ['useState'],
+        builds: ['panel'],
+        why: 'the panel never starts collapsed (review 2026-11-30): the site starts with the timeline collapsed on coarse pointers, and on YouTube a collapsed panel hides everything under the player (Z), with no way back without a keyboard',
+    },
+    {
         file: 'player/hooks/useHotkeys.ts',
         find: '  seek?: (t: number) => void\n}',
         replace: '  seek?: (t: number) => void\n  /** flib-youtube: A — the menu\'s «A-B» toggle (PlayerPage passes the same handler as the menu). */\n  onToggleAB?: () => void\n}',

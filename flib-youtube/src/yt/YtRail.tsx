@@ -343,7 +343,7 @@ export function YtRail({
                 <div className="yt-menu-sheet-head">
                     <div className="yt-menu-sheet-titles">
                         <span className="yt-menu-sheet-title">{tx.more}</span>
-                        <span className="yt-menu-sheet-hint">{tx.sheetHint}</span>
+                        <span className="yt-menu-sheet-hint" data-testid="sheet-hint">{tx.sheetHint} · {tx.panelKey}</span>
                     </div>
                     <button type="button" className="yt-menu-sheet-close" data-testid="sheet-close" title={tx.close} aria-label={tx.close} onClick={() => { close(true); }}>
                         <MenuIcon.close />

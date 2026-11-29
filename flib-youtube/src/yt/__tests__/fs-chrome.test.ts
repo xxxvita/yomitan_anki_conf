@@ -23,13 +23,18 @@ import {FS_CHROME_STYLE_ID, syncYoutubeChrome} from '../fs-chrome';
 const html = document.documentElement;
 const flush = async () => { await new Promise((r) => { setTimeout(r, 0); }); };
 
-function page(): {container: HTMLElement, showPanel: () => void, hidePanel: () => void} {
+function page(): {container: HTMLElement, playerPage: HTMLElement, showPanel: () => void, hidePanel: () => void} {
     const container = document.createElement('div');
     container.id = 'flib-yt-root';
     document.body.append(container);
+    // The copy's page (its workspace goes into the container below, as with Z).
+    const playerPage = document.createElement('div');
+    playerPage.className = 'player-page';
+    container.append(playerPage);
     let bar: HTMLElement | null = null;
     return {
         container,
+        playerPage,
         // The copy's timeline workspace (Z / timelineCollapsed mounts and unmounts it).
         showPanel: () => {
             bar = document.createElement('div');
@@ -71,14 +76,27 @@ describe('syncYoutubeChrome', () => {
         stop();
     });
 
-    it('data-yt-collapsed on the container while the workspace is not mounted (Z), in any mode; stop removes it', async () => {
-        const {container, showPanel, hidePanel} = page();
-        showPanel();
+    it('data-yt-collapsed on the container while the copy\'s page has no workspace (Z), in any mode, not while loading; written only on a change; stop removes it', async () => {
+        const {container, playerPage, showPanel, hidePanel} = page();
+        playerPage.remove(); // the copy is still loading: nothing rendered
         const stop = syncYoutubeChrome(container, document);
+        expect(container.dataset.ytCollapsed, 'loading').toBeUndefined();
+        container.append(playerPage);
+        await flush();
+        expect(container.dataset.ytCollapsed, 'the page without its workspace').toBe('');
+        showPanel();
+        await flush();
         expect(container.dataset.ytCollapsed, 'normal mode, panel shown').toBeUndefined();
+        let writes = 0;
+        const watch = new MutationObserver((records) => { writes += records.length; });
+        watch.observe(container, {attributes: true, attributeFilter: ['data-yt-collapsed']});
         hidePanel(); // Z
         await flush();
         expect(container.dataset.ytCollapsed, 'normal mode, Z').toBe('');
+        container.append(document.createElement('span')); // another change under the container
+        await flush();
+        watch.disconnect();
+        expect(writes, 'one write for one change').toBe(1);
         showPanel(); // Z again
         await flush();
         expect(container.dataset.ytCollapsed).toBeUndefined();

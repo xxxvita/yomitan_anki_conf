@@ -182,6 +182,8 @@ describe('YtRail', () => {
             document.body.append(root);
             const r = render(element(handlers()), {container: root});
             expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER · Z — спрятать/показать панель');
+            // The sheet's header says it too (the logo goes with the panel).
+            expect(r.getByTestId('sheet-hint').textContent).toBe('Закрепите до 6 штук в быстрой панели · Z — спрятать/показать панель');
             fireEvent.click(r.getByTestId('quick-more'));
             expect(sheetOpen(r)).toBe(true);
             root.dataset.ytCollapsed = '';
