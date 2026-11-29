@@ -131,6 +131,38 @@ async function clickC(popup, pressed) {
 
 
 /**
+ * Imports a tiny EN-RU dictionary for Yomitan through the settings page (Yomitan's card on Shift + hover).
+ * @param {Stand} stand
+ */
+async function importStandDictionary(stand) {
+    await setProfileSetting(stand, 'general.language', 'en');
+    const settings = await stand.context.newPage();
+    await settings.goto(`chrome-extension://${stand.extensionId}/settings.html`);
+    // The import input works once the settings controllers are up (the count is filled in).
+    await expect(settings.locator('id=dictionaries')).toContainText('0 installed');
+    const archive = await createDictionaryArchiveData(path.join(STAND, 'dictionary'), 'Stand EN-RU');
+    await settings.locator('input[id="dictionary-import-file-input"]').setInputFiles({name: 'stand-en-ru.zip', mimeType: 'application/x-zip', buffer: Buffer.from(archive)});
+    await expect(settings.locator('id=dictionaries')).toContainText('1 installed', {timeout: 60 * 1000});
+    await settings.close();
+}
+
+/**
+ * Opens Yomitan's card over the word `word` with Shift + hover and waits for the dictionary entry.
+ * @param {import('@playwright/test').Page} page
+ * @param {import('@playwright/test').Locator} word
+ */
+async function openYomitanCard(page, word) {
+    const box = await word.boundingBox();
+    if (box === null) { throw new Error('no word box'); }
+    await page.mouse.move(box.x - 30, box.y - 40);
+    await page.keyboard.down('Shift');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps: 4});
+    await expect(page.locator('iframe.yomitan-popup')).toBeVisible({timeout: 10000});
+    await expect(page.frameLocator('iframe.yomitan-popup').locator('body')).toContainText('кофе', {timeout: 10000});
+    await page.keyboard.up('Shift');
+}
+
+/**
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<{t: number, paused: boolean, ad: boolean}>}
  */
@@ -1192,17 +1224,7 @@ test.describe('flib-youtube offline stand', () => {
     });
 
     test('word click opens the site word window; Shift + hover opens the Yomitan card', async ({stand}) => {
-        // A tiny EN-RU dictionary for Yomitan, imported through the settings page.
-        await setProfileSetting(stand, 'general.language', 'en');
-        const settings = await stand.context.newPage();
-        await settings.goto(`chrome-extension://${stand.extensionId}/settings.html`);
-        // The import input works once the settings controllers are up (the count is filled in).
-        await expect(settings.locator('id=dictionaries')).toContainText('0 installed');
-        const archive = await createDictionaryArchiveData(path.join(STAND, 'dictionary'), 'Stand EN-RU');
-        await settings.locator('input[id="dictionary-import-file-input"]').setInputFiles({name: 'stand-en-ru.zip', mimeType: 'application/x-zip', buffer: Buffer.from(archive)});
-        await expect(settings.locator('id=dictionaries')).toContainText('1 installed', {timeout: 60 * 1000});
-        await settings.close();
-
+        await importStandDictionary(stand);
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
@@ -1227,16 +1249,46 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('[data-testid="word-popup"]')).toHaveCount(0);
 
         // Shift + hover: Yomitan's own popup with the dictionary entry.
-        const box = await word.boundingBox();
-        if (box === null) { throw new Error('no word box'); }
-        await page.mouse.move(box.x - 30, box.y - 40);
-        await page.keyboard.down('Shift');
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps: 4});
-        const frame = page.locator('iframe.yomitan-popup');
-        await expect(frame).toBeVisible({timeout: 10000});
-        await expect(page.frameLocator('iframe.yomitan-popup').locator('body')).toContainText('кофе', {timeout: 10000});
-        await page.keyboard.up('Shift');
+        await openYomitanCard(page, word);
         await shot(page, '12-yomitan-card.png');
+    });
+
+    test('a field in Yomitan\'s card keeps the keys typed in it: no YouTube full screen on F, nothing reaches the page (the copy blurs only its own iframes)', async ({stand}) => {
+        await importStandDictionary(stand);
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await seekYoutube(page, 16.5);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+        await openYomitanCard(page, page.locator('#flib-yt-root .subtitle-l2 [data-word]', {hasText: /^coffee/}));
+        const frame = page.frames().find((f) => f.url().includes('popup.html'));
+        if (typeof frame === 'undefined') { throw new Error('no Yomitan popup frame'); }
+        // A text field in the card, as its key form has one (ext/js/display/flib-key-help.js: a password input whose
+        // keydown does not bubble to the card's hotkeys).
+        await frame.evaluate(() => {
+            const input = document.createElement('input');
+            input.type = 'password';
+            input.className = 'stand-card-field';
+            input.addEventListener('keydown', (e) => { e.stopPropagation(); });
+            input.style.cssText = 'position:fixed;top:40px;left:20px;z-index:99999;width:200px;height:24px';
+            document.body.prepend(input);
+        });
+        const keysBefore = await page.evaluate(() => window.standKeyLog.length);
+        const at = await page.evaluate(() => {
+            const b = /** @type {HTMLElement} */ (document.querySelector('iframe.yomitan-popup')).getBoundingClientRect();
+            return {x: b.x + 30, y: b.y + 52};
+        });
+        await page.mouse.click(at.x, at.y);
+        // The copy's hook looks at document.activeElement a tick after the window's blur (setTimeout 0).
+        await page.waitForTimeout(300);
+        expect.soft(await frame.evaluate(() => /** @type {HTMLElement|null} */ (document.activeElement)?.className ?? null), 'the field keeps the focus').toBe('stand-card-field');
+        await page.keyboard.type('fx');
+        await page.waitForTimeout(300);
+        expect.soft(await page.evaluate(() => document.fullscreenElement?.nodeName ?? null), 'F is not YouTube\'s full screen').toBeNull();
+        expect.soft(await page.evaluate((n) => window.standKeyLog.slice(n).map((k) => k.key), keysBefore), 'no key reaches the page').toEqual([]);
+        // Before the fix the card was gone by now (YouTube's full screen closed it): its frame cannot be read.
+        expect.soft(await frame.evaluate(() => /** @type {HTMLInputElement} */ (document.querySelector('.stand-card-field')).value).catch(() => 'the card is gone'), 'the letters are typed').toBe('fx');
     });
 
     test('theme in settings: the open panel is repainted (indigo, mono)', async ({stand}) => {

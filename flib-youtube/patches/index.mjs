@@ -77,6 +77,12 @@ export const patches = [
         replace: "import { rectToTracks } from './track-selection';\nimport { localScale as ytLocalScale } from '../../../../../../flib-youtube/src/yt/fit-math';\n",
         why: 'import of the zoom of the fitted timeline (viewport px per px of the bar)',
     },
+    {
+        file: 'player/hooks/useClearSelectionOutsidePlates.ts',
+        find: "        if (ae?.tagName === 'IFRAME') {",
+        replace: "        if (ae?.tagName === 'IFRAME' && ae.closest('#flib-yt-root') !== null) {",
+        why: 'on youtube.com the focused iframe after a window blur is not a player of ours (YouTube plays in a <video>) but a foreign one, Yomitan\'s card: blurring it tore the focus out of the card\'s fields, so F turned on YouTube\'s full screen and letters were not typed; only an iframe inside the panel is blurred (none on YouTube)',
+    },
 ];
 
 /** @type {import('../../dev/flib-youtube-patches.js').ModuleSwap[]} */
