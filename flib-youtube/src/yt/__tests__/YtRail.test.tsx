@@ -176,6 +176,23 @@ describe('YtRail', () => {
             expect(document.activeElement).toBe(r.getByTestId('quick-more'));
         });
 
+        it('closes when Z hides the whole panel (data-yt-collapsed on the container); the logo names the key', async () => {
+            const root = document.createElement('div');
+            root.id = 'flib-yt-root';
+            document.body.append(root);
+            const r = render(element(handlers()), {container: root});
+            expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER · Z — спрятать/показать панель');
+            fireEvent.click(r.getByTestId('quick-more'));
+            expect(sheetOpen(r)).toBe(true);
+            root.dataset.ytCollapsed = '';
+            await waitFor(() => { expect(sheetOpen(r)).toBe(false); });
+            delete root.dataset.ytCollapsed;
+            await new Promise((resolve) => { setTimeout(resolve, 0); });
+            expect(sheetOpen(r), 'Z again: the panel comes back with the sheet closed').toBe(false);
+            r.unmount();
+            root.remove();
+        });
+
         it('rows: the segmented control sets the mode, switches toggle, an action row runs', () => {
             const h = handlers();
             const r = mount({...h, chatOpen: true});

@@ -71,6 +71,29 @@ describe('syncYoutubeChrome', () => {
         stop();
     });
 
+    it('data-yt-collapsed on the container while the workspace is not mounted (Z), in any mode; stop removes it', async () => {
+        const {container, showPanel, hidePanel} = page();
+        showPanel();
+        const stop = syncYoutubeChrome(container, document);
+        expect(container.dataset.ytCollapsed, 'normal mode, panel shown').toBeUndefined();
+        hidePanel(); // Z
+        await flush();
+        expect(container.dataset.ytCollapsed, 'normal mode, Z').toBe('');
+        showPanel(); // Z again
+        await flush();
+        expect(container.dataset.ytCollapsed).toBeUndefined();
+        container.dataset.ytFs = '';
+        hidePanel();
+        await flush();
+        expect(container.dataset.ytCollapsed, 'full screen, Z').toBe('');
+        stop();
+        expect(container.dataset.ytCollapsed, 'stop clears it').toBeUndefined();
+        showPanel();
+        hidePanel();
+        await flush();
+        expect(container.dataset.ytCollapsed, 'nothing follows after stop').toBeUndefined();
+    });
+
     it('is set at once when started in full screen with the panel shown', () => {
         const {container, showPanel} = page();
         showPanel();

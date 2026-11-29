@@ -24,6 +24,9 @@
 // <style> element written here, not part of panel.css: the build scopes every rule of panel.css to the
 // layer's nodes (dev/flib-css-scope.js), and this one names YouTube's nodes. The same state goes on the
 // container as `data-yt-fs-panel` for layer.css (the rest of our panel goes when the workspace goes).
+// In any mode, the container has `data-yt-collapsed` while the workspace is not mounted (Z hid it): in normal mode
+// layer.css then takes the whole panel under the player out of the flow (spec «Клавиша A ...», Z, owner
+// 2026-11-30); in full screen the rules of `data-yt-fs-panel` already do it.
 // stop() removes the attributes and the stylesheet (hide, another video, beta off: entry.tsx unmount).
 //
 // The same stylesheet keeps our container on screen in full screen. YouTube hides the page below the player
@@ -63,6 +66,11 @@ export function syncYoutubeChrome(container: HTMLElement, doc: Document): () => 
         clearPanel();
     };
     const update = () => {
+        if (container.querySelector('[data-workspace-bar]') === null) {
+            container.dataset.ytCollapsed = '';
+        } else {
+            delete container.dataset.ytCollapsed;
+        }
         if (!container.hasAttribute('data-yt-fs')) {
             clear();
             return;
@@ -85,6 +93,7 @@ export function syncYoutubeChrome(container: HTMLElement, doc: Document): () => 
     return () => {
         observer.disconnect();
         clear();
+        delete container.dataset.ytCollapsed;
         style.remove();
     };
 }

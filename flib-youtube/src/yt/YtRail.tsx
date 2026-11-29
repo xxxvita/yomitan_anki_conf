@@ -30,6 +30,7 @@ import {FLIB_SITE_URL} from '../../../ext/js/data/flib-host.js';
 import {useLocale, useT} from 'flib-site/player/i18n';
 import {hasShadowingAccess, shadowLockedTitle} from 'flib-site/player/shadow-access';
 import {getPlayerTheme, type DuskVariant} from 'flib-site/player/theme/player-theme';
+import {CONTAINER_ID} from '../constants';
 import {claimEscape} from '../env/hotkeys';
 import {MenuIcon} from './menu-icons';
 import {MENU_GROUPS, MENU_KIND, PINS_KEY, nextValue, parsePins, togglePin, type MenuGroupId, type MenuId, type MenuKind} from './menu-model';
@@ -184,10 +185,16 @@ export function YtRail({
         };
         // The menu is hidden in YouTube's full screen (layer.css).
         const onFullscreen = () => { close(false); };
+        // ... and with the whole panel when Z hides it in normal mode (yt/fs-chrome.ts data-yt-collapsed): the sheet
+        // closes rather than come back open with the panel.
+        const root = sheet.closest(`#${CONTAINER_ID}`);
+        const collapsed = win !== null && root !== null ? new win.MutationObserver(() => { if (root.hasAttribute('data-yt-collapsed')) { close(false); } }) : null;
+        collapsed?.observe(root as Element, {attributes: true, attributeFilter: ['data-yt-collapsed']});
         doc.addEventListener('pointerdown', onDown, true);
         win?.addEventListener('keydown', onKey, true);
         doc.addEventListener('fullscreenchange', onFullscreen);
         return () => {
+            collapsed?.disconnect();
             releaseEscape();
             doc.removeEventListener('pointerdown', onDown, true);
             win?.removeEventListener('keydown', onKey, true);
@@ -317,7 +324,7 @@ export function YtRail({
     return (
         <div className="yt-menu" data-testid="left-rail" role="navigation" aria-label={tx.menu} style={themeVars}>
             <div className="yt-menu-quick" data-testid="menu-quick">
-                <a className="yt-menu-cell yt-menu-logo" data-testid="quick-logo" href={FLIB_SITE_URL} target="_blank" rel="noopener noreferrer" aria-label={tx.logo} title={tx.logo}>
+                <a className="yt-menu-cell yt-menu-logo" data-testid="quick-logo" href={FLIB_SITE_URL} target="_blank" rel="noopener noreferrer" aria-label={tx.logo} title={`${tx.logo} · ${tx.panelKey}`}>
                     <span>F<b>B</b></span>
                 </a>
                 {pins.map((id) => cell(items[id]))}

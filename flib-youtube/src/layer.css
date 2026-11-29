@@ -248,6 +248,26 @@
 }
 
 /*
+ * Z in normal mode (the copy's timelineCollapsed: no timeline workspace, so data-yt-collapsed from yt/fs-chrome.ts;
+ * owner 2026-11-30): the whole panel under the player goes - the menu, the copy's «▸ Таймлайн» strip, the route
+ * block and every other in-flow part of .player-page - and takes 0 px, so YouTube's title comes right under the
+ * player. Z again brings it all back. Only in-flow boxes are hidden, never an ancestor of .player-stage: the stage
+ * (plates, vote buttons) and the drawers over the video are position: fixed and stay.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) [data-testid='left-rail'],
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) .player-page > :not(.fs-root),
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) .fs-root > .controls-bar,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) .fs-root > .timeline-reopen,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) .fs-root > .plv2-info {
+  display: none;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) .player-page {
+  padding: 0;
+  background: transparent;
+}
+
+/*
  * The stage leaves the flow: position: fixed on the rectangle of #movie_player, which stage.ts keeps
  * in custom properties of the container, so the copy's .overlay (EN/RU plates, countdown, vote
  * bar ...) is drawn over YouTube's video. It is

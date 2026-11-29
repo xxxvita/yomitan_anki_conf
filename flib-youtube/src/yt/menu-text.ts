@@ -24,6 +24,7 @@ export type MenuLocale = 'ru' | 'en';
 const RU = {
     menu: 'Меню плеера',
     logo: 'FLIBOOSTER',
+    panelKey: 'Z — спрятать/показать панель',
     more: 'Все функции',
     sheetHint: 'Закрепите до 6 штук в быстрой панели',
     close: 'Закрыть',
@@ -61,6 +62,7 @@ export type MenuText = typeof RU;
 const EN: MenuText = {
     menu: 'Player menu',
     logo: 'FLIBOOSTER',
+    panelKey: 'Z — hide/show the panel',
     more: 'All functions',
     sheetHint: 'Pin up to 6 to the quick panel',
     close: 'Close',

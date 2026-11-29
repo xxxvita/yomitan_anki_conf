@@ -760,6 +760,97 @@ test.describe('flib-youtube offline stand', () => {
         await expect(loop).toHaveAttribute('data-loop-active', 'false');
     });
 
+    test('Z in normal mode hides the whole panel under the player (0 px, YouTube\'s title right under the player), the plates stay over the video; Z again brings it back at its height; the open sheet closes; full screen as before', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await setRailMode(page, 'enru');
+        await seekYoutube(page, 16.5);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+        /** @returns {Promise<{panel: number, gap: number, collapsed: boolean}>} The panel's in-flow height, #below's top minus the player's bottom. */
+        const layout = async () => await page.evaluate(() => {
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const player = /** @type {HTMLElement} */ (document.getElementById('movie_player'));
+            const below = /** @type {HTMLElement} */ (document.querySelector('ytd-watch-flexy #below'));
+            return {
+                panel: Math.round(root.getBoundingClientRect().height * 10) / 10,
+                gap: Math.round((below.getBoundingClientRect().top - player.getBoundingClientRect().bottom) * 10) / 10,
+                collapsed: 'ytCollapsed' in root.dataset,
+            };
+        });
+        /** @returns {Promise<boolean>} The EN plate is shown and lies inside the video's rectangle. */
+        const plateOverVideo = async () => await page.evaluate(() => {
+            const plate = document.querySelector('#flib-yt-root .subtitle-l2');
+            const player = document.getElementById('movie_player');
+            if (plate === null || player === null) { return false; }
+            const p = plate.getBoundingClientRect();
+            const v = player.getBoundingClientRect();
+            const hit = document.elementFromPoint(p.left + p.width / 2, p.top + p.height / 2);
+            return p.width > 0 && p.height > 0 && p.top >= v.top && p.bottom <= v.bottom && hit !== null && plate.contains(hit);
+        });
+        const before = await layout();
+        expect(before.collapsed).toBe(false);
+        expect(before.panel).toBeGreaterThan(50);
+        expect(Math.abs(before.gap - before.panel)).toBeLessThanOrEqual(1);
+        expect(await plateOverVideo()).toBe(true);
+
+        // Z with the menu's sheet open: everything goes, the sheet closes.
+        await openMenuSheet(page);
+        await page.keyboard.press('z');
+        await expect.poll(async () => (await layout()).collapsed).toBe(true);
+        const hidden = await layout();
+        expect(hidden.panel).toBe(0);
+        expect(Math.abs(hidden.gap)).toBeLessThanOrEqual(1);
+        await expect(page.locator('#flib-yt-root [data-testid="left-rail"]')).toBeHidden();
+        await expect(page.locator('#flib-yt-root [data-testid="timeline-reopen"]')).toBeHidden();
+        await expect(page.locator('#flib-yt-root [data-workspace-bar]')).toHaveCount(0);
+        await expect(page.locator('#flib-yt-root [data-testid="menu-sheet"]')).not.toHaveAttribute('data-open', 'true');
+        // The plates stay over the video, and follow it.
+        expect(await plateOverVideo()).toBe(true);
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
+        // The fit (yt/fit.ts) settles on the 0 px panel: no write after settling, no error.
+        const writes = await page.evaluate(async () => {
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const frame = () => new Promise((resolve) => { requestAnimationFrame(resolve); });
+            await frame();
+            await frame();
+            let n = 0;
+            const mo = new MutationObserver((records) => { n += records.length; });
+            mo.observe(root, {attributes: true, attributeFilter: ['style', 'data-yt-fit']});
+            await new Promise((resolve) => { setTimeout(resolve, 600); });
+            mo.disconnect();
+            return n;
+        });
+        expect(writes, 'fit writes after settling on the hidden panel').toBe(0);
+        expect(stand.consoleErrors.filter((l) => !l.includes('Failed to load resource'))).toEqual([]);
+        await shot(page, 'z-normal-hidden.png');
+
+        // Z again: the panel at its height, the sheet still closed.
+        await page.locator('#below h1').click();
+        await page.keyboard.press('z');
+        await expect.poll(async () => (await layout()).collapsed).toBe(false);
+        await expect.poll(async () => Math.abs((await layout()).panel - before.panel), {message: 'the panel comes back at its height'}).toBeLessThanOrEqual(1);
+        await expect(page.locator('#flib-yt-root [data-testid="left-rail"]')).toBeVisible();
+        await expect(page.locator('#flib-yt-root [data-workspace-bar]')).toBeVisible();
+        await expect(page.locator('#flib-yt-root [data-testid="menu-sheet"]')).not.toHaveAttribute('data-open', 'true');
+        expect(await plateOverVideo()).toBe(true);
+
+        // Full screen: Z hides our panel there and YouTube's bar comes back, as before; Z again: the panel.
+        await page.locator('#movie_player .ytp-fullscreen-button').click();
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs-panel') ?? null)).toBe(true);
+        const ytBar = page.locator('#movie_player .ytp-chrome-bottom');
+        await expect(ytBar).toBeHidden();
+        await page.keyboard.press('z');
+        await expect(page.locator('#flib-yt-root [data-workspace-bar]')).toHaveCount(0);
+        await expect(ytBar).toBeVisible();
+        expect(await plateOverVideo()).toBe(true);
+        await page.keyboard.press('z');
+        await expect(page.locator('#flib-yt-root [data-workspace-bar]')).toBeVisible();
+        await expect(ytBar).toBeHidden();
+    });
+
     test('normal mode: the plates are over the video in the stage, the timeline track starts right under the player; «Скрыть» shows no plates', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
