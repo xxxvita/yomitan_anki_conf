@@ -43,6 +43,7 @@ import {KEYFRAMES_PREFIX} from '../../dev/flib-css-scope.js';
 import {
     VIDEO_A,
     VIEWPORT,
+    clickInMenuSheet,
     enableBeta,
     findChromium,
     fixture,
@@ -283,15 +284,14 @@ async function clickAt(side, locator, {button = 'left', fx = 0.5, fy = 0.5} = {}
 }
 
 /**
- * The mode button as a user reaches it: the site's top bar, and on youtube.com the left menu (the top
- * bar is hidden there). The DOM under `.player-page` is compared as it is, so the check reads the
- * top bar's button (hidden or not) on both sides.
+ * Clicks the mode button as a user reaches it: the site's top bar, and on youtube.com the segmented control in
+ * the left menu's sheet (the top bar is hidden there). The DOM under `.player-page` is compared as it is, so the
+ * check reads the top bar's button (hidden or not) on both sides.
  * @param {Side} side
  * @param {'enru' | 'off'} suffix
- * @returns {import('@playwright/test').Locator}
  */
-function modeControl(side, suffix) {
-    return side.scope === '#flib-yt-root' ? q(side, `[data-testid="rail-sub-mode-${suffix}"]`) : q(side, `[data-testid="sub-mode-${suffix}"]`);
+async function clickMode(side, suffix) {
+    await (side.scope === '#flib-yt-root' ? clickInMenuSheet(side.page, `rail-sub-mode-${suffix}`) : q(side, `[data-testid="sub-mode-${suffix}"]`).click());
 }
 
 const CUES = /** @type {{cues: Array<{start: number, end: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues;
@@ -368,20 +368,20 @@ const SCENARIO = [
         name: 'A-B on',
         at: BOX_START,
         // On youtube.com the row with the A-B pill is hidden: the left menu's A-B runs the same toggle.
-        act: async (side) => { await q(side, side.scope === '#flib-yt-root' ? '[data-testid="rail-ab"]' : '[data-loop-active]').click(); },
+        act: async (side) => { await q(side, side.scope === '#flib-yt-root' ? '[data-testid="quick-ab"]' : '[data-loop-active]').click(); },
         check: async (side) => { await expect(q(side, '[data-loop-active]')).toHaveAttribute('data-loop-active', 'true'); },
     },
     {
         // EN+RU is the copy's default mode: the click keeps it.
         name: 'mode EN+RU',
         at: BOX_START,
-        act: async (side) => { await modeControl(side, 'enru').click(); },
+        act: async (side) => { await clickMode(side, 'enru'); },
         check: async (side) => { await expect(q(side, '[data-testid="sub-mode-enru"]')).toHaveClass(/\bis-active\b/); },
     },
     {
         name: 'mode Hide',
         at: BOX_START,
-        act: async (side) => { await modeControl(side, 'off').click(); },
+        act: async (side) => { await clickMode(side, 'off'); },
         check: async (side) => { await expect(q(side, '[data-testid="sub-mode-off"]')).toHaveClass(/\bis-active\b/); },
     },
     {
@@ -517,10 +517,9 @@ test.describe('flib-youtube DOM parity with the site', () => {
         const width = await page.evaluate(() => document.getElementById('flib-yt-root')?.getBoundingClientRect().width ?? 0);
         expect(width).toBeGreaterThan(0);
         await harness.evaluate((w) => { /** @type {HTMLElement} */ (document.getElementById('root')).style.width = `${w}px`; }, width);
-        // The collapsed menu: on youtube.com it lays its icons out in columns in the height of the fitted panel
-        // (yt-rail.css, yt/fit.ts; scoped to the extension's container), on the site it is one 60 px column. The
-        // menu is outside the compared .player-page, but its width is the timeline's: the site's menu gets the
-        // same width, so the timeline gets the same pixels.
+        // The menu: on youtube.com a 240 px quick panel (yt-rail.css, scoped to the extension's container), on the
+        // site unstyled. The menu is outside the compared .player-page, but its width is the timeline's: the
+        // site's menu gets the same width, so the timeline gets the same pixels.
         const railWidth = await page.evaluate(() => document.querySelector('#flib-yt-root [data-testid="left-rail"]')?.getBoundingClientRect().width ?? 0);
         expect(railWidth).toBeGreaterThan(0);
         await harness.addStyleTag({content: `#root [data-testid="left-rail"] { width: ${railWidth}px !important; }`});

@@ -1,0 +1,74 @@
+/*
+ * Copyright (C) 2023-2025  Yomitan Authors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// The menu's own texts, in the copy's two locales (player/i18n.ts: 'ru' | 'en', its useLocale() picks them).
+// Texts the copy already has (Перевести, Шадоуинг, A-B, the subtitle modes) come from the copy's dictionary
+// through its t() in YtRail.tsx, so the menu says what the hidden buttons said.
+
+export type MenuLocale = 'ru' | 'en';
+
+const RU = {
+    menu: 'Меню плеера',
+    logo: 'FLIBOOSTER',
+    more: 'Все функции',
+    sheetHint: 'Закрепите до 6 штук в быстрой панели',
+    close: 'Закрыть',
+    pin: 'Закрепить в быстрых',
+    unpin: 'Убрать из быстрых',
+    pinLimit: 'Быстрых мест 6 — сначала открепите одно',
+    subs: 'Субтитры',
+    fit: 'Fit',
+    route: 'Мой маршрут',
+    chat: 'Чат: Видео',
+    settings: 'Настройки субтитров',
+    groupSubs: 'Субтитры',
+    groupPlayback: 'Воспроизведение',
+    groupPractice: 'Практика',
+    groupOther: 'Прочее',
+    routeSame: 'Это текущий ролик маршрута',
+    routeError: 'Маршрут недоступен, попробуйте позже',
+};
+
+export type MenuText = typeof RU;
+
+const EN: MenuText = {
+    menu: 'Player menu',
+    logo: 'FLIBOOSTER',
+    more: 'All functions',
+    sheetHint: 'Pin up to 6 to the quick panel',
+    close: 'Close',
+    pin: 'Pin to the quick panel',
+    unpin: 'Unpin from the quick panel',
+    pinLimit: '6 quick slots — unpin one first',
+    subs: 'Subtitles',
+    fit: 'Fit',
+    route: 'My route',
+    chat: 'Chat: Video',
+    settings: 'Subtitle settings',
+    groupSubs: 'Subtitles',
+    groupPlayback: 'Playback',
+    groupPractice: 'Practice',
+    groupOther: 'Other',
+    routeSame: 'This is the current clip of the route',
+    routeError: 'The route is unavailable, try again later',
+};
+
+/**
+ * @param locale The copy's locale.
+ */
+export function menuText(locale: MenuLocale): MenuText {
+    return locale === 'en' ? EN : RU;
+}

@@ -59,6 +59,12 @@ declare module 'flib-site/player/i18n' {
     export function useT(): (key: string, params?: Record<string, string | number>) => string;
 }
 
+// player/theme/player-theme.ts: the variant's CSS variables, put on the menu's root (YtRail.tsx).
+declare module 'flib-site/player/theme/player-theme' {
+    export type DuskVariant = 'site' | 'refined' | 'indigo' | 'mono';
+    export function getPlayerTheme(variant: DuskVariant): {cssVars?: Record<string, string>};
+}
+
 // player/shadow-access.ts: the gate of the «Шадоуинг» pill, mirrored by the menu (YtRail.tsx).
 declare module 'flib-site/player/shadow-access' {
     export function hasShadowingAccess(): boolean;

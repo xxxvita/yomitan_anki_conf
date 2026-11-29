@@ -34,9 +34,9 @@ export const patches = [
         translateDisabled={translateDisabled} translateTitle={translateTitle} translatePlural={translatePlural}
         abOn={ws.looping} onToggleAB={() => (ws.looping ? ws.stopLoop() : ws.setABLoop(ws.rangeStart, ws.rangeEnd))}
         shadowOn={shadowState.active} onToggleShadow={onToggleShadow}
-        onFit={() => ws.fitToRange()} />`,
-        requires: ['LeftRail', 'railDrawer', 'closeRailDrawer', 'shownMode', 'SUBTITLE_MODE_OPTIONS', 'TOPBAR_MODE_TESTID', 't', 'requestMode', 'videoChat', 'drawerOpen', 'setDrawerOpen', 'doTranslate', 'translateSelection', 'translateDisabled', 'translateTitle', 'translatePlural', 'ws', 'shadowState', 'onToggleShadow'],
-        why: 'the left menu of the YouTube panel carries the subtitle modes, chat and settings (the top bar is hidden) and the button row\'s Перевести, A-B, Шадоуинг and Fit (the row is hidden in normal mode): the same handlers and state PlayerPage gives the row (WorkspacePanel: onTranslate, onToggleLoop, shadowActive/onToggleShadow; its onFitToRange is ws.fitToRange)',
+        onFit={() => ws.fitToRange()} variant={variant} />`,
+        requires: ['LeftRail', 'railDrawer', 'closeRailDrawer', 'shownMode', 'SUBTITLE_MODE_OPTIONS', 'TOPBAR_MODE_TESTID', 't', 'requestMode', 'videoChat', 'drawerOpen', 'setDrawerOpen', 'doTranslate', 'translateSelection', 'translateDisabled', 'translateTitle', 'translatePlural', 'ws', 'shadowState', 'onToggleShadow', 'variant'],
+        why: 'the left menu of the YouTube panel carries the subtitle modes, chat and settings (the top bar is hidden) and the button row\'s Перевести, A-B, Шадоуинг and Fit (the row is hidden in normal mode): the same handlers and state PlayerPage gives the row (WorkspacePanel: onTranslate, onToggleLoop, shadowActive/onToggleShadow; its onFitToRange is ws.fitToRange) and the theme variant (the menu is outside .player-page, where usePlayerTheme puts the variables)',
     },
     {
         file: 'pages/PlayerPage.tsx',
@@ -101,6 +101,6 @@ export const swaps = [
     {
         file: 'player/components/LeftRail.tsx',
         with: 'flib-youtube/src/yt/YtRail.tsx',
-        why: 'the left menu of the YouTube panel has other items than the site\'s (no home, notifications; modes, chat, settings)',
+        why: 'the left menu of the YouTube panel has other items than the site\'s (no home, notifications): a quick panel and the sheet «Все функции» with the subtitle mode, Перевести, A-B, Шадоуинг, Fit, my route, chat and settings',
     },
 ];

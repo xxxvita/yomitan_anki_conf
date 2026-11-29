@@ -345,3 +345,51 @@ export async function waitPanelReady(page, cueCount = 14) {
     await expect(page.locator('#flib-yt-root')).toHaveCount(1);
     await expect(page.locator('#flib-yt-root [data-cue]')).toHaveCount(cueCount);
 }
+
+/**
+ * Opens the menu's sheet «Все функции» (yt/YtRail.tsx) if it is closed and waits for it to stand open.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} [scope] The container's selector.
+ */
+export async function openMenuSheet(page, scope = '#flib-yt-root') {
+    const sheet = page.locator(`${scope} [data-testid="menu-sheet"]`);
+    if ((await sheet.getAttribute('data-open')) !== 'true') { await page.locator(`${scope} [data-testid="quick-more"]`).click(); }
+    await expect(sheet).toHaveAttribute('data-open', 'true');
+    await expect(sheet).toBeVisible();
+    // The sheet rises in 0.28 s.
+    await page.waitForTimeout(350);
+}
+
+/**
+ * Closes the menu's sheet with its ✕ if it is open.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} [scope]
+ */
+export async function closeMenuSheet(page, scope = '#flib-yt-root') {
+    const sheet = page.locator(`${scope} [data-testid="menu-sheet"]`);
+    if ((await sheet.getAttribute('data-open')) === 'true') { await page.locator(`${scope} [data-testid="sheet-close"]`).click(); }
+    await expect(sheet).toHaveAttribute('data-open', 'false');
+    await expect(sheet).toBeHidden();
+}
+
+/**
+ * Clicks a control of the menu's sheet (the segmented subtitle mode `rail-sub-mode-*`, the switches `rail-chat`,
+ * `rail-settings`, ...): opens the sheet, clicks, closes it again.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} testId
+ * @param {string} [scope]
+ */
+export async function clickInMenuSheet(page, testId, scope = '#flib-yt-root') {
+    await openMenuSheet(page, scope);
+    await page.locator(`${scope} [data-testid="menu-sheet"] [data-testid="${testId}"]`).click();
+    await closeMenuSheet(page, scope);
+}
+
+/**
+ * The subtitle mode through the menu's sheet (the segmented control sets it directly).
+ * @param {import('@playwright/test').Page} page
+ * @param {'en' | 'enru' | 'off'} suffix
+ */
+export async function setRailMode(page, suffix) {
+    await clickInMenuSheet(page, `rail-sub-mode-${suffix}`);
+}

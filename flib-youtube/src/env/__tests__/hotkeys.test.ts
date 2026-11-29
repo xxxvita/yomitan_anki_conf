@@ -28,7 +28,7 @@ import type {Command, Snapshot} from '../../bridge/protocol';
 import type {FlibYoutubeHandle} from '../../entry';
 import type {StorageBackend} from '../storage';
 import type {BridgeClient, BridgeClientEvent} from '../yt-fake';
-import {installHotkeyArbiter, installKeyGate, isPanelKey, uninstallKeyGate} from '../hotkeys';
+import {claimEscape, installHotkeyArbiter, installKeyGate, isPanelKey, uninstallKeyGate} from '../hotkeys';
 
 // The page world's methods: what the nodes have before the layer exists (for `window` under vitest's
 // jsdom, its own bound functions; in a browser, EventTarget.prototype's).
@@ -333,6 +333,45 @@ describe('arbiter with plain listeners', () => {
         document.removeEventListener('keydown', during);
         press(letter('f'));
         expect(during).toHaveBeenCalledTimes(5);
+    });
+
+    it('a claimed Escape (the menu\'s sheet) is the claimant\'s alone: neither YouTube nor the copy gets it, even from a text field', () => {
+        const {youtube, button, ours, listen} = setup();
+        listen(window, 'win', true);
+        listen(document, 'doc', false);
+        const onEscape = vi.fn();
+        const release = claimEscape(onEscape);
+        try {
+            press({key: 'Escape', code: 'Escape'}, button);
+            expect(onEscape).toHaveBeenCalledTimes(1); // keydown only
+            expect(ours).toEqual([]);
+            expect(youtube.calls).toEqual([]);
+            const field = document.createElement('input');
+            document.body.append(field);
+            field.focus();
+            press({key: 'Escape', code: 'Escape'}, field);
+            expect(onEscape).toHaveBeenCalledTimes(2);
+            expect(youtube.calls).toEqual([]);
+            field.remove();
+            // Other keys are untouched by the claim.
+            button.dispatchEvent(key('keydown', SPACE));
+            expect(ours).toEqual(['win-c', 'doc-b']);
+        } finally {
+            release();
+        }
+        // Released: Escape is the copy's again (and still not YouTube's).
+        ours.length = 0;
+        button.dispatchEvent(key('keydown', {key: 'Escape', code: 'Escape'}));
+        expect(onEscape).toHaveBeenCalledTimes(2);
+        expect(ours).toEqual(['win-c', 'doc-b']);
+        expect(youtube.calls).toEqual([]);
+        // A stale release does not drop a newer claim.
+        const newer = vi.fn();
+        const releaseNewer = claimEscape(newer);
+        release();
+        button.dispatchEvent(key('keydown', {key: 'Escape', code: 'Escape'}));
+        expect(newer).toHaveBeenCalledTimes(1);
+        releaseNewer();
     });
 
     it('keyup and keypress of a panel key are kept from YouTube too', () => {

@@ -18,7 +18,7 @@
 // The timeline fitted under the player: the scale (spec «Дорожка помещается под плеером»: at most 1, at least
 // 0.5), the zoom of an element, and what the layer module leaves on the container.
 import {afterEach, describe, expect, it} from 'vitest';
-import {FIT_ATTR, FIT_PROP, RAIL_HEIGHT_PROP, railGrid, settleScale, standardZoom, startFit, type Fit} from '../fit';
+import {FIT_ATTR, FIT_PROP, RAIL_HEIGHT_PROP, settleScale, standardZoom, startFit, type Fit} from '../fit';
 import {FIT_FLOOR, fitScale, localScale} from '../fit-math';
 
 describe('fitScale', () => {
@@ -75,25 +75,6 @@ describe('localScale', () => {
     });
 });
 
-describe('railGrid', () => {
-    it('one column when the panel is tall enough for every item', () => {
-        expect(railGrid(385, 8)).toEqual({rows: 8, cols: 1});
-        expect(railGrid(1000, 8)).toEqual({rows: 8, cols: 1});
-    });
-
-    it('wraps into columns top to bottom', () => {
-        expect(railGrid(118.5, 8)).toEqual({rows: 2, cols: 4});
-        expect(railGrid(150, 8)).toEqual({rows: 3, cols: 3});
-        expect(railGrid(221, 8)).toEqual({rows: 5, cols: 2});
-    });
-
-    it('keeps at least one row and one item', () => {
-        expect(railGrid(30, 8)).toEqual({rows: 1, cols: 8});
-        expect(railGrid(Number.NaN, 8)).toEqual({rows: 1, cols: 8});
-        expect(railGrid(300, 0)).toEqual({rows: 1, cols: 1});
-    });
-});
-
 describe('settleScale', () => {
     /**
      * A panel whose measurements ask for the given states in turn.
@@ -103,7 +84,7 @@ describe('settleScale', () => {
         let i = 0;
         const applied: Array<{fit: Fit, height: number | null}> = [];
         return {
-            propose: () => ({fit: {scale: scales[Math.min(i++, scales.length - 1)], rows: 2, cols: 4}, height: 120}),
+            propose: () => ({fit: {scale: scales[Math.min(i++, scales.length - 1)]}, height: 120}),
             apply: (fit: Fit, height: number | null) => { applied.push({fit, height}); },
             applied,
         };
@@ -111,7 +92,7 @@ describe('settleScale', () => {
 
     it('settles when a measurement asks for the current state', () => {
         const p = asks([0.7]);
-        expect(settleScale({scale: 0.7, rows: 2, cols: 4}, p.propose, p.apply)).toEqual({state: {scale: 0.7, rows: 2, cols: 4}, settled: true});
+        expect(settleScale({scale: 0.7}, p.propose, p.apply)).toEqual({state: {scale: 0.7}, settled: true});
         expect(p.applied).toEqual([]);
     });
 
@@ -127,7 +108,7 @@ describe('settleScale', () => {
         // Six distinct states, five passes: none repeats.
         const p = asks([0.9, 0.6, 0.8, 0.7, 0.95, 0.65]);
         const result = settleScale(null, p.propose, p.apply, 5);
-        expect(result).toEqual({state: {scale: 0.6, rows: 2, cols: 4}, settled: false});
+        expect(result).toEqual({state: {scale: 0.6}, settled: false});
         expect(p.applied.map((a) => a.fit.scale)).toEqual([0.9, 0.6, 0.8, 0.7, 0.95, 0.6]);
         // The chosen state is written with the panel's real height (measured by the caller).
         expect(p.applied.at(-1)?.height).toBeNull();

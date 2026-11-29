@@ -44,8 +44,12 @@ import {
     openStand,
     registeredFlibScripts,
     VIEWPORT,
+    clickInMenuSheet,
+    closeMenuSheet,
+    openMenuSheet,
     setGlobalSetting,
     setProfileSetting,
+    setRailMode,
     setRouteFixture,
     showPanel,
     waitPanelReady,
@@ -317,13 +321,13 @@ async function seekYoutube(page, t) {
 }
 
 /**
- * The menu's control of a function that came from the copy's button row (hidden in normal mode).
+ * The menu's quick cell of a function that came from the copy's button row (hidden in normal mode; pinned by default).
  * @param {import('@playwright/test').Page} page
  * @param {'translate' | 'ab' | 'shadow' | 'fit'} id
  * @returns {import('@playwright/test').Locator}
  */
 function menuControl(page, id) {
-    return page.locator(`#flib-yt-root [data-testid="rail-${id}"]`);
+    return page.locator(`#flib-yt-root [data-testid="quick-${id}"]`);
 }
 
 /**
@@ -460,7 +464,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 3));
         await expect.poll(() => plateEn(page), {timeout: 8000}).toBe(cueTextAt(VIDEO_A, 4.5));
         // EN + RU.
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         await seekYoutube(page, 16.5);
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
@@ -468,10 +472,10 @@ test.describe('flib-youtube offline stand', () => {
         await shot(page, '01-default.png');
 
         // EN only, then hidden.
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
+        await setRailMode(page, 'en');
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0);
         await shot(page, '04-en-only.png');
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-off"]').click();
+        await setRailMode(page, 'off');
         await expect(page.locator('#flib-yt-root .subtitle-l2')).toHaveCount(0);
         await shot(page, '05-hidden-subs.png');
 
@@ -480,49 +484,135 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root')).toHaveCount(0);
     });
 
-    test('normal mode: no top bar or progress strip; collapsed rail switches modes, chat and settings', async ({stand}) => {
+    test('normal mode: no top bar or progress strip; the menu: quick panel (logo, six pins, «⋯»), the sheet «Все функции», pins kept, modes, chat, settings', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
         await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
         const rail = page.locator('#flib-yt-root [data-testid="left-rail"]');
         await expect(rail).toBeVisible();
         await expect(page.locator('#flib-yt-root .video-topbar')).toBeHidden();
         await expect(page.locator('#flib-yt-root .controls-bar')).toBeHidden();
-        // Collapsed by default: 60 px columns of icons (as many as the panel's height needs, yt/fit.ts), labels as titles.
-        await expect(page.locator('#flib-yt-root .cab.plv2')).toHaveClass(/\bmini\b/);
-        const cols = await page.evaluate(() => Number(document.getElementById('flib-yt-root')?.style.getPropertyValue('--flib-yt-rail-cols')));
-        expect(cols).toBeGreaterThanOrEqual(1);
-        expect((await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeLessThanOrEqual(60 * cols + 1);
-        await expect(page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]')).toHaveAttribute('title', /\S/);
-        await expect(page.locator('#flib-yt-root [data-testid="rail-my-route"]')).toBeEnabled();
+        const quickIds = async () => await page.locator('#flib-yt-root [data-testid="menu-quick"] > *').evaluateAll((els) => els.map((el) => /** @type {HTMLElement} */ (el).dataset.testid));
+        const DEFAULT_QUICK = ['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-fit', 'quick-more'];
+        expect(await quickIds()).toEqual(DEFAULT_QUICK);
+        // A fixed 240 px block as tall as the panel; the eight cells in a 4 x 2 grid inside it.
+        const grid = await page.evaluate(() => {
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const menu = /** @type {HTMLElement} */ (root.querySelector('[data-testid="left-rail"]')).getBoundingClientRect();
+            const main = /** @type {HTMLElement} */ (root.querySelector('.player-main')).getBoundingClientRect();
+            const cells = [...root.querySelectorAll('[data-testid="menu-quick"] > *')].map((el) => el.getBoundingClientRect());
+            return {
+                width: menu.width,
+                height: menu.height,
+                mainHeight: main.height,
+                cols: new Set(cells.map((c) => Math.round(c.left))).size,
+                rows: new Set(cells.map((c) => Math.round(c.top))).size,
+                inside: cells.every((c) => c.width > 0 && c.left >= menu.left - 0.5 && c.right <= menu.right + 0.5 && c.top >= menu.top - 0.5 && c.bottom <= menu.bottom + 0.5),
+            };
+        });
+        console.log(`MENU-QUICK ${JSON.stringify(grid)}`);
+        expect(grid.width).toBe(240);
+        expect(Math.abs(grid.height - grid.mainHeight), 'the menu is as tall as the panel').toBeLessThanOrEqual(1);
+        expect([grid.cols, grid.rows, grid.inside]).toEqual([4, 2, true]);
+        // Tooltips: the label (or the copy's title); the subtitle cell shows its value.
+        await expect(page.locator('#flib-yt-root [data-testid="quick-route"]')).toHaveAttribute('title', 'Мой маршрут');
+        await expect(page.locator('#flib-yt-root [data-testid="quick-route"]')).toBeEnabled();
+        await expect(page.locator('#flib-yt-root [data-testid="quick-more"]')).toHaveAttribute('title', 'Все функции');
         await shot(page, 't3-rail.png');
 
+        // The subtitle cell cycles EN -> EN+RU -> Скрыть -> EN (the copy's default is EN+RU).
         await seekYoutube(page, 16.5);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        const subs = page.locator('#flib-yt-root [data-testid="quick-subs"]');
+        await expect(subs).toHaveText('EN+RU');
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
-        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-off"]').click();
-        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0);
+        await subs.click();
+        await expect(subs).toHaveText('Скрыть');
         await expect(page.locator('#flib-yt-root .subtitle-l2')).toHaveCount(0);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
+        await subs.click();
+        await expect(subs).toHaveText('EN');
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0);
+        await subs.click();
+        await expect(subs).toHaveText('EN+RU');
+        await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(1);
 
-        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
-        await expect(page.locator('#flib-yt-root .settings-drawer')).toHaveClass(/open/);
-        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
-        await expect(page.locator('#flib-yt-root .settings-drawer')).not.toHaveClass(/open/);
-        await page.locator('#flib-yt-root [data-testid="rail-chat"]').click();
-        await expect(page.locator('#flib-yt-root .video-chat-panel')).toHaveClass(/open/);
-
-        // Expanded: the rail reaches its full width (208 px, width .2s transition) and the labels show.
-        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
-        await expect(page.locator('#flib-yt-root .cab.plv2')).not.toHaveClass(/\bmini\b/);
-        await expect(page.locator('#flib-yt-root [data-testid="rail-chat"] .pl-l')).toBeVisible();
-        await expect.poll(async () => (await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeGreaterThanOrEqual(200);
+        // The sheet: four groups of the eight functions, over the video above the panel; focus inside.
+        const sheet = page.locator('#flib-yt-root [data-testid="menu-sheet"]');
+        await expect(sheet).toBeHidden();
+        await openMenuSheet(page);
+        expect(await sheet.locator('section').evaluateAll((els) => els.map((g) => [g.querySelector('h3')?.textContent, [...g.querySelectorAll('[data-testid^="sheet-row-"]')].map((r) => /** @type {HTMLElement} */ (r).dataset.testid)]))).toEqual([
+            ['Субтитры', ['sheet-row-subs', 'sheet-row-translate']],
+            ['Воспроизведение', ['sheet-row-ab', 'sheet-row-fit']],
+            ['Практика', ['sheet-row-shadow', 'sheet-row-chat']],
+            ['Прочее', ['sheet-row-route', 'sheet-row-settings']],
+        ]);
+        expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null), 'focus moves into the sheet').toBe('menu-sheet');
+        const placed = await page.evaluate(() => {
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const s = /** @type {HTMLElement} */ (root.querySelector('[data-testid="menu-sheet"]')).getBoundingClientRect();
+            const menu = /** @type {HTMLElement} */ (root.querySelector('[data-testid="left-rail"]')).getBoundingClientRect();
+            const player = /** @type {HTMLElement} */ (document.getElementById('movie_player')).getBoundingClientRect();
+            return {left: s.left - menu.left, bottom: s.bottom - menu.top, width: s.width, height: s.height, top: s.top - player.top, playerWidth: player.width};
+        });
+        console.log(`MENU-SHEET ${JSON.stringify(placed)}`);
+        expect(Math.abs(placed.left), 'the sheet starts at the menu\'s left edge').toBeLessThanOrEqual(0.5);
+        expect(Math.abs(placed.bottom), 'the sheet stands on the panel\'s top edge').toBeLessThanOrEqual(0.5);
+        expect(placed.width).toBe(Math.min(880, placed.playerWidth - 12));
+        expect(placed.height).toBeLessThanOrEqual(300);
+        expect(await topAt(page, '#flib-yt-root [data-testid="sheet-row-fit"]'), 'the sheet over the video').toBe('self');
         await shot(page, 't3-rail-open.png');
-        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+
+        // The segmented control sets a mode directly; the switches open the settings drawer and the chat.
+        await sheet.locator('[data-testid="rail-sub-mode-off"]').click();
+        await expect(subs).toHaveText('Скрыть');
+        await sheet.locator('[data-testid="rail-sub-mode-enru"]').click();
+        await expect(subs).toHaveText('EN+RU');
+        await sheet.locator('[data-testid="rail-settings"]').click();
+        await expect(page.locator('#flib-yt-root .settings-drawer')).toHaveClass(/open/);
+        await expect(sheet.locator('[data-testid="rail-settings"]')).toHaveAttribute('aria-checked', 'true');
+        await sheet.locator('[data-testid="rail-settings"]').click();
+        await expect(page.locator('#flib-yt-root .settings-drawer')).not.toHaveClass(/open/);
+
+        // Esc closes it; neither YouTube nor the copy gets the key; focus goes back to «⋯».
+        const keysBefore = await page.evaluate(() => window.standKeyLog.length);
+        await page.keyboard.press('Escape');
+        await expect(sheet).toHaveAttribute('data-open', 'false');
+        await expect(sheet).toBeHidden();
+        expect(await page.evaluate((n) => window.standKeyLog.slice(n).map((k) => k.key), keysBefore), 'Esc is the sheet\'s alone').toEqual([]);
+        expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null), 'focus back on «⋯»').toBe('quick-more');
+        // A click outside closes it.
+        await openMenuSheet(page);
+        await page.locator('#below h1').click();
+        await expect(sheet).toHaveAttribute('data-open', 'false');
+        // ✕ closes it.
+        await openMenuSheet(page);
+        await closeMenuSheet(page);
+
+        // Pins: a seventh is refused with a note; unpin Fit, pin the chat; kept over a remount of the panel.
+        await openMenuSheet(page);
+        await sheet.locator('[data-testid="pin-chat"]').click();
+        await expect(page.locator('#flib-yt-root [data-testid="menu-toast"]')).toHaveText('Быстрых мест 6 — сначала открепите одно');
+        expect(await quickIds()).toEqual(DEFAULT_QUICK);
+        await sheet.locator('[data-testid="pin-fit"]').click();
+        await sheet.locator('[data-testid="pin-chat"]').click();
+        const PINNED = ['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-chat', 'quick-more'];
+        expect(await quickIds()).toEqual(PINNED);
+        await closeMenuSheet(page);
+        await page.locator('#flib-yt-root [data-testid="quick-chat"]').click();
+        await expect(page.locator('#flib-yt-root .video-chat-panel')).toHaveClass(/open/);
+        await expect(page.locator('#flib-yt-root [data-testid="quick-chat"]')).toHaveAttribute('aria-pressed', 'true');
+        await page.locator('#flib-yt-root [data-testid="quick-chat"]').click();
+        await expect(page.locator('#flib-yt-root .video-chat-panel')).not.toHaveClass(/open/);
+        await expect.poll(() => stand.ext.evaluate(async () => (await chrome.storage.local.get('flibYt:yt:quickPins'))['flibYt:yt:quickPins'])).toBe(JSON.stringify(['route', 'subs', 'translate', 'ab', 'shadow', 'chat']));
+        await backend(stand, 'flibYoutubeSetPanelVisible', {visible: false});
+        await expect(page.locator('#flib-yt-root')).toHaveCount(0);
+        await showPanel(stand, page);
+        expect(await quickIds(), 'pins kept over a remount').toEqual(PINNED);
+        await page.reload();
+        await waitPanelReady(page);
+        expect(await quickIds(), 'pins kept over a reload').toEqual(PINNED);
     });
 
     test('normal mode: no button row under the timeline; the menu\'s Перевести, A-B, Шадоуинг and Fit do what the row\'s buttons do', async ({stand}) => {
@@ -635,7 +725,7 @@ test.describe('flib-youtube offline stand', () => {
         };
 
         // EN + RU.
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         await page.evaluate(() => { window.scrollTo(0, 0); });
         await seekYoutube(page, 16.5);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
@@ -664,19 +754,19 @@ test.describe('flib-youtube offline stand', () => {
         await shot(page, 't5-plates-on-video.png');
 
         // EN only: one plate, on the video.
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
+        await setRailMode(page, 'en');
         await page.evaluate(() => { window.scrollTo(0, 0); });
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0);
         await expectPlatesOnVideo(1);
         // «Скрыть» (the copy's hidden mode): no plates; the track stays where it was.
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-off"]').click();
+        await setRailMode(page, 'off');
         await page.evaluate(() => { window.scrollTo(0, 0); });
         await expect(page.locator('#flib-yt-root .subtitle-overlay')).toHaveCount(0);
         await expect(page.locator('#flib-yt-root .subtitle-l2')).toHaveCount(0);
         expect(Math.abs((await rect(page, '#flib-yt-root [data-workspace-bar]')).y - track.y), 'track does not move').toBeLessThanOrEqual(1);
 
         // Panel height at 1440x900 (report): the container's height and where the settings button is.
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         const heights = await page.evaluate(() => ({
             container: document.getElementById('flib-yt-root')?.getBoundingClientRect().height,
             settingsBottom: document.querySelector('#flib-yt-root [data-testid="rail-settings"]')?.getBoundingClientRect().bottom,
@@ -685,12 +775,12 @@ test.describe('flib-youtube offline stand', () => {
         console.log(`PANEL-HEIGHT ${JSON.stringify(heights)}`);
     });
 
-    test('normal mode: the timeline fits under the player (flush, scaled to the window, floor 0.5, no upscaling); clicks and drags land; rail grid; popovers unscaled', async ({stand}) => {
+    test('normal mode: the timeline fits under the player (flush, scaled to the window, floor 0.5, no upscaling); clicks and drags land; the menu\'s cells and sheet fit; popovers unscaled', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
         await waitPanelReady(page);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
+        await setRailMode(page, 'en');
         await seekYoutube(page, 16.5);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
@@ -761,7 +851,7 @@ test.describe('flib-youtube offline stand', () => {
         console.log(`FIT-TIGHT ${JSON.stringify(tight)}`);
         expect(Math.abs(tight.panelTop - tight.playerBottom), 'panel flush under the player').toBeLessThanOrEqual(1);
         expect(Math.abs(tight.panelBottom - tight.vh), 'panel ends at the window edge').toBeLessThanOrEqual(2);
-        // The zoom keeps the track as wide as the room the panel gives it (the menu's grid may take another column).
+        // The zoom keeps the track as wide as the room the panel gives it (the rest is the menu's 240 px).
         expect(Math.abs(roomy.track - roomy.room), 'unscaled track fills its room').toBeLessThanOrEqual(2);
         expect(Math.abs(tight.track - tight.room), 'visible track width unchanged by the zoom').toBeLessThanOrEqual(2);
         expect(Number(tight.zoom)).toBeCloseTo(tight.scale, 3);
@@ -769,25 +859,45 @@ test.describe('flib-youtube offline stand', () => {
         await page.waitForTimeout(1500);
         await shot(page, 't6-fit-tight.png');
 
-        // The rail: every item inside the panel's rectangle (grid of 60x44 cells).
-        const items = await page.evaluate(() => {
+        // The menu: every quick cell inside the panel's rectangle and the menu's box, on top.
+        const cellsInside = async () => await page.evaluate(() => {
             const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
             const panel = root.getBoundingClientRect();
-            const rail = /** @type {HTMLElement} */ (root.querySelector('[data-testid="left-rail"]'));
-            const box = rail.getBoundingClientRect();
-            return [...rail.querySelectorAll('.pl-brand, .pl-nav button, .pl-collapse')].map((el) => {
+            const box = /** @type {HTMLElement} */ (root.querySelector('[data-testid="left-rail"]')).getBoundingClientRect();
+            return [...root.querySelectorAll('[data-testid="menu-quick"] > *')].map((el) => {
                 const b = el.getBoundingClientRect();
                 return {
-                    id: /** @type {HTMLElement} */ (el).dataset.testid ?? el.className,
+                    id: /** @type {HTMLElement} */ (el).dataset.testid,
                     inside: b.width > 0 && b.height > 0 && b.left >= panel.left - 1 && b.right <= panel.right + 1 && b.top >= panel.top - 1 && b.bottom <= panel.bottom + 1,
                     inRail: b.left >= box.left - 0.5 && b.right <= box.right + 0.5 && b.top >= box.top - 0.5 && b.bottom <= box.bottom + 0.5,
                     hit: (() => { const h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return h !== null && el.contains(h); })(),
                 };
             });
         });
+        /**
+         * The sheet stands on the panel's top edge and stays inside the room up to the player's top, at most 300 px.
+         * @param {string} name
+         */
+        const sheetInRoom = async (name) => {
+            await openMenuSheet(page);
+            const r = await page.evaluate(() => {
+                window.scrollTo(0, 0);
+                const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+                const sheetBox = /** @type {HTMLElement} */ (root.querySelector('[data-testid="menu-sheet"]')).getBoundingClientRect();
+                const playerTop = /** @type {HTMLElement} */ (document.getElementById('movie_player')).getBoundingClientRect().top;
+                return {top: sheetBox.top, bottom: sheetBox.bottom, height: sheetBox.height, playerTop, panelTop: root.getBoundingClientRect().top};
+            });
+            console.log(`SHEET-ROOM ${name} ${JSON.stringify(r)}`);
+            expect(r.top, `${name}: the sheet below the player's top`).toBeGreaterThanOrEqual(r.playerTop - 0.5);
+            expect(Math.abs(r.bottom - r.panelTop), `${name}: the sheet on the panel's top edge`).toBeLessThanOrEqual(0.5);
+            expect(r.height, `${name}: at most 300 px`).toBeLessThanOrEqual(300);
+            await shot(page, `t6-fit-sheet-${name}.png`);
+            await closeMenuSheet(page);
+        };
+        const items = await cellsInside();
         console.log(`FIT-RAIL ${JSON.stringify(items)}`);
-        expect(items).toHaveLength(12);
-        expect(items.filter((i) => !i.inside || !i.inRail || !i.hit), 'rail items inside the panel and the rail, on top').toEqual([]);
+        expect(items).toHaveLength(8);
+        expect(items.filter((i) => !i.inside || !i.inRail || !i.hit), 'quick cells inside the panel and the menu, on top').toEqual([]);
 
         // A click on the centre of a cue box sets A-B to that cue and seeks to it (the coordinate math under zoom).
         const cues = /** @type {{cues: Array<{start: number, end: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues;
@@ -851,23 +961,16 @@ test.describe('flib-youtube offline stand', () => {
         }
         await page.mouse.click(x, y); // a plain click clears the selection
 
-        // The expanded rail opens over the video above the panel and does not change the panel's height.
-        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
-        await expect(page.locator('#flib-yt-root .cab.plv2')).not.toHaveClass(/\bmini\b/);
-        await expect(page.locator('#flib-yt-root [data-testid="rail-chat"] .pl-l')).toBeVisible();
+        // The sheet opens over the video above the panel and does not change the panel's height.
+        await openMenuSheet(page);
         const open = await fit();
-        expect(Math.abs((open.panelBottom - open.panelTop) - (tight.panelBottom - tight.panelTop)), 'expanded rail: same panel height').toBeLessThanOrEqual(1);
-        const rail = await rect(page, '#flib-yt-root [data-testid="left-rail"]');
-        expect(rail.y + rail.height, 'expanded rail above the panel').toBeLessThanOrEqual(open.panelTop + 1);
-        expect(rail.width).toBeGreaterThanOrEqual(200);
-        expect(await topAt(page, '#flib-yt-root [data-testid="rail-chat"]'), 'expanded rail over the video').toBe('self');
-        await shot(page, 't6-fit-rail-open.png');
-        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
-        await expect(page.locator('#flib-yt-root .cab.plv2')).toHaveClass(/\bmini\b/);
+        expect(Math.abs((open.panelBottom - open.panelTop) - (tight.panelBottom - tight.panelTop)), 'sheet open: same panel height').toBeLessThanOrEqual(1);
+        await closeMenuSheet(page);
+        await sheetInRoom('760');
 
         // The settings drawer and the chat open over the video at their own size, fully visible.
         for (const [button, panel] of [['rail-settings', '.settings-drawer'], ['rail-chat', '.video-chat-panel']]) {
-            await page.locator(`#flib-yt-root [data-testid="${button}"]`).click();
+            await clickInMenuSheet(page, button);
             await expect(page.locator(`#flib-yt-root ${panel}`)).toHaveClass(/open/);
             await page.waitForTimeout(300);
             const d = await rect(page, `#flib-yt-root ${panel}`);
@@ -878,7 +981,7 @@ test.describe('flib-youtube offline stand', () => {
             expect(d.x + d.width, `${panel}: at the video's right edge`).toBeLessThanOrEqual(player.x + player.width + 1);
             expect(d.y + d.height, `${panel}: over the video`).toBeLessThanOrEqual(player.y + player.height + 1);
             await shot(page, `t6-fit-${button}.png`);
-            await page.locator(`#flib-yt-root [data-testid="${button}"]`).click();
+            await clickInMenuSheet(page, button);
             await expect(page.locator(`#flib-yt-root ${panel}`)).not.toHaveClass(/open/);
         }
 
@@ -892,14 +995,8 @@ test.describe('flib-youtube offline stand', () => {
         const floor = await settled(0.5, 0.5);
         console.log(`FIT-FLOOR ${JSON.stringify(floor)}`);
         expect(floor.panelBottom, 'floor: the panel goes past the window edge').toBeGreaterThan(floor.vh + 1);
-        expect(await page.evaluate(() => {
-            const railEl = /** @type {HTMLElement} */ (document.querySelector('#flib-yt-root [data-testid="left-rail"]'));
-            const railBox = railEl.getBoundingClientRect();
-            return [...railEl.querySelectorAll('.pl-brand, .pl-nav button, .pl-collapse')].filter((el) => {
-                const b = el.getBoundingClientRect();
-                return b.left < railBox.left - 0.5 || b.right > railBox.right + 0.5 || b.top < railBox.top - 0.5 || b.bottom > railBox.bottom + 0.5;
-            }).length;
-        }), 'floor: every rail item inside the rail').toBe(0);
+        expect((await cellsInside()).filter((i) => !i.inRail), 'floor: every quick cell inside the menu').toEqual([]);
+        await sheetInRoom('640');
         expect(Math.abs(floor.track - floor.room), 'visible track width unchanged by the zoom').toBeLessThanOrEqual(2);
 
         // Room again: back to 1.
@@ -914,15 +1011,15 @@ test.describe('flib-youtube offline stand', () => {
         await page.setViewportSize(VIEWPORT);
     });
 
-    test('normal mode: the fit settles where the button row wraps (window 800-840 px tall): no write after settling, the panel inside the window', async ({stand}) => {
+    test('normal mode: the fit settles in the band where the button row used to wrap (window 800-840 px tall): no write after settling, the panel inside the window', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
         await waitPanelReady(page);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
-        // The copy's transport row wraps (flexWrap) when the zoomed timeline's own width (visual width / scale) is
-        // small: the natural height then depends on the scale, and so does the menu's grid (it takes the
-        // timeline's width). Measured on the stand at 1440 wide: 239 px wrapped, 206 px in one row.
+        // The copy's transport row wrapped (flexWrap) when the zoomed timeline's own width (visual width / scale) was
+        // small, so the natural height depended on the scale (measured at 1440 wide: 239 px wrapped, 206 px in one
+        // row). The row is hidden in normal mode now; the band stays checked for any other such dependency.
         /** @type {string[]} */
         const unstable = [];
         for (let height = 800; height <= 840; height += 5) {
@@ -932,7 +1029,7 @@ test.describe('flib-youtube offline stand', () => {
             const sample = await page.evaluate(async () => {
                 const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
                 const prop = (/** @type {string} */ name) => root.style.getPropertyValue(name);
-                const state = () => `${prop('--flib-yt-fit')}|${prop('--flib-yt-rail-rows')}|${prop('--flib-yt-rail-cols')}|${prop('--flib-yt-rail-h')}`;
+                const state = () => `${prop('--flib-yt-fit')}|${prop('--flib-yt-rail-h')}`;
                 // Every write of the fit to the container's style, even one undone within the same frame.
                 let writes = 0;
                 const observer = new MutationObserver((records) => { writes += records.length; });
@@ -945,9 +1042,9 @@ test.describe('flib-youtube offline stand', () => {
                     states.add(state());
                 }
                 observer.disconnect();
-                // Every item of the collapsed rail lies fully inside the rail's box (its overflow is clipped).
+                // Every quick cell of the menu lies fully inside the menu's box.
                 const rail = /** @type {HTMLElement} */ (root.querySelector('[data-testid="left-rail"]')).getBoundingClientRect();
-                const clipped = [...root.querySelectorAll('[data-testid="left-rail"] .pl-brand, [data-testid="left-rail"] .pl-nav button, [data-testid="left-rail"] .pl-collapse')].filter((el) => {
+                const clipped = [...root.querySelectorAll('[data-testid="menu-quick"] > *')].filter((el) => {
                     const b = el.getBoundingClientRect();
                     return b.left < rail.left - 0.5 || b.right > rail.right + 0.5 || b.top < rail.top - 0.5 || b.bottom > rail.bottom + 0.5;
                 }).map((el) => /** @type {HTMLElement} */ (el).dataset.testid ?? el.className);
@@ -962,14 +1059,14 @@ test.describe('flib-youtube offline stand', () => {
             });
             console.log(`FIT-BAND ${height} ${JSON.stringify(sample)}`);
             if (sample.states.length !== 1 || sample.writes !== 0) { unstable.push(`${height}: ${sample.states.join(' / ')}, ${sample.writes} writes`); }
-            if (sample.clipped.length > 0) { unstable.push(`${height}: rail items outside the rail: ${sample.clipped.join(', ')}`); }
+            if (sample.clipped.length > 0) { unstable.push(`${height}: quick cells outside the menu: ${sample.clipped.join(', ')}`); }
             if (sample.scale > 0.5 && sample.bottom > sample.vh + 2) { unstable.push(`${height}: panel bottom ${sample.bottom} past ${sample.vh} at scale ${sample.scale}`); }
         }
-        expect(unstable, 'the fit settles, the panel stays inside the window, the rail items inside the rail').toEqual([]);
+        expect(unstable, 'the fit settles, the panel stays inside the window, the quick cells inside the menu').toEqual([]);
         await page.setViewportSize(VIEWPORT);
     });
 
-    test('normal mode, short player: the expanded rail stays below the player top and scrolls; the settings drawer scrolls, every control reachable', async ({stand}) => {
+    test('normal mode, short player: the menu\'s sheet stays below the player top and scrolls; the settings drawer scrolls, every control reachable', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
         // 760 px wide: the stand's player is about 150 px tall (#secondary does not wrap under it).
@@ -984,30 +1081,31 @@ test.describe('flib-youtube offline stand', () => {
         console.log(`SHORT-PLAYER ${JSON.stringify(player)}`);
         expect(player.height, 'a short player').toBeLessThan(300);
 
-        // Expanded rail: inside the room from the player's top to the panel's top, scrolling inside.
-        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
-        await expect(page.locator('#flib-yt-root .cab.plv2')).not.toHaveClass(/\bmini\b/);
-        await page.waitForTimeout(300);
-        const rail = await page.evaluate(() => {
-            const el = /** @type {HTMLElement} */ (document.querySelector('#flib-yt-root [data-testid="left-rail"]'));
+        // The sheet: inside the room from the player's top to the panel's top, scrolling inside; every row reachable.
+        await openMenuSheet(page);
+        const sheet = await page.evaluate(() => {
+            const el = /** @type {HTMLElement} */ (document.querySelector('#flib-yt-root [data-testid="menu-sheet"]'));
+            const body = /** @type {HTMLElement} */ (el.querySelector('.yt-menu-sheet-body'));
             const b = el.getBoundingClientRect();
-            return {top: b.top, bottom: b.bottom, scrolls: el.scrollHeight > el.clientHeight + 1, overflowY: getComputedStyle(el).overflowY};
+            return {top: b.top, bottom: b.bottom, width: b.width, scrolls: body.scrollHeight > body.clientHeight + 1, overflowY: getComputedStyle(body).overflowY};
         });
+        console.log(`SHORT-SHEET ${JSON.stringify(sheet)}`);
         const panelTop = (await rect(page, '#flib-yt-root')).y;
-        expect(rail.top, 'expanded rail below the player top (not under the masthead)').toBeGreaterThanOrEqual(player.y - 1);
-        expect(rail.bottom, 'expanded rail above the panel').toBeLessThanOrEqual(panelTop + 1);
-        expect(rail.overflowY).toBe('auto');
-        expect(rail.scrolls, 'the expanded rail scrolls in this room').toBe(true);
-        for (const id of ['rail-my-route', 'rail-sub-mode-enru', 'rail-settings', 'rail-collapse']) {
-            await page.locator(`#flib-yt-root [data-testid="${id}"]`).scrollIntoViewIfNeeded();
-            expect(await topAt(page, `#flib-yt-root [data-testid="${id}"]`), `${id} reachable`).toBe('self');
+        expect(sheet.top, 'the sheet below the player top (not under the masthead)').toBeGreaterThanOrEqual(player.y - 1);
+        expect(Math.abs(sheet.bottom - panelTop), 'the sheet on the panel').toBeLessThanOrEqual(1);
+        expect(sheet.width, 'no wider than the video less 12 px').toBeLessThanOrEqual(player.width - 12 + 0.5);
+        expect(sheet.overflowY).toBe('auto');
+        expect(sheet.scrolls, 'the sheet scrolls in this room').toBe(true);
+        for (const id of ['rail-sub-mode-enru', 'rail-translate', 'rail-ab', 'rail-my-route', 'rail-settings', 'pin-settings']) {
+            await page.locator(`#flib-yt-root [data-testid="menu-sheet"] [data-testid="${id}"]`).evaluate((el) => { el.scrollIntoView({block: 'nearest'}); });
+            expect(await topAt(page, `#flib-yt-root [data-testid="menu-sheet"] [data-testid="${id}"]`, true), `${id} reachable`).toBe('self');
         }
-        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
-        await expect(page.locator('#flib-yt-root .cab.plv2')).toHaveClass(/\bmini\b/);
+        await shot(page, 'short-player-sheet.png');
+        await closeMenuSheet(page);
 
         // Settings drawer over the short video: it scrolls; close, modes, search and the list are reachable.
         await page.evaluate(() => { window.scrollTo(0, 0); });
-        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
+        await clickInMenuSheet(page, 'rail-settings');
         const drawer = page.locator('#flib-yt-root .settings-drawer');
         await expect(drawer).toHaveClass(/open/);
         await page.waitForTimeout(300);
@@ -1047,7 +1145,7 @@ test.describe('flib-youtube offline stand', () => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         await seekYoutube(page, 16.5);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
@@ -1110,7 +1208,7 @@ test.describe('flib-youtube offline stand', () => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         const cue = await setupLoop(page, 4, 1); // 16 .. 19.2
         await page.evaluate(() => { window.scrollTo(0, 120); }); // video and timeline in one screenshot
         const t0 = await page.evaluate(() => window.performance.now());
@@ -1273,7 +1371,7 @@ test.describe('flib-youtube offline stand', () => {
         await backend(stand, 'flibSecretsSet', {personalKey: 'tpk_' + 'a'.repeat(32)});
         const page = await openStand(stand);
         await showPanel(stand, page);
-        const button = page.locator('#flib-yt-root [data-testid="rail-my-route"]');
+        const button = page.locator('#flib-yt-root [data-testid="quick-route"]');
         await expect(button).toBeEnabled();
 
         // The route's current clip is B (the last delivered), the tab is on A: a full load of B.
@@ -1287,7 +1385,7 @@ test.describe('flib-youtube offline stand', () => {
 
         // Now the tab is on B, the current clip of the route: no navigation, a note.
         const loads = stand.net.filter((r) => r.url.startsWith('https://www.youtube.com/watch')).length;
-        await page.locator('#flib-yt-root [data-testid="rail-my-route"]').click();
+        await page.locator('#flib-yt-root [data-testid="quick-route"]').click();
         await expect(page.locator('#flib-yt-root [data-testid="rail-route-note"]')).toHaveText('Это текущий ролик маршрута');
         expect(page.url()).toBe(`https://www.youtube.com/watch?v=${VIDEO_B}`);
         expect(stand.net.filter((r) => r.url.startsWith('https://www.youtube.com/watch')).length).toBe(loads);
@@ -1295,7 +1393,7 @@ test.describe('flib-youtube offline stand', () => {
         // A current clip that is not a YouTube one: the site's route page in a new tab.
         setRouteFixture('route-state-words.json');
         const opened = stand.context.waitForEvent('page');
-        await page.locator('#flib-yt-root [data-testid="rail-my-route"]').click();
+        await page.locator('#flib-yt-root [data-testid="quick-route"]').click();
         const site = await opened;
         await site.waitForURL('https://flib.club/app/route');
         expect(page.url()).toBe(`https://www.youtube.com/watch?v=${VIDEO_B}`);
@@ -1387,7 +1485,7 @@ test.describe('flib-youtube offline stand', () => {
         const page = await openStand(stand);
         await showPanel(stand, page);
         await seekYoutube(page, 16.5);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         // The copy reads the theme from its storage (chrome.storage.local `flibYt:flib:dusk-variant`,
         // written by the background); a failed preload leaves it on the default.
         expect.soft(stand.consoleErrors.filter((e) => e.includes('[flib-youtube]')), 'errors of the layer').toEqual([]);
@@ -1416,11 +1514,37 @@ test.describe('flib-youtube offline stand', () => {
         await shot(page, '08-theme-mono.png');
     });
 
+    test('the menu takes the copy\'s theme: quick panel and sheet in the four variants', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        // The variants' --surface (player/theme/dusk.ts, dusk-tokens.css).
+        const SURFACE = {site: '#16140f', refined: '#160b0d', indigo: '#120f22', mono: '#15171b'};
+        for (const [variant, surface] of Object.entries(SURFACE)) {
+            await setGlobalSetting(stand, 'global.flibYoutube.theme', variant);
+            await expect.poll(async () => (await page.locator('#flib-yt-root [data-testid="left-rail"]').evaluate((el) => /** @type {HTMLElement} */ (el).style.getPropertyValue('--surface'))).toLowerCase(), {message: `${variant} on the menu`}).toBe(surface);
+            await waitPanelReady(page);
+            // The menu's background is the variant's surface; the subtitle cell (raised) and «⋯» differ from it.
+            const colours = await page.evaluate(() => {
+                const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+                const bg = (/** @type {string} */ sel) => getComputedStyle(/** @type {HTMLElement} */ (root.querySelector(sel))).backgroundColor;
+                return {menu: bg('[data-testid="left-rail"]'), subs: bg('[data-testid="quick-subs"]')};
+            });
+            expect(colours.subs, `${variant}: the choice cell is raised`).not.toBe(colours.menu);
+            await openMenuSheet(page);
+            await page.locator('#flib-yt-root [data-testid="sheet-row-ab"]').hover();
+            await shot(page, `menu-theme-${variant}.png`);
+            await closeMenuSheet(page);
+        }
+    });
+
     test('the copy\'s overlays are above the plates: word window, examples panel, settings drawer, toast, vote form', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         await seekYoutube(page, 16.5);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
@@ -1439,7 +1563,7 @@ test.describe('flib-youtube offline stand', () => {
         await page.locator('#flib-yt-root [data-testid="vcp-close"]').click();
 
         // Gear: the subtitle settings drawer (over the timeline bar): ✕ and a mode button.
-        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
+        await clickInMenuSheet(page, 'rail-settings');
         await expect(page.locator('#flib-yt-root [data-testid="settings-drawer"]')).toHaveClass(/open/);
         await page.waitForTimeout(300); // slide-in
         expect(await topAt(page, '#flib-yt-root [data-testid="sd-close"]'), 'settings drawer ✕').toBe('self');
@@ -1476,7 +1600,7 @@ test.describe('flib-youtube offline stand', () => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         // Cue 11 has no RU in the corpus (fixture): the menu asks the site to translate it.
         await seekYoutube(page, 46);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
@@ -1563,7 +1687,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(() => page.evaluate(() => document.fullscreenElement?.nodeName ?? null)).toBe(null);
     });
 
-    test('narrow window (700 px): the rail stays visible and its controls work (final I2)', async ({stand}) => {
+    test('narrow window (700 px): the menu stays visible and its controls work (final I2)', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
@@ -1573,27 +1697,27 @@ test.describe('flib-youtube offline stand', () => {
         const rail = page.locator('#flib-yt-root [data-testid="left-rail"]');
         await expect(rail).toBeVisible();
         const r = await rect(page, '#flib-yt-root [data-testid="left-rail"]');
-        expect(r.x, 'rail on screen').toBeGreaterThanOrEqual(0);
-        const cols = await page.evaluate(() => Number(document.getElementById('flib-yt-root')?.style.getPropertyValue('--flib-yt-rail-cols')));
-        expect(r.width, 'mini rail: 60 px columns of icons').toBeLessThanOrEqual(60 * Math.max(1, cols) + 1);
-        await expect(page.locator('#flib-yt-root [data-testid="rail-collapse"]')).toBeVisible();
+        expect(r.x, 'menu on screen').toBeGreaterThanOrEqual(0);
+        expect(r.width, 'the quick panel keeps its 240 px').toBe(240);
+        await expect(page.locator('#flib-yt-root [data-testid="quick-more"]')).toBeVisible();
         await shot(page, 'fix-narrow-rail.png');
         await seekYoutube(page, 16.5);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
+        await setRailMode(page, 'en');
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(0);
-        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
+        await clickInMenuSheet(page, 'rail-settings');
         await expect(page.locator('#flib-yt-root .settings-drawer')).toHaveClass(/open/);
-        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
+        await clickInMenuSheet(page, 'rail-settings');
         await expect(page.locator('#flib-yt-root .settings-drawer')).not.toHaveClass(/open/);
-        await page.locator('#flib-yt-root [data-testid="rail-chat"]').click();
+        await clickInMenuSheet(page, 'rail-chat');
         await expect(page.locator('#flib-yt-root .video-chat-panel')).toHaveClass(/open/);
-        // The collapse toggle expands the rail in flow.
-        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
-        await expect(page.locator('#flib-yt-root .cab.plv2')).not.toHaveClass(/\bmini\b/);
-        await expect.poll(async () => (await rect(page, '#flib-yt-root [data-testid="left-rail"]')).width).toBeGreaterThanOrEqual(200);
-        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+        // The sheet fits the narrow video.
+        await openMenuSheet(page);
+        const sheetWidth = (await rect(page, '#flib-yt-root [data-testid="menu-sheet"]')).width;
+        expect(sheetWidth).toBeLessThanOrEqual((await rect(page, '#movie_player')).width - 12 + 0.5);
+        await shot(page, 'fix-narrow-sheet.png');
+        await closeMenuSheet(page);
         await page.setViewportSize(VIEWPORT);
     });
 
@@ -1647,7 +1771,7 @@ test.describe('flib-youtube offline stand', () => {
         const page = await openStand(stand);
         await showPanel(stand, page);
         await waitPanelReady(page);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         await seekYoutube(page, 16.5);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
@@ -1799,7 +1923,7 @@ test.describe('flib-youtube offline stand', () => {
         const page = await openStand(stand);
         await showPanel(stand, page);
         await waitPanelReady(page);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         await seekYoutube(page, 16.5);
         await page.evaluate(() => { window.stand.player.pauseVideo(); });
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
@@ -1865,7 +1989,7 @@ test.describe('flib-youtube offline stand', () => {
         expect(urls.filter((u) => !u.startsWith(`chrome-extension://${stand.extensionId}/lib/flib-youtube/fonts/`))).toEqual([]);
         // The plates render in their own fonts: the first family of each plate is loaded for its text.
         await seekYoutube(page, 16.5);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
+        await setRailMode(page, 'enru');
         await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
         const plates = await page.evaluate(() => ['.subtitle-l2', '.subtitle-l1'].map((sel) => {
             const el = /** @type {HTMLElement} */ (document.querySelector(`#flib-yt-root ${sel}`));
@@ -2070,10 +2194,10 @@ test.describe('flib-youtube offline stand', () => {
         await page.waitForTimeout(500);
         expect(await page.evaluate(() => document.documentElement.getAttribute('lang'))).toBe(lang0);
         await setupLoop(page, 2, 0.5);
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-enru"]').click();
-        await page.locator('#flib-yt-root [data-testid="rail-sub-mode-en"]').click();
+        await setRailMode(page, 'enru');
+        await setRailMode(page, 'en');
         await page.locator('#flib-yt-root [data-cue]').nth(6).click();
-        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
+        await clickInMenuSheet(page, 'rail-settings');
         await page.keyboard.press('Escape');
         await page.locator('#below h1').click();
         await page.keyboard.press('Space');

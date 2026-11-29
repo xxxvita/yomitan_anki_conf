@@ -16,17 +16,31 @@
  */
 // @vitest-environment jsdom
 import {StrictMode, createElement} from 'react';
-import {cleanup, fireEvent, render, waitFor} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createSyncStorage} from '../../env/storage';
 
 type Rail = typeof import('../YtRail');
+type Props = Parameters<Rail['YtRail']>[0];
 
 const MODES = [
     {value: 'l2' as const, label: 'EN', testId: 'rail-sub-mode-en'},
     {value: 'l2l1' as const, label: 'EN + RU', testId: 'rail-sub-mode-enru'},
-    {value: 'hidden' as const, label: 'Выкл', testId: 'rail-sub-mode-off'},
+    {value: 'hidden' as const, label: 'Скрыть', testId: 'rail-sub-mode-off'},
 ];
+
+/** Every handler of the copy, as the PlayerPage patch passes them. */
+function handlers() {
+    return {
+        onMode: vi.fn(),
+        onToggleChat: vi.fn(),
+        onToggleSettings: vi.fn(),
+        onTranslate: vi.fn(),
+        onToggleAB: vi.fn(),
+        onToggleShadow: vi.fn(),
+        onFit: vi.fn(),
+    };
+}
 
 describe('YtRail', () => {
     let storage: Storage;
@@ -40,81 +54,165 @@ describe('YtRail', () => {
     });
     afterEach(() => { cleanup(); });
 
-    const mount = (props: Parameters<Rail['YtRail']>[0] = {}) => render(createElement(StrictMode, null, createElement(YtRail, {modes: MODES, ...props})));
+    const element = (props: Props = {}) => createElement(StrictMode, null, createElement(YtRail, {modes: MODES, mode: 'l2', ...props}));
+    const mount = (props: Props = {}) => render(element(props));
+    const quickIds = (r: ReturnType<typeof mount>) => [...r.getByTestId('menu-quick').children].map((el) => (el as HTMLElement).dataset.testid);
+    const sheetOpen = (r: ReturnType<typeof mount>) => r.getByTestId('menu-sheet').getAttribute('data-open') === 'true';
 
-    it('is collapsed by default', () => {
-        const {getByTestId} = mount();
-        expect(getByTestId('left-rail').parentElement?.className).toMatch(/\bmini\b/);
+    describe('quick panel', () => {
+        it('logo, the six default pins in order, «⋯» last', () => {
+            const r = mount(handlers());
+            expect(quickIds(r)).toEqual(['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-fit', 'quick-more']);
+        });
+
+        it('the subtitle cell shows the mode and cycles EN → EN+RU → Скрыть → EN', () => {
+            const h = handlers();
+            const r = mount({...h, mode: 'l2'});
+            const cell = r.getByTestId('quick-subs');
+            expect(cell.textContent).toBe('EN');
+            expect(cell.className).toMatch(/\bis-choice\b/);
+            fireEvent.click(cell);
+            expect(h.onMode).toHaveBeenLastCalledWith('l2l1');
+            r.rerender(element({...h, mode: 'l2l1'}));
+            expect(cell.textContent).toBe('EN+RU');
+            fireEvent.click(cell);
+            expect(h.onMode).toHaveBeenLastCalledWith('hidden');
+            r.rerender(element({...h, mode: 'hidden'}));
+            expect(cell.textContent).toBe('Скрыть');
+            fireEvent.click(cell);
+            expect(h.onMode).toHaveBeenLastCalledWith('l2');
+        });
+
+        it('toggles show the copy\'s state; actions call the copy\'s handlers; disabled and titles mirror the row', () => {
+            const h = handlers();
+            const r = mount({...h, abOn: true, shadowOn: true, translateDisabled: true, translateTitle: 'Переводчик занят — подождите 5 с'});
+            const ab = r.getByTestId('quick-ab');
+            expect(ab.className).toMatch(/\bis-on\b/);
+            expect(ab.getAttribute('aria-pressed')).toBe('true');
+            expect(ab.title).toBe('A-B повтор: выкл');
+            const translate = r.getByTestId('quick-translate') as HTMLButtonElement;
+            expect(translate.disabled).toBe(true);
+            expect(translate.title).toBe('Переводчик занят — подождите 5 с');
+            // A running session can always stop, whatever the access; R is the pill's own hotkey.
+            const shadow = r.getByTestId('quick-shadow') as HTMLButtonElement;
+            expect(shadow.disabled).toBe(false);
+            expect(shadow.title).toBe('Стоп Шадоуинг · R');
+            fireEvent.click(ab);
+            fireEvent.click(shadow);
+            fireEvent.click(r.getByTestId('quick-fit'));
+            expect(h.onToggleAB).toHaveBeenCalledTimes(1);
+            expect(h.onToggleShadow).toHaveBeenCalledTimes(1);
+            expect(h.onFit).toHaveBeenCalledTimes(1);
+            expect(r.getByTestId('quick-fit').title).toBe('Fit to range');
+
+            r.rerender(element({...h, abOn: false, shadowOn: false, translateDisabled: false}));
+            expect(ab.className).not.toMatch(/\bis-on\b/);
+            expect(ab.title).toBe('A-B повтор: вкл');
+            expect(translate.title).toBe('Перевести');
+            fireEvent.click(translate);
+            expect(h.onTranslate).toHaveBeenCalledTimes(1);
+            // No Shadowing access (no session, no flib:access): the start is locked, with the pill's title and no key.
+            expect(shadow.disabled).toBe(true);
+            expect(shadow.title).not.toMatch(/· R$/);
+            expect(shadow.title.length).toBeGreaterThan(0);
+        });
+
+        it('the plural label of «Перевести» (an A-B window of several blocks)', () => {
+            const r = mount({...handlers(), translatePlural: true});
+            expect(r.getByTestId('quick-translate').getAttribute('aria-label')).toBe('Перевести блоки субтитров');
+        });
+
+        it('takes the copy\'s theme variables', () => {
+            const r = mount({variant: 'indigo'});
+            expect(r.getByTestId('left-rail').style.getPropertyValue('--surface').toLowerCase()).toBe('#120f22');
+        });
     });
 
-    it('persists the state under yt:railCollapsed and restores it', () => {
-        const first = mount();
-        fireEvent.click(first.getByTestId('rail-collapse'));
-        expect(first.getByTestId('left-rail').parentElement?.className).not.toMatch(/\bmini\b/);
-        expect(storage.getItem('yt:railCollapsed')).toBe('false');
-        first.unmount();
-        const second = mount();
-        expect(second.getByTestId('left-rail').parentElement?.className).not.toMatch(/\bmini\b/);
-        fireEvent.click(second.getByTestId('rail-collapse'));
-        expect(storage.getItem('yt:railCollapsed')).toBe('true');
-        expect(second.getByTestId('left-rail').parentElement?.className).toMatch(/\bmini\b/);
-    });
+    describe('sheet «Все функции»', () => {
+        it('«⋯» opens it with four groups and all eight functions; focus moves in and back to «⋯» on close', async () => {
+            const r = mount(handlers());
+            const more = r.getByTestId('quick-more');
+            expect(sheetOpen(r)).toBe(false);
+            fireEvent.click(more);
+            expect(sheetOpen(r)).toBe(true);
+            expect(more.getAttribute('aria-expanded')).toBe('true');
+            const groups = [...r.getByTestId('menu-sheet').querySelectorAll('section')];
+            expect(groups.map((g) => g.querySelector('h3')?.textContent)).toEqual(['Субтитры', 'Воспроизведение', 'Практика', 'Прочее']);
+            expect(groups.map((g) => [...g.querySelectorAll('[data-testid^="sheet-row-"]')].map((row) => (row as HTMLElement).dataset.testid))).toEqual([
+                ['sheet-row-subs', 'sheet-row-translate'],
+                ['sheet-row-ab', 'sheet-row-fit'],
+                ['sheet-row-shadow', 'sheet-row-chat'],
+                ['sheet-row-route', 'sheet-row-settings'],
+            ]);
+            expect(r.getByTestId('menu-sheet').textContent).toContain('Закрепите до 6 штук в быстрой панели');
+            await waitFor(() => { expect(document.activeElement).toBe(r.getByTestId('menu-sheet')); });
+            fireEvent.click(r.getByTestId('sheet-close'));
+            expect(sheetOpen(r)).toBe(false);
+            expect(document.activeElement).toBe(more);
+        });
 
-    it('mode buttons call onMode and mirror the mode in aria-pressed', () => {
-        const onMode = vi.fn();
-        const {getByTestId} = mount({mode: 'l2l1', onMode});
-        expect(getByTestId('rail-sub-mode-en').getAttribute('aria-pressed')).toBe('false');
-        expect(getByTestId('rail-sub-mode-enru').getAttribute('aria-pressed')).toBe('true');
-        expect(getByTestId('rail-sub-mode-off').getAttribute('aria-pressed')).toBe('false');
-        fireEvent.click(getByTestId('rail-sub-mode-off'));
-        expect(onMode).toHaveBeenCalledWith('hidden');
-        fireEvent.click(getByTestId('rail-sub-mode-en'));
-        expect(onMode).toHaveBeenLastCalledWith('l2');
-    });
+        it('closes on Esc (not passed on) and on a click outside, not on a click inside', () => {
+            const r = mount(handlers());
+            fireEvent.click(r.getByTestId('quick-more'));
+            fireEvent.pointerDown(r.getByTestId('sheet-row-fit'));
+            expect(sheetOpen(r)).toBe(true);
+            const outside = document.createElement('button');
+            document.body.append(outside);
+            fireEvent.pointerDown(outside);
+            expect(sheetOpen(r)).toBe(false);
+            outside.remove();
 
-    it('chat and settings call their handlers and show their state', () => {
-        const onToggleChat = vi.fn();
-        const onToggleSettings = vi.fn();
-        const {getByTestId, rerender} = mount({onToggleChat, onToggleSettings, chatOpen: true, settingsOpen: false});
-        expect(getByTestId('rail-chat').className).toMatch(/is-active/);
-        expect(getByTestId('rail-chat').getAttribute('aria-pressed')).toBe('true');
-        expect(getByTestId('rail-settings').className).not.toMatch(/is-active/);
-        expect(getByTestId('rail-settings').getAttribute('aria-pressed')).toBe('false');
-        fireEvent.click(getByTestId('rail-chat'));
-        fireEvent.click(getByTestId('rail-settings'));
-        expect(onToggleChat).toHaveBeenCalledTimes(1);
-        expect(onToggleSettings).toHaveBeenCalledTimes(1);
-        rerender(createElement(YtRail, {modes: MODES, chatOpen: false, settingsOpen: true}));
-        expect(getByTestId('rail-settings').className).toMatch(/is-active/);
-    });
+            fireEvent.click(r.getByTestId('quick-more'));
+            const later = vi.fn();
+            document.addEventListener('keydown', later);
+            fireEvent.keyDown(r.getByTestId('menu-sheet'), {key: 'Escape'});
+            document.removeEventListener('keydown', later);
+            expect(sheetOpen(r)).toBe(false);
+            expect(later).not.toHaveBeenCalled();
+            expect(document.activeElement).toBe(r.getByTestId('quick-more'));
+        });
 
-    it('the button row\'s functions call the copy\'s handlers and mirror its state (Перевести, A-B, Шадоуинг, Fit)', () => {
-        const onTranslate = vi.fn();
-        const onToggleAB = vi.fn();
-        const onToggleShadow = vi.fn();
-        const onFit = vi.fn();
-        const props = {onTranslate, onToggleAB, onToggleShadow, onFit, translateDisabled: true, translateTitle: 'Переводчик занят — подождите 5 с', abOn: true, shadowOn: true};
-        const {getByTestId, rerender} = mount(props);
-        const translate = getByTestId('rail-translate') as HTMLButtonElement;
-        expect(translate.disabled).toBe(true);
-        expect(translate.title).toBe('Переводчик занят — подождите 5 с');
-        expect(getByTestId('rail-ab').getAttribute('aria-pressed')).toBe('true');
-        expect(getByTestId('rail-ab').title).toBe('A-B повтор: выкл');
-        // A running session can always stop, whatever the access.
-        expect((getByTestId('rail-shadow') as HTMLButtonElement).disabled).toBe(false);
-        expect(getByTestId('rail-shadow').title).toBe('Стоп Шадоуинг');
-        fireEvent.click(getByTestId('rail-ab'));
-        fireEvent.click(getByTestId('rail-shadow'));
-        fireEvent.click(getByTestId('rail-fit'));
-        expect(onToggleAB).toHaveBeenCalledTimes(1);
-        expect(onToggleShadow).toHaveBeenCalledTimes(1);
-        expect(onFit).toHaveBeenCalledTimes(1);
-        rerender(createElement(YtRail, {modes: MODES, ...props, translateDisabled: false, translateTitle: undefined, abOn: false, shadowOn: false}));
-        fireEvent.click(getByTestId('rail-translate'));
-        expect(onTranslate).toHaveBeenCalledTimes(1);
-        expect(getByTestId('rail-ab').title).toBe('A-B повтор: вкл');
-        // No Shadowing access (no session, no flib:access): the start is locked, as the pill's.
-        expect((getByTestId('rail-shadow') as HTMLButtonElement).disabled).toBe(true);
+        it('rows: the segmented control sets the mode, switches toggle, an action row runs', () => {
+            const h = handlers();
+            const r = mount({...h, chatOpen: true});
+            fireEvent.click(r.getByTestId('quick-more'));
+            fireEvent.click(r.getByTestId('rail-sub-mode-off'));
+            expect(h.onMode).toHaveBeenLastCalledWith('hidden');
+            expect(r.getByTestId('rail-sub-mode-en').getAttribute('aria-checked')).toBe('true');
+            expect(r.getByTestId('rail-chat').getAttribute('aria-checked')).toBe('true');
+            expect(r.getByTestId('rail-settings').getAttribute('aria-checked')).toBe('false');
+            fireEvent.click(r.getByTestId('rail-settings'));
+            expect(h.onToggleSettings).toHaveBeenCalledTimes(1);
+            // A click on a toggle row's label toggles it as well, once.
+            fireEvent.click(r.getByTestId('sheet-row-chat').querySelector('.yt-menu-row-label') as Element);
+            expect(h.onToggleChat).toHaveBeenCalledTimes(1);
+            fireEvent.click(r.getByTestId('rail-fit'));
+            expect(h.onFit).toHaveBeenCalledTimes(1);
+        });
+
+        it('pin and unpin change the quick panel and are kept under yt:quickPins; a seventh pin is refused with a note', () => {
+            const r = mount(handlers());
+            fireEvent.click(r.getByTestId('quick-more'));
+            fireEvent.click(r.getByTestId('pin-chat'));
+            expect(r.getByTestId('menu-toast').textContent).toBe('Быстрых мест 6 — сначала открепите одно');
+            expect(r.queryByTestId('quick-chat')).toBeNull();
+            fireEvent.click(r.getByTestId('pin-fit'));
+            expect(r.queryByTestId('quick-fit')).toBeNull();
+            expect(r.getByTestId('pin-fit').getAttribute('aria-pressed')).toBe('false');
+            fireEvent.click(r.getByTestId('pin-chat'));
+            expect(quickIds(r)).toEqual(['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-chat', 'quick-more']);
+            expect(JSON.parse(storage.getItem('yt:quickPins') ?? 'null')).toEqual(['route', 'subs', 'translate', 'ab', 'shadow', 'chat']);
+            expect(r.getByTestId('pin-chat').title).toBe('Убрать из быстрых');
+            expect(r.getByTestId('pin-settings').title).toBe('Закрепить в быстрых');
+            r.unmount();
+            const again = mount(handlers());
+            expect(quickIds(again)).toEqual(['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-chat', 'quick-more']);
+        });
+
+        it('stored pins are validated: unknown ids dropped, at most six', () => {
+            storage.setItem('yt:quickPins', JSON.stringify(['settings', 'home', 'chat', 'chat']));
+            expect(quickIds(mount(handlers()))).toEqual(['quick-logo', 'quick-settings', 'quick-chat', 'quick-more']);
+        });
     });
 
     describe('my route', () => {
@@ -129,7 +227,7 @@ describe('YtRail', () => {
             installMyRoute(deps);
             return deps;
         };
-        const btn = (r: ReturnType<typeof mount>) => r.getByTestId('rail-my-route') as HTMLButtonElement;
+        const btn = (r: ReturnType<typeof mount>) => r.getByTestId('quick-route') as HTMLButtonElement;
 
         it('is disabled until the entry installs it', () => {
             expect(btn(mount()).disabled).toBe(true);
@@ -142,6 +240,7 @@ describe('YtRail', () => {
             expect(btn(r).disabled).toBe(false);
             fireEvent.click(btn(r));
             await waitFor(() => { expect(btn(r).disabled).toBe(true); });
+            expect((r.getByTestId('rail-my-route') as HTMLButtonElement).disabled).toBe(true);
             release({kind: 'clip', videoId: 'stndClipB02'} as unknown as {kind: 'site'});
             await waitFor(() => { expect(deps.go).toHaveBeenCalledWith('https://www.youtube.com/watch?v=stndClipB02'); });
             await waitFor(() => { expect(btn(r).disabled).toBe(false); });
@@ -161,29 +260,34 @@ describe('YtRail', () => {
             expect(deps.go).not.toHaveBeenCalled();
             expect(deps.openSite).not.toHaveBeenCalled();
         });
-        it('site: opens /app/route, no note', async () => {
+        it('site: opens /app/route from the sheet\'s row too, no note; the sheet closes', async () => {
             const deps = await install({kind: 'site'});
             const r = mount();
-            fireEvent.click(btn(r));
+            fireEvent.click(r.getByTestId('quick-more'));
+            fireEvent.click(r.getByTestId('rail-my-route'));
             await waitFor(() => { expect(deps.openSite).toHaveBeenCalledWith('/app/route'); });
             expect(r.queryByTestId('rail-route-note')).toBeNull();
+            expect(sheetOpen(r)).toBe(false);
         });
     });
 
-    it('has no home, notifications or improved subtitles', () => {
-        const {container} = mount();
+    it('has no home, notifications, improved subtitles, Диктант or Пазлы', () => {
+        const {container} = mount(handlers());
         const text = container.textContent ?? '';
-        for (const word of ['Главная', 'Уведомления', 'Улучшенные субтитры']) { expect(text).not.toContain(word); }
+        for (const word of ['Главная', 'Уведомления', 'Улучшенные субтитры', 'Диктант', 'Пазлы']) { expect(text).not.toContain(word); }
         for (const id of ['rail-home', 'rail-notifications', 'rail-pipeline']) { expect(container.querySelector(`[data-testid="${id}"]`)).toBeNull(); }
     });
 
-    it('collapsed items carry their label as title; expanded ones do not', () => {
-        const {container, getByTestId} = mount();
-        const items = [...container.querySelectorAll<HTMLButtonElement>('nav button')];
-        expect(items).toHaveLength(6);
-        for (const b of items) { expect(b.title).toBe(b.getAttribute('aria-label')); }
-        expect(getByTestId('rail-sub-mode-enru').title).toBe('EN + RU');
-        fireEvent.click(getByTestId('rail-collapse'));
-        for (const b of container.querySelectorAll<HTMLButtonElement>('nav button')) { expect(b.title).toBe(''); }
+    it('English texts with the copy\'s locale', async () => {
+        const i18n = await import('flib-site/player/i18n');
+        act(() => { i18n.setLocale('en'); });
+        try {
+            const r = mount(handlers());
+            expect(r.getByTestId('quick-more').title).toBe('All functions');
+            expect(r.getByTestId('quick-translate').getAttribute('aria-label')).toBe('Translate');
+            expect(r.getByTestId('quick-route').title).toBe('My route');
+        } finally {
+            act(() => { i18n.setLocale('ru'); });
+        }
     });
 });

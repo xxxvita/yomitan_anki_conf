@@ -334,6 +334,19 @@ function deepActiveElement(doc: Document): Element | null {
     return active;
 }
 
+/** The layer's open overlay that takes Escape (the menu's sheet, yt/YtRail.tsx); null: none. */
+let escapeOwner: (() => void) | null = null;
+
+/**
+ * While a layer overlay is open, Escape is its alone: the arbiter stops it before YouTube and does not replay it
+ * to the copy, and calls `onEscape` on keydown. One owner at a time (the last claim wins).
+ * @returns release(): gives Escape back (a no-op once another owner has claimed it).
+ */
+export function claimEscape(onEscape: () => void): () => void {
+    escapeOwner = onEscape;
+    return () => { if (escapeOwner === onEscape) { escapeOwner = null; } };
+}
+
 /**
  * Makes the copy's hotkeys the panel's alone while `isPanelActive()` (the copy is mounted).
  * Install before the copy registers its listeners; call track() on the react-dom root and portal
@@ -342,7 +355,17 @@ function deepActiveElement(doc: Document): Element | null {
 export function installHotkeyArbiter(win: Window, isPanelActive: () => boolean): HotkeyArbiter {
     const gate = installKeyGate(win); // keys.js installed it at document_start; else it starts now
     const arbiter = (e: KeyboardEvent) => {
-        if (!isPanelActive() || !isPanelKey(e)) { return; }
+        if (!isPanelActive()) { return; }
+        const owner = escapeOwner;
+        if (owner !== null && e.key === 'Escape') {
+            e.stopImmediatePropagation();
+            if (e.type === 'keydown') {
+                e.preventDefault();
+                owner();
+            }
+            return;
+        }
+        if (!isPanelKey(e)) { return; }
         // Typing in a field (YouTube's search or comments, the copy's search): the copy ignores it
         // and YouTube gets it, as without the panel.
         if (isTypingTarget(deepActiveElement(win.document)) || isTypingTarget(e.composedPath()[0])) { return; }
