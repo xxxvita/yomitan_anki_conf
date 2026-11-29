@@ -131,6 +131,18 @@
 }
 
 /*
+ * The timeline bar's backdrop blur (WorkspacePanelThemed inline backdrop-filter) is off while fitted. Under
+ * zoom, Chrome sometimes shows the bar without its content (cue boxes, ruler, button row) after a width change
+ * of the panel (expanding the menu, opening the settings drawer): stand, 3 runs each with full-viewport
+ * screenshots, blank frames in 5 of 6 with the blur and in 0 of 6 without it. Behind the bar is the panel's
+ * own opaque background, so the blur showed nothing here. Nothing inside the bar is position: fixed (its menus
+ * portal out), so the containing block it made is not missed; position + z-index keep its stacking context.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) [data-workspace-bar] {
+  backdrop-filter: none !important;
+}
+
+/*
  * Normal mode: the settings drawer and «Чат: Видео» are absolute in .fs-root (from under the hidden top bar
  * down to its bottom), which here is only the panel under the player, a strip as short as the fitted timeline.
  * They open over the video instead, at its right edge, from the top of the stage (the video, stage.ts) to the
@@ -148,6 +160,23 @@
   width: var(--flib-yt-drawer-w);
   max-width: none;
   height: var(--flib-yt-stage-height, 0px);
+}
+
+/*
+ * Over a short video the settings drawer's header, mode buttons and search no longer fit: the drawer scrolls as a
+ * whole, and its list (the copy scrolls only .cue-list inside .sd-body) keeps at least 200 px. A tall drawer
+ * does not overflow, so nothing changes there.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .settings-drawer {
+  overflow-y: auto;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .settings-drawer > * {
+  flex-shrink: 0;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .settings-drawer .sd-body {
+  flex: 1 0 200px;
 }
 
 /*

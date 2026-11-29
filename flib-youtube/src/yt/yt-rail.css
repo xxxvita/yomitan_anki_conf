@@ -156,7 +156,9 @@
 
 /*
  * Expanded (labels): the menu does not stretch the panel. It opens over the video, its bottom on the panel's top
- * edge, at the panel's left edge; the panel keeps a 60 px slot for it. z-index above the copy's timeline bar
+ * edge, at the panel's left edge; the panel keeps a 60 px slot for it. At most as tall as the room from the
+ * player's top to the panel's top (--flib-yt-rail-room, fit.ts), scrolling inside, so over a short player its
+ * brand and «Мой маршрут» do not go up under YouTube's masthead. z-index above the copy's timeline bar
  * (1005) and the stage (1000), below the drawers (1070).
  */
 :where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .cab.plv2.yt-rail-root:not(.mini) {
@@ -171,6 +173,9 @@
   z-index: 1065;
   width: 208px;
   height: auto;
+  max-height: var(--flib-yt-rail-room, none);
+  overflow-x: hidden;
+  overflow-y: auto;
   transform: none;
   box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.4);
 }

@@ -781,6 +781,104 @@ test.describe('flib-youtube offline stand', () => {
         await page.setViewportSize(VIEWPORT);
     });
 
+    test('normal mode: the fit settles where the button row wraps (window 800-840 px tall): no write after settling, the panel inside the window', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        // The copy's transport row wraps (flexWrap) when the zoomed timeline's own width (visual width / scale) is
+        // small: the natural height then depends on the scale, and so does the menu's grid (it takes the
+        // timeline's width). Measured on the stand at 1440 wide: 239 px wrapped, 206 px in one row.
+        /** @type {string[]} */
+        const unstable = [];
+        for (let height = 800; height <= 840; height += 5) {
+            await page.setViewportSize({width: VIEWPORT.width, height});
+            await page.evaluate(() => { window.scrollTo(0, 0); });
+            await page.waitForTimeout(400);
+            const sample = await page.evaluate(async () => {
+                const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+                const prop = (/** @type {string} */ name) => root.style.getPropertyValue(name);
+                const state = () => `${prop('--flib-yt-fit')}|${prop('--flib-yt-rail-rows')}|${prop('--flib-yt-rail-cols')}|${prop('--flib-yt-rail-h')}`;
+                // Every write of the fit to the container's style, even one undone within the same frame.
+                let writes = 0;
+                const observer = new MutationObserver((records) => { writes += records.length; });
+                observer.observe(root, {attributes: true, attributeFilter: ['style']});
+                const states = new Set([state()]);
+                for (let i = 0; i < 20; i++) {
+                    await new Promise((r) => {
+                        requestAnimationFrame(() => { r(null); });
+                    });
+                    states.add(state());
+                }
+                observer.disconnect();
+                return {
+                    states: [...states],
+                    writes,
+                    scale: Number(prop('--flib-yt-fit')),
+                    bottom: root.getBoundingClientRect().bottom,
+                    vh: window.innerHeight,
+                };
+            });
+            console.log(`FIT-BAND ${height} ${JSON.stringify(sample)}`);
+            if (sample.states.length !== 1 || sample.writes !== 0) { unstable.push(`${height}: ${sample.states.join(' / ')}, ${sample.writes} writes`); }
+            if (sample.scale > 0.5 && sample.bottom > sample.vh + 2) { unstable.push(`${height}: panel bottom ${sample.bottom} past ${sample.vh} at scale ${sample.scale}`); }
+        }
+        expect(unstable, 'the fit settles and the panel stays inside the window').toEqual([]);
+        await page.setViewportSize(VIEWPORT);
+    });
+
+    test('normal mode, short player: the expanded rail stays below the player top and scrolls; the settings drawer scrolls, every control reachable', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        // 760 px wide: the stand's player is about 150 px tall (#secondary does not wrap under it).
+        await page.setViewportSize({width: 760, height: 800});
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => {
+            window.stand.player.pauseVideo();
+            window.scrollTo(0, 0);
+        });
+        const player = await rect(page, '#movie_player');
+        console.log(`SHORT-PLAYER ${JSON.stringify(player)}`);
+        expect(player.height, 'a short player').toBeLessThan(300);
+
+        // Expanded rail: inside the room from the player's top to the panel's top, scrolling inside.
+        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+        await expect(page.locator('#flib-yt-root .cab.plv2')).not.toHaveClass(/\bmini\b/);
+        await page.waitForTimeout(300);
+        const rail = await page.evaluate(() => {
+            const el = /** @type {HTMLElement} */ (document.querySelector('#flib-yt-root [data-testid="left-rail"]'));
+            const b = el.getBoundingClientRect();
+            return {top: b.top, bottom: b.bottom, scrolls: el.scrollHeight > el.clientHeight + 1, overflowY: getComputedStyle(el).overflowY};
+        });
+        const panelTop = (await rect(page, '#flib-yt-root')).y;
+        expect(rail.top, 'expanded rail below the player top (not under the masthead)').toBeGreaterThanOrEqual(player.y - 1);
+        expect(rail.bottom, 'expanded rail above the panel').toBeLessThanOrEqual(panelTop + 1);
+        expect(rail.overflowY).toBe('auto');
+        expect(rail.scrolls, 'the expanded rail scrolls in this room').toBe(true);
+        for (const id of ['rail-my-route', 'rail-sub-mode-enru', 'rail-settings', 'rail-collapse']) {
+            await page.locator(`#flib-yt-root [data-testid="${id}"]`).scrollIntoViewIfNeeded();
+            expect(await topAt(page, `#flib-yt-root [data-testid="${id}"]`), `${id} reachable`).toBe('self');
+        }
+        await page.locator('#flib-yt-root [data-testid="rail-collapse"]').click();
+        await expect(page.locator('#flib-yt-root .cab.plv2')).toHaveClass(/\bmini\b/);
+
+        // Settings drawer over the short video: it scrolls; close, modes, search and the list are reachable.
+        await page.evaluate(() => { window.scrollTo(0, 0); });
+        await page.locator('#flib-yt-root [data-testid="rail-settings"]').click();
+        const drawer = page.locator('#flib-yt-root .settings-drawer');
+        await expect(drawer).toHaveClass(/open/);
+        await page.waitForTimeout(300);
+        expect(await drawer.evaluate((el) => el.scrollHeight > el.clientHeight + 1), 'the drawer scrolls').toBe(true);
+        for (const sel of ['[data-testid="sd-close"]', '[data-testid="sd-mode-l2l1"]', '[data-testid="search-input"]', '[data-testid="sd-body"] .cue-list']) {
+            await drawer.locator(sel).first().evaluate((el) => { el.scrollIntoView({block: 'nearest'}); });
+            expect(await topAt(page, `#flib-yt-root .settings-drawer ${sel}`), `${sel} reachable`).toBe('self');
+        }
+        expect((await rect(page, '#flib-yt-root [data-testid="sd-body"]')).height, 'the list keeps its room').toBeGreaterThanOrEqual(199);
+        await page.setViewportSize(VIEWPORT);
+    });
+
     test('stage stays over the video: default, theater, resize, scroll (Review Focus 1)', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);

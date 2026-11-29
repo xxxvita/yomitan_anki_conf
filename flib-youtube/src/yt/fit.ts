@@ -27,8 +27,8 @@
 // context and no containing block. The copy's timeline math reads pointer x against getBoundingClientRect()
 // (both viewport px) and stays right; the sites that mix viewport px with layout px are patched
 // (patches/index.mjs, localScale) or have the scale lifted (the shadowing card, below). offsetHeight of the
-// zoomed element is its own, unscaled height: the natural height is read from it, with no feedback from the
-// current scale.
+// zoomed element is its own, unscaled height: the natural height is read from it. It still depends on the scale
+// through the timeline's own width (its transport row wraps), so compute() settles a fixed point per frame.
 //
 // The scale goes into `--flib-yt-fit` on the container, the panel's height into `--flib-yt-rail-h` and the
 // collapsed menu's grid for that height into `--flib-yt-rail-rows` / `--flib-yt-rail-cols` (yt-rail.css), and `data-yt-fit` (set with the first computation)
@@ -51,6 +51,8 @@ export const FIT_PROP = '--flib-yt-fit';
 export const RAIL_HEIGHT_PROP = '--flib-yt-rail-h';
 export const RAIL_ROWS_PROP = '--flib-yt-rail-rows';
 export const RAIL_COLS_PROP = '--flib-yt-rail-cols';
+/** The room for the expanded menu over the video: from the player's top to the panel's top, px. */
+export const RAIL_ROOM_PROP = '--flib-yt-rail-room';
 /** The height of one cell of the collapsed menu (player-v2.css: 44 px items); yt-rail.css uses the same. */
 export const RAIL_CELL_HEIGHT = 44;
 const RAIL = '[data-testid="left-rail"]';
@@ -100,6 +102,22 @@ export function railGrid(height: number, items: number): {rows: number, cols: nu
     return {rows, cols: Math.ceil(n / rows)};
 }
 
+/** One state of the fit: the timeline's scale, the panel's height without the menu, the menu's grid. */
+type Fit = {scale: number, height: number, rows: number, cols: number};
+
+/** Passes per frame to settle the fixed point (a 2-cycle is found in three). */
+const MAX_PASSES = 5;
+
+function sameFit(a: Fit, b: Fit): boolean {
+    return Math.abs(a.scale - b.scale) < 0.0005 && Math.abs(a.height - b.height) < 0.5 && a.rows === b.rows && a.cols === b.cols;
+}
+
+function lowestScale(fits: readonly Fit[]): Fit | null {
+    let low: Fit | null = null;
+    for (const f of fits) { if (low === null || f.scale < low.scale) { low = f; } }
+    return low;
+}
+
 export type FitOptions = {
     /** Default: standardZoom(doc). */
     zoomWorks?: boolean,
@@ -115,8 +133,8 @@ export function startFit(container: HTMLElement, doc: Document, options: FitOpti
     const view: Window = win; // narrowed for compute(), a hoisted function
     let stopped = false;
     let raf = 0;
-    let lastScale = Number.NaN;
-    let lastHeight = Number.NaN;
+    /** The state last written (null: none yet). */
+    let applied: Fit | null = null;
     let player: Element | null = null;
     let main: Element | null = null;
     let lift: Element | null = null;
@@ -146,6 +164,44 @@ export function startFit(container: HTMLElement, doc: Document, options: FitOpti
         return changed;
     };
 
+    /** What the measurement asks for, for the panel as it is laid out now (current zoom and menu grid). */
+    const target = (p: Element, m: Element): Fit => {
+        const liftEl = lift as HTMLElement | null;
+        // The zoomed timeline's own height: unscaled, but it depends on its own width (visual width / scale),
+        // because the copy's transport row wraps (WorkspacePanelThemed flexWrap) - see compute().
+        const natural = liftEl !== null ? liftEl.offsetHeight : 0;
+        const liftVisual = liftEl !== null ? liftEl.getBoundingClientRect().height : 0;
+        const pr = p.getBoundingClientRect();
+        const mr = m.getBoundingClientRect();
+        const unscaled = mr.height - liftVisual; // the panel without its timeline
+        const free = view.innerHeight - (pr.bottom + view.scrollY);
+        const scale = shadow ? 1 : fitScale(free - (mr.top - pr.bottom) - unscaled, natural);
+        const height = unscaled + natural * scale;
+        // The collapsed menu's grid, given in rows and columns: a column-flow grid does not count the columns it
+        // wraps into when its width is measured (Chrome: as many columns as items).
+        const rail = container.querySelector(RAIL);
+        const items = rail !== null ? rail.querySelectorAll(RAIL_ITEMS).length : 0;
+        return {scale, height, ...railGrid(height, items)};
+    };
+    /** Writes only what differs (a write that changes nothing would still be a style mutation). */
+    const write = (f: Fit) => {
+        const st = container.style;
+        const set = (name: string, value: string) => { if (st.getPropertyValue(name) !== value) { st.setProperty(name, value); } };
+        set(FIT_PROP, String(Math.round(f.scale * 10000) / 10000));
+        set(RAIL_HEIGHT_PROP, `${Math.round(f.height * 100) / 100}px`);
+        set(RAIL_ROWS_PROP, String(f.rows));
+        set(RAIL_COLS_PROP, String(f.cols));
+    };
+
+    // The fixed point is settled inside one frame. The natural height depends on the scale (the transport row
+    // wraps when the zoomed timeline's own width is small) and on the menu's grid (it takes the timeline's
+    // width), so one measurement can ask for a scale under which the next asks back for the first: a 2-cycle that
+    // a write per frame would repeat forever (stand: 800-825 px tall windows at 1440 wide). Each pass applies the
+    // candidate and forces layout by measuring again; a candidate seen before closes a cycle, and the lowest
+    // scale of the cycle wins (the larger natural height: the panel never overflows the window). The
+    // intermediate writes of a frame are never painted nor seen by a ResizeObserver (it compares the final size
+    // with the last one it reported), and the same inputs always end in the same state, so a recomputation caused
+    // by our own final write finds the fixed point at once and writes nothing.
     function compute(): void {
         raf = 0;
         if (stopped) { return; }
@@ -155,32 +211,34 @@ export function startFit(container: HTMLElement, doc: Document, options: FitOpti
         // The attribute switches the panel's layout to the fitted one (the menu stops setting the panel's height);
         // set before the first measurement, in the same frame, so the unfitted layout is never measured or painted.
         if (!container.hasAttribute(FIT_ATTR)) { container.setAttribute(FIT_ATTR, ''); }
-        const liftEl = lift as HTMLElement | null;
-        const natural = liftEl !== null ? liftEl.offsetHeight : 0;
-        const liftVisual = liftEl !== null ? liftEl.getBoundingClientRect().height : 0;
-        const p = player.getBoundingClientRect();
+        let current = applied;
+        const seen: Fit[] = [];
+        let chosen: Fit | null = null;
+        for (let pass = 0; pass < MAX_PASSES && chosen === null; pass++) {
+            const next = target(player, main);
+            if (current !== null && sameFit(next, current)) {
+                chosen = current;
+            } else {
+                const at = seen.findIndex((f) => sameFit(f, next));
+                if (at >= 0) {
+                    chosen = lowestScale(seen.slice(at));
+                } else {
+                    seen.push(next);
+                    write(next);
+                    current = next;
+                }
+            }
+        }
+        chosen ??= lowestScale(seen) ?? current;
+        if (chosen === null) { return; }
+        if (chosen !== current) { write(chosen); }
+        // The menu's box takes the panel's real height (a cycle's state was measured under another layout).
         const m = main.getBoundingClientRect();
-        const unscaled = m.height - liftVisual; // the panel without its timeline
-        const fixed = (m.top - p.bottom) + unscaled;
-        const free = view.innerHeight - (p.bottom + view.scrollY);
-        const scale = shadow ? 1 : fitScale(free - fixed, natural);
-        const height = unscaled + natural * scale;
-        const s = container.style;
-        if (!(Math.abs(scale - lastScale) < 0.0005)) {
-            lastScale = scale;
-            s.setProperty(FIT_PROP, String(Math.round(scale * 10000) / 10000));
-        }
-        if (!(Math.abs(height - lastHeight) < 0.5)) {
-            lastHeight = height;
-            s.setProperty(RAIL_HEIGHT_PROP, `${Math.round(height * 100) / 100}px`);
-        }
-        // The collapsed menu's grid, given in rows and columns: a column-flow grid does not count the columns it
-        // wraps into when its width is measured (Chrome: as many columns as items).
-        const rail = container.querySelector(RAIL);
-        const items = rail !== null ? rail.querySelectorAll(RAIL_ITEMS).length : 0;
-        const {rows, cols} = railGrid(height, items);
-        if (s.getPropertyValue(RAIL_ROWS_PROP) !== String(rows)) { s.setProperty(RAIL_ROWS_PROP, String(rows)); }
-        if (s.getPropertyValue(RAIL_COLS_PROP) !== String(cols)) { s.setProperty(RAIL_COLS_PROP, String(cols)); }
+        applied = Math.abs(m.height - chosen.height) < 0.5 ? chosen : {...chosen, height: m.height};
+        write(applied);
+        // Scroll-independent (both edges move with the page); the expanded menu never changes it.
+        const room = `${Math.max(0, Math.round(m.top - player.getBoundingClientRect().top))}px`;
+        if (container.style.getPropertyValue(RAIL_ROOM_PROP) !== room) { container.style.setProperty(RAIL_ROOM_PROP, room); }
     }
 
     const MO = win.MutationObserver;
@@ -214,5 +272,6 @@ export function startFit(container: HTMLElement, doc: Document, options: FitOpti
         container.style.removeProperty(RAIL_HEIGHT_PROP);
         container.style.removeProperty(RAIL_ROWS_PROP);
         container.style.removeProperty(RAIL_COLS_PROP);
+        container.style.removeProperty(RAIL_ROOM_PROP);
     };
 }
