@@ -533,12 +533,23 @@ describe('the copy loads on the first show()', () => {
         let release: () => void = () => { /* set below */ };
         const gate = new Promise<void>((r) => { release = r; });
         const counter = {calls: 0};
+        let imported: Promise<unknown> = gate;
         const importCopy = async (): Promise<CopyModule> => {
             ++counter.calls;
             await gate;
-            return await import('../mount');
+            const mod = import('../mount');
+            imported = mod;
+            return await mod;
         };
-        return {importCopy, release: () => { release(); }, counter};
+        // The copy's import is not atomic under vitest (its modules are transformed one by one, i18n.ts writes
+        // <html lang> before the rest is ready): a fixed sleep after release() can end before it resolves.
+        const loaded = async () => {
+            await gate;
+            await sleep(0);
+            await imported;
+            await sleep(20);
+        };
+        return {importCopy, release: () => { release(); }, counter, loaded};
     }
 
     it('startup with the panel hidden evaluates no site module', async () => {
@@ -577,7 +588,7 @@ describe('the copy loads on the first show()', () => {
         handle.show();
         handle.stop();
         g.release();
-        await sleep(50);
+        await g.loaded();
         expect(root()).toBeNull();
         expect($('#flib-yt-portals')).toBeNull();
         expect(document.documentElement.lang).toBe('de-DE');
@@ -592,7 +603,7 @@ describe('the copy loads on the first show()', () => {
         handle.show();
         handle.hide();
         g.release();
-        await sleep(50);
+        await g.loaded();
         expect(root()).toBeNull();
         handle.show();
         await shown();
