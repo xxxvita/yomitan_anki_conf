@@ -30,7 +30,8 @@ export type TranslateLinesAnswer = {
 
 /**
  * The name of the error the layer's background call throws when the background sent no reply at all (no `result`,
- * no `error`): what Yomitan's api-map does for an action it has no handler for (entry.tsx call()).
+ * no `error`): an empty sendResponse() of a background whose prepare failed, or an action it has no handler for
+ * (entry.tsx call(); yt/translate-api.ts isNoReplyError).
  */
 export const NO_REPLY_ERROR = 'FlibNoReplyError';
 

@@ -109,16 +109,19 @@ function warnCode(code: string): void {
 }
 
 /**
- * Why the background stopped, as a toast says it. The codes first (a refused key comes as flib_key_invalid with
- * status 403 too); then any other 403: the key has no right to the translation (flib_forbidden, or the reason code
- * of the 403 body, which the background passes as the stop code with `stopStatus: 403`).
+ * Why the background stopped, as a toast says it. The codes first (a refused, revoked or expired key comes with
+ * status 403 too: flib_key_invalid, flib_key_revoked, flib_key_expired); then any other 403: the key has no right to
+ * the translation (flib_forbidden, or an unknown reason code of the 403 body, which the background passes as the
+ * stop code with `stopStatus: 403`).
  * @param answer
  */
 function stopText(answer: Record<string, unknown>): string {
     switch (answer.stopCode) {
         case 'llm_quota_exhausted': return ytTranslateText('translateQuota');
         case 'flib_key_missing': return ytTranslateText('translateKeyMissing');
-        case 'flib_key_invalid': return ytTranslateText('translateKeyInvalid');
+        case 'flib_key_invalid':
+        case 'flib_key_revoked': return ytTranslateText('translateKeyInvalid');
+        case 'flib_key_expired': return ytTranslateText('translateKeyExpired');
         case 'flib_rate_limited': return ytTranslateText('translateRetry', {s: retryOf(answer)});
         case 'llm_rejected': return ytTranslateText('translateRejected');
         case 'flib_forbidden': return ytTranslateText('translateForbidden');
@@ -127,21 +130,22 @@ function stopText(answer: Record<string, unknown>): string {
 }
 
 /**
- * Chrome's rejection of a message nobody answered. The background answers nothing to an action it has no handler for
- * (ext/js/core/api-map.js invokeApiMapHandler: no handler, no callback, and Backend gives no handlerNotFoundCallback):
- * an extension updated on disk while its old service worker still runs. Measured in the stand's Chromium: the promise
- * form rejects with «A listener indicated an asynchronous response by returning true, but the message channel closed
- * before a response was received» (Backend._onMessageWrapper returned true before it was prepared), the callback form
- * with «The message port closed before a response was received.».
+ * The background did not answer, whatever the cause: its prepare failed (Backend._onMessageWrapper answers with an
+ * empty sendResponse()), the service worker was stopped mid-request, an action it has no handler for (api-map:
+ * no callback), or this content script outlived its extension (an update or reload). The page cannot tell these
+ * apart, so one text says what helps in each: reload the page or the extension. Chrome's texts, measured in the
+ * stand's Chromium where they could be: «A listener indicated an asynchronous response by returning true, but the
+ * message channel closed before a response was received», «The message port closed before a response was
+ * received.», and «Extension context invalidated.» for an orphaned content script.
  */
-const NO_ANSWER_TEXT = /message (?:port|channel) closed before a response was received/;
+const NO_ANSWER_TEXT = /message (?:port|channel) closed before a response was received|Extension context invalidated/;
 
 /**
- * Whether the background call failed because the background does not know the action: no reply at all (an empty
- * reply: entry.tsx call() names its error NO_REPLY_ERROR) or Chrome's rejection of an unanswered message.
+ * Whether the background call failed without an answer of the background: an empty reply (entry.tsx call() names its
+ * error NO_REPLY_ERROR) or one of Chrome's rejections above.
  * @param error
  */
-export function isUnknownActionError(error: unknown): boolean {
+export function isNoReplyError(error: unknown): boolean {
     if (!isRecord(error)) { return false; }
     return error.name === NO_REPLY_ERROR || (typeof error.message === 'string' && NO_ANSWER_TEXT.test(error.message));
 }
@@ -223,9 +227,9 @@ export async function translateWindow(videoId: string, fromMs: number, toMs: num
     try {
         answer = await call.translateLines(sent.map((l) => l.text_en));
     } catch (error) {
-        if (isUnknownActionError(error)) {
-            warnCode('unknown_action');
-            return {status: 'error', message: ytTranslateText('translateStale')};
+        if (isNoReplyError(error)) {
+            warnCode('no_reply');
+            return {status: 'error', message: ytTranslateText('translateNoReply')};
         }
         warnCode(isRecord(error) && typeof error.name === 'string' && error.name !== '' ? error.name : 'error');
         return {status: 'error', message: ytTranslateText('translateUnavailable')};

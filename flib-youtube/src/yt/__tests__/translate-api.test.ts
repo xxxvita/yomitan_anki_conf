@@ -16,7 +16,7 @@
  */
 import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from 'vitest';
 import {NO_REPLY_ERROR} from '../translate-store';
-import {MAX_LINES, installTranslateLines, isUnknownActionError, linesInWindow, mapAnswer, rememberSubtitles, translateWindow, ytTranslateNote, ytTranslateText, type SubtitleCue} from '../translate-api';
+import {MAX_LINES, installTranslateLines, isNoReplyError, linesInWindow, mapAnswer, rememberSubtitles, translateWindow, ytTranslateNote, ytTranslateText, type SubtitleCue} from '../translate-api';
 
 const cue = (start: number, end: number, en: string, ru = ''): SubtitleCue => ({start, end, text_en: en, text_ru: ru});
 const LINES = [cue(1, 2, 'One.'), cue(2.5, 4, 'Two.'), cue(4.5, 6, 'Three.')];
@@ -64,8 +64,11 @@ describe('mapAnswer', () => {
         expect(mapAnswer(LINES, {results: [], stopCode: 'flib_forbidden'})).toEqual(forbidden);
         expect(mapAnswer(LINES, {results: [], stopCode: 'youtube_translate_forbidden', stopStatus: 403})).toEqual(forbidden);
         expect(mapAnswer(LINES, {results: [{ru: 'Раз.'}], stopCode: 'demo_forbidden', stopStatus: 403})).toMatchObject({status: 'ok', stop: 'Перевод не входит в Ваш ключ'});
-        // A refused key comes with status 403 as well: its code says more.
+        // A refused, revoked or expired key comes with status 403 as well: its code says more.
         expect(mapAnswer(LINES, {results: [], stopCode: 'flib_key_invalid', stopStatus: 403})).toEqual({status: 'error', message: 'Личный ключ не принят'});
+        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_key_revoked', stopStatus: 403})).toEqual({status: 'error', message: 'Личный ключ не принят'});
+        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_key_expired', stopStatus: 403})).toEqual({status: 'error', message: 'Срок действия ключа закончился'});
+        expect(mapAnswer(LINES, {results: [{ru: 'Раз.'}], stopCode: 'flib_key_expired', stopStatus: 403})).toMatchObject({status: 'ok', stop: 'Срок действия ключа закончился'});
     });
 
     it('llm_rejected: the gateway refused the request', () => {
@@ -97,7 +100,8 @@ describe('mapAnswer', () => {
             expect(ytTranslateText('translateBusy429', {s: 3})).toBe('Too often — try again in 3 s');
             expect(mapAnswer(LINES, {results: [], stopCode: 'flib_forbidden'})).toEqual({status: 'error', message: 'Translation is not included in your key'});
             expect(mapAnswer(LINES, {results: [], stopCode: 'llm_rejected'})).toEqual({status: 'error', message: 'The gateway refused the translation request'});
-            expect(ytTranslateText('translateStale')).toBe('The extension was updated — reload it on the chrome://extensions page');
+            expect(ytTranslateText('translateNoReply')).toBe('The extension\'s background did not answer — reload the page or the extension (chrome://extensions)');
+            expect(mapAnswer(LINES, {results: [], stopCode: 'flib_key_expired', stopStatus: 403})).toEqual({status: 'error', message: 'The key has expired'});
         } finally {
             i18n.setLocale('ru');
         }
@@ -185,38 +189,40 @@ describe('translateWindow', () => {
         expect(await translateWindow('vidCCCCCCCC', 1000, 4000)).toEqual({status: 'error', message: 'Перевод сейчас недоступен'});
     });
 
-    const stale = {status: 'error', message: 'Расширение обновилось — перезагрузите его на странице chrome://extensions'};
+    const noAnswer = {status: 'error', message: 'Фон расширения не ответил — перезагрузите страницу или расширение (chrome://extensions)'};
     const noReply = (): Error => Object.assign(new Error('flibYoutubeTranslateLines: no result'), {name: NO_REPLY_ERROR});
 
-    it('the background does not know the action (no reply, or Chrome\'s unanswered-message rejection): reload the extension', async () => {
+    it('the background did not answer (empty reply, closed message channel or port, orphaned content script): reload the page or the extension', async () => {
         rememberSubtitles('GET', '/api/youtube/subtitles?v=vidEEEEEEEE', 200, subtitleBody);
         for (const error of [
             noReply(),
             new Error('A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received'),
             new Error('The message port closed before a response was received.'),
+            new Error('Extension context invalidated.'),
         ]) {
             installTranslateLines({translateLines: async () => { throw error; }});
-            expect(await translateWindow('vidEEEEEEEE', 1000, 4000)).toEqual(stale);
+            expect(await translateWindow('vidEEEEEEEE', 1000, 4000)).toEqual(noAnswer);
         }
-        expect(warn.mock.calls).toEqual(Array.from({length: 3}, () => ['[flib-youtube] translate:', 'unknown_action']));
+        expect(warn.mock.calls).toEqual(Array.from({length: 4}, () => ['[flib-youtube] translate:', 'no_reply']));
     });
 
     it('any other rejection: unavailable, and only the error\'s name goes to the console', async () => {
         rememberSubtitles('GET', '/api/youtube/subtitles?v=vidFFFFFFFF', 200, subtitleBody);
-        for (const error of [new Error('flibYoutubeTranslateLines: the beta is off'), new TypeError('Extension context invalidated.'), 'boom']) {
+        for (const error of [new Error('flibYoutubeTranslateLines: the beta is off'), new TypeError('Failed to fetch'), 'boom']) {
             installTranslateLines({translateLines: async () => { throw error; }});
             expect(await translateWindow('vidFFFFFFFF', 1000, 4000)).toEqual({status: 'error', message: 'Перевод сейчас недоступен'});
         }
         expect(warn.mock.calls).toEqual([['[flib-youtube] translate:', 'Error'], ['[flib-youtube] translate:', 'TypeError'], ['[flib-youtube] translate:', 'error']]);
-        expect(JSON.stringify(warn.mock.calls)).not.toMatch(/One\.|beta is off|invalidated/);
+        expect(JSON.stringify(warn.mock.calls)).not.toMatch(/One\.|beta is off|Failed/);
     });
 
-    it('isUnknownActionError: only the no-reply error and Chrome\'s two texts', () => {
-        expect(isUnknownActionError(noReply())).toBe(true);
-        expect(isUnknownActionError(new Error('The message port closed before a response was received.'))).toBe(true);
-        expect(isUnknownActionError(new Error('flibYoutubeTranslateLines: no result'))).toBe(false);
-        expect(isUnknownActionError(new Error('Could not establish connection. Receiving end does not exist.'))).toBe(false);
-        expect(isUnknownActionError(null)).toBe(false);
-        expect(isUnknownActionError('The message port closed before a response was received.')).toBe(false);
+    it('isNoReplyError: only the no-reply error and Chrome\'s three texts', () => {
+        expect(isNoReplyError(noReply())).toBe(true);
+        expect(isNoReplyError(new Error('The message port closed before a response was received.'))).toBe(true);
+        expect(isNoReplyError(new Error('Extension context invalidated.'))).toBe(true);
+        expect(isNoReplyError(new Error('flibYoutubeTranslateLines: no result'))).toBe(false);
+        expect(isNoReplyError(new Error('Could not establish connection. Receiving end does not exist.'))).toBe(false);
+        expect(isNoReplyError(null)).toBe(false);
+        expect(isNoReplyError('The message port closed before a response was received.')).toBe(false);
     });
 });

@@ -125,7 +125,7 @@ async function call(send: SendMessage, action: string, params?: unknown): Promis
     if (isRecord(reply) && 'result' in reply) { return reply.result; }
     const message = isRecord(reply) && isRecord(reply.error) && typeof reply.error.message === 'string' ? reply.error.message : `${action}: no result`;
     const error = new Error(message);
-    // No reply at all: the background has no handler for `action` (api-map: no callback, see yt/translate-api.ts).
+    // No reply at all (an empty sendResponse(), an action without a handler): see yt/translate-api.ts isNoReplyError.
     if (!isRecord(reply) || !('error' in reply)) { error.name = NO_REPLY_ERROR; }
     throw error;
 }
