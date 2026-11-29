@@ -430,3 +430,48 @@
   align-self: flex-start;
   height: var(--flib-yt-rail-h, auto);
 }
+
+/*
+ * Narrow panels (a stand-sized player; YouTube's two-column player is at least 640 px wide): the timeline keeps at
+ * least about 360 px. Below 600 px of panel the quick panel is 2 columns x 4 rows (120 px); below 420 px one column
+ * of the eight cells, 56 px wide, scrolling in the panel's height. A container query on the panel's row: no
+ * measurement, and the fit is unchanged (the menu's width only follows the panel's width, never its height).
+ */
+.player-shell {
+  container: flib-yt-shell / inline-size;
+}
+
+@container flib-yt-shell (max-width: 599.98px) {
+  .yt-menu {
+    width: 120px;
+  }
+
+  .yt-menu-quick {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(4, minmax(0, 1fr));
+  }
+
+  .yt-menu-more {
+    grid-column: 2;
+    grid-row: 4;
+  }
+}
+
+@container flib-yt-shell (max-width: 419.98px) {
+  .yt-menu {
+    width: 56px;
+  }
+
+  .yt-menu-quick {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: 40px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .yt-menu-more {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}

@@ -59,8 +59,9 @@ In the browser's extension storage, local storage and IndexedDB:
   send the queue;
 - when an answer of the Flib server pauses sending route events, the time the
   pause ends and a short hash of your key (not the key itself);
-- the sentences and phrases you pressed «?» on, and the phrases translated when
-  you saved them, with their Russian translations (the last 2000; nothing is
+- the sentences and phrases you pressed «?» on, the phrases translated when
+  you saved them and the YouTube subtitle lines translated with «Перевести» in
+  the YouTube panel, with their Russian translations (the last 2000; nothing is
   stored for private windows). They are removed when you remove the extension or
   its data;
 - the address of your Anki service: as a mark that our deck and note types were
@@ -314,9 +315,6 @@ your personal key:
 
 - `/api/youtube/subtitles`: the id of the video you are watching, to get its
   subtitles.
-- `/api/youtube/subtitles/translate`: the video id and the time window (start
-  and end, in milliseconds), when you ask for the Russian translation of a
-  block. The subtitle text is not sent.
 - `/api/examples`: the word you clicked in the subtitles, when you press «Примеры
   YouTube» in its window.
 - `/api/feedback/video`: the panel has its own vote buttons (like, dislike and
@@ -514,7 +512,7 @@ Anki сохраняет Flibooster, если он запущен: он сам п
 Бета «Панель субтитров под YouTube» по умолчанию выключена; пока она выключена, на
 youtube.com ничего не подключается и ничего не отправляется. Когда она включена и
 панель показана, на `https://flib.club` без cookie и без вашего ключа уходят: id
-ролика (субтитры), id ролика и окно времени (перевод блока), слово, по которому вы
+ролика (субтитры), слово, по которому вы
 нажали (примеры), и в двух случаях оценка ролика (кнопки нравится, не нравится и пожаловаться в
 панели). Первый случай — вы оценили ролик сами: случайный анонимный номер, id
 ролика, ваш выбор, время и доля просмотра; выбранные причины (из формы «не
@@ -529,5 +527,5 @@ youtube.com ничего не подключается и ничего не от
 по умолчанию `cache.flib.club`) состояние вашего маршрута с вашим личным ключом; на
 страницу YouTube из ответа попадает только id текущего ролика. Без ключа или если
 текущий ролик не с YouTube, пункт открывает страницу маршрута на сайте в новой
-вкладке. Кнопка «Перевести» в панели отправляет текст текущей строки субтитров (или строк A-B) на сервер Flib, который передаёт его OpenAI под вашим личным ключом; запрос делает фон расширения только по вашему нажатию, до нажатия ничего не отправляется. Свои настройки панель хранит в расширении (ключи `flibYt:`), а не в
+вкладке. Кнопка «Перевести» в панели отправляет текст текущей строки субтитров (или строк A-B) на сервер Flib, который передаёт его OpenAI под вашим личным ключом; запрос делает фон расширения только по вашему нажатию, до нажатия ничего не отправляется. Строка и её перевод хранятся в расширении на вашем компьютере вместе с переводами предложений по «?» (последние 2000, в приватных окнах не хранятся). Свои настройки панель хранит в расширении (ключи `flibYt:`), а не в
 хранилище youtube.com.

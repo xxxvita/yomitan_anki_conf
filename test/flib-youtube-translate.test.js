@@ -69,7 +69,17 @@ describe('flibYoutubeTranslateLines', () => {
     });
 
     test.each([
-        ['llm_quota_exhausted'], ['flib_key_missing'], ['flib_key_invalid'], ['flib_service_unavailable'], ['flib_timeout'],
+        'llm_quota_exhausted',
+        'flib_key_missing',
+        'flib_key_invalid',
+        'flib_service_unavailable',
+        'flib_timeout',
+        // A refusal of the key or the request repeats on every line: 403 with any body code, llm_rejected (400, 402).
+        'flib_key_revoked',
+        'flib_key_expired',
+        'flib_forbidden',
+        'llm_rejected',
+        'flib_http_error',
     ])('%s stops at once: what is translated, and the code; no retry', async (code) => {
         const {service, fn} = make(async (key) => {
             if (key === 'two') { throw createFlibError(code, 429); }
@@ -77,6 +87,12 @@ describe('flibYoutubeTranslateLines', () => {
         });
         expect(await service.translateLines({lines: ['one', 'two', 'three']}, YT)).toEqual({results: [{ru: 'RU:one'}], stopCode: code});
         expect(fn).toHaveBeenCalledTimes(2);
+    });
+
+    test('an error that is no flib error stops too (counted as the gateway not answering)', async () => {
+        const {service, fn} = make(async () => { throw new Error('boom'); });
+        expect(await service.translateLines({lines: ['one', 'two']}, YT)).toEqual({results: [], stopCode: 'flib_service_unavailable'});
+        expect(fn).toHaveBeenCalledTimes(1);
     });
 
     test('a rate limit stops with its Retry-After', async () => {

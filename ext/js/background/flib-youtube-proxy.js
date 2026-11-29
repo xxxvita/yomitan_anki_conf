@@ -59,7 +59,6 @@ const ALLOWED_ORIGIN = 'https://www.youtube.com';
 /** Точные pathname'ы, которые идут на сайт. */
 const ALLOWED_PATHS = new Set([
     '/api/youtube/subtitles',
-    '/api/youtube/subtitles/translate',
     '/api/examples',
     '/api/feedback/video',
     '/api/session',

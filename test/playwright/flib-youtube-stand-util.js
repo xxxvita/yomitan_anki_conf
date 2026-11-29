@@ -207,16 +207,6 @@ export async function serveFlib(route, url) {
         if (!/^[\w-]+$/.test(v) || !fs.existsSync(file)) { return await json(404, {error: 'not_found'}); }
         return await json(200, fixture(`subtitles-${v}.json`), {'X-Subtitle-Source': 'composite'});
     }
-    if (url.pathname === '/api/youtube/subtitles/translate' && req.method() === 'POST') {
-        // {video_id, from_ms, to_ms} -> {cues: [{en, ru, start, end}]} for the cues the corpus has no RU for.
-        const body = /** @type {{video_id?: string, from_ms?: number, to_ms?: number}} */ (/** @type {unknown} */ (req.postDataJSON()) ?? {});
-        const name = `translate-${body.video_id}.json`;
-        if (typeof body.video_id !== 'string' || !/^[\w-]+$/.test(body.video_id) || !fs.existsSync(path.join(STAND, 'fixtures', name))) { return await json(404, {error: 'not_in_corpus'}); }
-        const all = /** @type {{cues: Array<{en: string, ru: string, start: number, end: number}>}} */ (fixture(name));
-        const from = (body.from_ms ?? 0) / 1000;
-        const to = (body.to_ms ?? 0) / 1000;
-        return await json(200, {cues: all.cues.filter((c) => c.end > from && c.start < to)}, {'X-Subtitle-Source': 'composite'});
-    }
     if (url.pathname === '/api/examples' && req.method() === 'GET') {
         const examples = /** @type {{word: string, items: Array<{source: string}>}} */ (fixture('examples.json'));
         const kind = url.searchParams.get('kind');

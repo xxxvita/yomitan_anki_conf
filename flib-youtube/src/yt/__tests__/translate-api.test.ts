@@ -15,58 +15,98 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {MAX_LINES, installTranslateLines, linesInWindow, mapAnswer, rememberSubtitles, translateWindow, type SubtitleCue} from '../translate-api';
+import {MAX_LINES, installTranslateLines, linesInWindow, mapAnswer, rememberSubtitles, translateWindow, ytTranslateNote, ytTranslateText, type SubtitleCue} from '../translate-api';
 
 const cue = (start: number, end: number, en: string, ru = ''): SubtitleCue => ({start, end, text_en: en, text_ru: ru});
 const LINES = [cue(1, 2, 'One.'), cue(2.5, 4, 'Two.'), cue(4.5, 6, 'Three.')];
 
 describe('mapAnswer', () => {
-    it('all translated: ok with en, ru and the times, source gpt, no note', () => {
-        expect(mapAnswer(LINES, {results: [{ru: 'Раз.'}, {ru: 'Два.'}, {ru: 'Три.'}]}, 'ru')).toEqual({
-            status: 'ok', source: 'gpt',
+    it('all translated: ok with en, ru and the times, source gpt, the counts', () => {
+        expect(mapAnswer(LINES, {results: [{ru: 'Раз.'}, {ru: 'Два.'}, {ru: 'Три.'}]})).toEqual({
+            status: 'ok', source: 'gpt', wanted: 3, sent: 3,
             cues: [{en: 'One.', ru: 'Раз.', start: 1, end: 2}, {en: 'Two.', ru: 'Два.', start: 2.5, end: 4}, {en: 'Three.', ru: 'Три.', start: 4.5, end: 6}],
         });
     });
 
-    it('stopped midway: ok with what is translated and a note with the count', () => {
-        const r = mapAnswer(LINES, {results: [{ru: 'Раз.'}], stopCode: 'llm_quota_exhausted'}, 'ru');
-        expect(r).toEqual({status: 'ok', source: 'gpt', cues: [{en: 'One.', ru: 'Раз.', start: 1, end: 2}], note: 'Переведено 1 из 3'});
-        expect(mapAnswer(LINES, {results: [{ru: 'Раз.'}, {error: 'llm_bad_answer'}, {ru: 'Три.'}]}, 'en')).toMatchObject({status: 'ok', note: 'Translated 2 of 3'});
+    it('stopped midway: ok with what is translated and why it stopped (a rate limit with its wait)', () => {
+        expect(mapAnswer(LINES, {results: [{ru: 'Раз.'}], stopCode: 'llm_quota_exhausted'})).toEqual({status: 'ok', source: 'gpt', wanted: 3, sent: 3, cues: [{en: 'One.', ru: 'Раз.', start: 1, end: 2}], stop: 'Лимит ИИ на месяц исчерпан'});
+        expect(mapAnswer(LINES, {results: [{ru: 'Раз.'}], stopCode: 'flib_rate_limited', retryAfterSec: 9})).toMatchObject({status: 'ok', stop: 'повторите через 9 с'});
+        expect(mapAnswer(LINES, {results: [{ru: 'Раз.'}, {error: 'llm_bad_answer'}, {ru: 'Три.'}]})).not.toHaveProperty('stop');
     });
 
-    it('rate limited: busy 429 with its Retry-After (clamped), or 5 s without one', () => {
-        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_rate_limited', retryAfterSec: 7}, 'ru')).toEqual({status: 'busy', kind: '429', retryAfterSec: 7});
-        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_rate_limited'}, 'ru')).toEqual({status: 'busy', kind: '429', retryAfterSec: 5});
-        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_rate_limited', retryAfterSec: 99999}, 'ru')).toEqual({status: 'busy', kind: '429', retryAfterSec: 3600});
+    it('nothing translated and rate limited: busy 429 with its Retry-After (clamped), or 5 s without one', () => {
+        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_rate_limited', retryAfterSec: 7})).toEqual({status: 'busy', kind: '429', retryAfterSec: 7});
+        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_rate_limited'})).toEqual({status: 'busy', kind: '429', retryAfterSec: 5});
+        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_rate_limited', retryAfterSec: 99999})).toEqual({status: 'busy', kind: '429', retryAfterSec: 3600});
     });
 
     it('the gateway not answering: busy 503 for 5 s', () => {
         for (const stopCode of ['flib_service_unavailable', 'flib_timeout']) {
-            expect(mapAnswer(LINES, {results: [], stopCode}, 'ru')).toEqual({status: 'busy', kind: '503', retryAfterSec: 5});
+            expect(mapAnswer(LINES, {results: [], stopCode})).toEqual({status: 'busy', kind: '503', retryAfterSec: 5});
         }
     });
 
-    it('quota, no key, key refused: an error with its own text, in both locales', () => {
-        expect(mapAnswer(LINES, {results: [], stopCode: 'llm_quota_exhausted'}, 'ru')).toEqual({status: 'error', message: 'Лимит ИИ на месяц исчерпан'});
-        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_key_missing'}, 'ru')).toEqual({status: 'error', message: 'Нужен личный ключ (Настройки расширения → Личный ключ)'});
-        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_key_invalid'}, 'ru')).toEqual({status: 'error', message: 'Личный ключ не принят'});
-        expect(mapAnswer(LINES, {results: [], stopCode: 'llm_quota_exhausted'}, 'en')).toEqual({status: 'error', message: 'The monthly AI limit is used up'});
+    it('quota, no key, key refused: an error with its own text; any other stop: unavailable', () => {
+        expect(mapAnswer(LINES, {results: [], stopCode: 'llm_quota_exhausted'})).toEqual({status: 'error', message: 'Лимит ИИ на месяц исчерпан'});
+        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_key_missing'})).toEqual({status: 'error', message: 'Нужен личный ключ (Настройки расширения → Личный ключ)'});
+        expect(mapAnswer(LINES, {results: [], stopCode: 'flib_key_invalid'})).toEqual({status: 'error', message: 'Личный ключ не принят'});
+        expect(mapAnswer(LINES, {results: [], stopCode: 'llm_rejected'})).toEqual({status: 'error', message: 'Перевод сейчас недоступен'});
     });
 
     it('nothing translated otherwise, or a malformed answer: the unavailable error', () => {
         const unavailable = {status: 'error', message: 'Перевод сейчас недоступен'};
-        expect(mapAnswer(LINES, {results: [{error: 'llm_rejected'}, {error: 'llm_bad_answer'}, {ru: '  '}]}, 'ru')).toEqual(unavailable);
-        for (const bad of [null, 'x', {}, {results: 'x'}]) { expect(mapAnswer(LINES, bad, 'ru')).toEqual(unavailable); }
+        expect(mapAnswer(LINES, {results: [{error: 'llm_bad_answer'}, {error: 'llm_bad_answer'}, {ru: '  '}]})).toEqual(unavailable);
+        for (const bad of [null, 'x', {}, {results: 'x'}]) { expect(mapAnswer(LINES, bad)).toEqual(unavailable); }
+    });
+
+    it('English with the copy\'s locale', async () => {
+        const i18n = await import('flib-site/player/i18n');
+        i18n.setLocale('en');
+        try {
+            expect(mapAnswer(LINES, {results: [], stopCode: 'llm_quota_exhausted'})).toEqual({status: 'error', message: 'The monthly AI limit is used up'});
+            expect(ytTranslateText('translateBusy429', {s: 3})).toBe('Too often — try again in 3 s');
+        } finally {
+            i18n.setLocale('ru');
+        }
+        expect(ytTranslateText('translateBusy503', {s: 5})).toBe('Переводчик занят — попробуйте через 5 с');
+    });
+});
+
+describe('ytTranslateNote (the one toast of an incomplete translation)', () => {
+    const ok = (done: number, wanted: number, sent = wanted, stop?: string) => ({status: 'ok', source: 'gpt', cues: Array.from({length: done}, () => ({})), wanted, sent, ...(stop === undefined ? {} : {stop})});
+    it('everything translated: nothing to say; not this module\'s result: null (the copy\'s own toast)', () => {
+        expect(ytTranslateNote(ok(3, 3), 0)).toBe('');
+        expect(ytTranslateNote({status: 'ok', cues: [], source: ''}, 2)).toBeNull();
+        expect(ytTranslateNote({status: 'busy'}, 0)).toBeNull();
+    });
+    it('partial, the 20-line cap, the 2-minute cut and the reason, in one toast', () => {
+        expect(ytTranslateNote(ok(1, 3, 3, 'Лимит ИИ на месяц исчерпан'), 0)).toBe('Переведено 1 из 3; Лимит ИИ на месяц исчерпан');
+        expect(ytTranslateNote(ok(20, 25, 20), 0)).toBe('Переведено 20 из 25; за раз не больше 20 строк');
+        expect(ytTranslateNote(ok(4, 4), 3)).toBe('Переведено 4 из 4; окно A-B обрезано до 2 минут');
+        expect(ytTranslateNote(ok(2, 25, 20, 'повторите через 7 с'), 1)).toBe('Переведено 2 из 25; за раз не больше 20 строк; окно A-B обрезано до 2 минут; повторите через 7 с');
     });
 });
 
 describe('linesInWindow', () => {
-    it('the copy\'s window rule; cues with corpus RU or without EN are not sent; at most 20', () => {
-        const cues = [cue(0.4, 3.6, 'A', 'А'), cue(3.9, 7.8, 'B'), cue(8.1, 11.5, '  '), cue(11.9, 15.6, 'C')];
-        expect(linesInWindow(cues, 3900, 15600).map((c) => c.text_en)).toEqual(['B', 'C']);
+    it('the copy\'s pick for the current line: rolling auto-captions overlapping it are not sent (one press, one line)', () => {
+        // Rolling captions: each line starts before the previous one ends.
+        const rolling = [cue(10, 13, 'Before'), cue(12, 15, 'Current'), cue(14, 17, 'After')];
+        expect(linesInWindow(rolling, 12000, 15000).map((c) => c.text_en)).toEqual(['Current']);
+    });
+    it('the A-B window: the lines from the first start to the last end; cues with corpus RU or without EN are not sent', () => {
+        const cues = [cue(0.4, 3.6, 'A', 'А'), cue(3.9, 7.8, 'B'), cue(8.1, 11.5, '  '), cue(11.9, 15.6, 'C'), cue(15.2, 18, 'D')];
+        expect(linesInWindow(cues, 400, 15600).map((c) => c.text_en)).toEqual(['B', 'C']);
         expect(linesInWindow(cues, 7800, 8100)).toEqual([]);
+    });
+    it('a window cut at 2 minutes keeps the line it cut (as the copy\'s includedIdx)', () => {
+        const cues = [cue(0, 60, 'First'), cue(60, 119, 'Second'), cue(119.5, 130, 'Cut')];
+        expect(linesInWindow(cues, 0, 120000).map((c) => c.text_en)).toEqual(['First', 'Second', 'Cut']);
+        expect(linesInWindow(cues, 0, 119000).map((c) => c.text_en)).toEqual(['First', 'Second']);
+    });
+    it('not capped here: translateWindow sends at most 20', () => {
         const many = Array.from({length: 30}, (_, i) => cue(i, i + 0.5, `L${i}`));
-        expect(linesInWindow(many, 0, 60000)).toHaveLength(MAX_LINES);
+        expect(linesInWindow(many, 0, 60000)).toHaveLength(30);
+        expect(MAX_LINES).toBe(20);
     });
 });
 
@@ -78,7 +118,7 @@ describe('translateWindow', () => {
         rememberSubtitles('GET', '/api/youtube/subtitles?v=vidAAAAAAAA', 200, subtitleBody);
         const translateLines = vi.fn(async () => ({results: [{ru: 'Раз.'}]}));
         installTranslateLines({translateLines});
-        expect(await translateWindow('vidAAAAAAAA', 1000, 4000)).toEqual({status: 'ok', source: 'gpt', cues: [{en: 'One.', ru: 'Раз.', start: 1, end: 2}]});
+        expect(await translateWindow('vidAAAAAAAA', 1000, 4000)).toEqual({status: 'ok', source: 'gpt', wanted: 1, sent: 1, cues: [{en: 'One.', ru: 'Раз.', start: 1, end: 2}]});
         expect(translateLines).toHaveBeenCalledWith(['One.']);
     });
 
@@ -91,6 +131,16 @@ describe('translateWindow', () => {
         rememberSubtitles('GET', '/api/youtube/subtitles?v=vidBBBBBBBB', 200, 'not json');
         expect(await translateWindow('vidBBBBBBBB', 1000, 4000)).toEqual({status: 'error', message: 'Перевод сейчас недоступен'});
         expect(translateLines).not.toHaveBeenCalled();
+    });
+
+    it('at most 20 lines per press; the rest counts as wanted', async () => {
+        rememberSubtitles('GET', '/api/youtube/subtitles?v=vidDDDDDDDD', 200, JSON.stringify({cues: Array.from({length: 25}, (_, i) => ({start: i, end: i + 0.5, text_en: `L${i}`, text_ru: ''}))}));
+        const translateLines = vi.fn(async (lines: string[]) => ({results: lines.map((l) => ({ru: `RU ${l}`}))}));
+        installTranslateLines({translateLines});
+        const r = await translateWindow('vidDDDDDDDD', 0, 30000);
+        expect(translateLines.mock.calls[0][0]).toHaveLength(20);
+        expect(r).toMatchObject({status: 'ok', wanted: 25, sent: 20});
+        expect(ytTranslateNote(r, 0)).toBe('Переведено 20 из 25; за раз не больше 20 строк');
     });
 
     it('nothing to send: empty; no background or a failed call: the unavailable error', async () => {

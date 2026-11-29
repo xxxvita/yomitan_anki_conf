@@ -14,7 +14,8 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-// The menu's own texts, in the copy's two locales (player/i18n.ts: 'ru' | 'en', its useLocale() picks them).
+// The layer's own texts (the menu, «Перевести» of yt/translate-api.ts and its toasts in PlayerPage), in the copy's two
+// locales (player/i18n.ts: 'ru' | 'en'; its useLocale() / getLocale() picks them).
 // Texts the copy already has (Перевести, Шадоуинг, A-B, the subtitle modes) come from the copy's dictionary
 // through its t() in YtRail.tsx, so the menu says what the hidden buttons said.
 
@@ -40,6 +41,16 @@ const RU = {
     groupOther: 'Прочее',
     routeSame: 'Это текущий ролик маршрута',
     routeError: 'Маршрут недоступен, попробуйте позже',
+    translateBusy429: 'Слишком часто — попробуйте через {s} с',
+    translateBusy503: 'Переводчик занят — попробуйте через {s} с',
+    translateUnavailable: 'Перевод сейчас недоступен',
+    translateQuota: 'Лимит ИИ на месяц исчерпан',
+    translateKeyMissing: 'Нужен личный ключ (Настройки расширения → Личный ключ)',
+    translateKeyInvalid: 'Личный ключ не принят',
+    translateDone: 'Переведено {done} из {all}',
+    translateCap: 'за раз не больше {max} строк',
+    translateWindowCut: 'окно A-B обрезано до 2 минут',
+    translateRetry: 'повторите через {s} с',
 };
 
 export type MenuText = typeof RU;
@@ -64,6 +75,16 @@ const EN: MenuText = {
     groupOther: 'Other',
     routeSame: 'This is the current clip of the route',
     routeError: 'The route is unavailable, try again later',
+    translateBusy429: 'Too often — try again in {s} s',
+    translateBusy503: 'The translator is busy — try again in {s} s',
+    translateUnavailable: 'Translation is unavailable right now',
+    translateQuota: 'The monthly AI limit is used up',
+    translateKeyMissing: 'A personal key is needed (extension settings → Personal key)',
+    translateKeyInvalid: 'The personal key was not accepted',
+    translateDone: 'Translated {done} of {all}',
+    translateCap: 'at most {max} lines at a time',
+    translateWindowCut: 'the A-B window is cut to 2 minutes',
+    translateRetry: 'try again in {s} s',
 };
 
 /**

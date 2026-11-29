@@ -53,6 +53,8 @@ describe('handleFlibYoutubeProxy', () => {
         '/api/me/route/start',
         '/api/other',
         '/api/youtube/subtitles/extra',
+        // «Перевести» goes through the background with the personal key (flibYoutubeTranslateLines), not the site's BFF.
+        '/api/youtube/subtitles/translate',
         '/api/youtube',
         '/api/examplesX',
         '/api/session/x',
@@ -107,7 +109,6 @@ describe('handleFlibYoutubeProxy', () => {
 
     test.each([
         ['/api/youtube/subtitles?v=abc', 'GET'],
-        ['/api/youtube/subtitles/translate', 'POST'],
         ['/api/examples?word=a%20b&kind=x', 'GET'],
         ['/api/feedback/video', 'POST'],
         ['/api/session', 'DELETE'],

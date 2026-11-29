@@ -1716,7 +1716,7 @@ test.describe('flib-youtube offline stand', () => {
         setChatScenario({kind: 'okThenQuota', ok: 1});
         await expect(quick).toBeEnabled();
         await quick.click();
-        await expect(toast).toHaveText('Переведено 1 из 2');
+        await expect(toast).toHaveText('Переведено 1 из 2; Лимит ИИ на месяц исчерпан');
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Выбирайте пять строк в день/);
         await menuControl(page, 'ab').click();
         await expect(page.locator('#flib-yt-root [data-loop-active]')).toHaveAttribute('data-loop-active', 'false');
@@ -1820,9 +1820,36 @@ test.describe('flib-youtube offline stand', () => {
         await expect(rail).toBeVisible();
         const r = await rect(page, '#flib-yt-root [data-testid="left-rail"]');
         expect(r.x, 'menu on screen').toBeGreaterThanOrEqual(0);
-        expect(r.width, 'the quick panel keeps its 240 px').toBe(240);
-        await expect(page.locator('#flib-yt-root [data-testid="quick-more"]')).toBeVisible();
-        await shot(page, 'fix-narrow-rail.png');
+        // The quick panel narrows with the panel (yt-rail.css container query), so the timeline keeps its room:
+        // 240 px (4 x 2) from a 600 px panel, 120 px (2 x 4) from 420 px, else one 56 px column that scrolls.
+        /** @returns {Promise<{shell: number, menu: number, main: number, cols: number, rows: number, scrolls: boolean}>} */
+        const narrow = async () => await page.evaluate(() => {
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const width = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (root.querySelector(sel)).getBoundingClientRect().width;
+            const quick = /** @type {HTMLElement} */ (root.querySelector('[data-testid="menu-quick"]'));
+            const cells = [...quick.children].map((el) => el.getBoundingClientRect());
+            return {
+                shell: width('.player-shell'),
+                menu: width('[data-testid="left-rail"]'),
+                main: width('.player-main'),
+                cols: new Set(cells.map((c) => Math.round(c.left))).size,
+                rows: new Set(cells.map((c) => Math.round(c.top))).size,
+                scrolls: quick.scrollHeight > quick.clientHeight + 1,
+            };
+        });
+        const expected = (/** @type {number} */ shell) => (shell >= 600 ? {menu: 240, cols: 4, rows: 2} : (shell >= 420 ? {menu: 120, cols: 2, rows: 4} : {menu: 56, cols: 1, rows: 8}));
+        for (const width of [1000, 700]) {
+            await page.setViewportSize({width, height: 900});
+            await page.waitForTimeout(400);
+            const n = await narrow();
+            console.log(`NARROW ${width} ${JSON.stringify(n)}`);
+            const e = expected(n.shell);
+            expect({menu: n.menu, cols: n.cols, rows: n.rows}, `window ${width}`).toEqual(e);
+            expect(n.main, `window ${width}: the timeline keeps the rest`).toBeCloseTo(n.shell - n.menu, 0);
+            await page.locator('#flib-yt-root [data-testid="quick-more"]').scrollIntoViewIfNeeded();
+            await expect(page.locator('#flib-yt-root [data-testid="quick-more"]')).toBeVisible();
+            await shot(page, `fix-narrow-rail-${width}.png`);
+        }
         await seekYoutube(page, 16.5);
         await setRailMode(page, 'enru');
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Я бы сейчас не отказался от чашки кофе/);

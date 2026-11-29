@@ -30,19 +30,18 @@ import {isYoutubeSender} from './flib-youtube-proxy.js';
  * - каждая строка нормализуется как в flibSentenceTranslate; пустая или длиннее
  *   FLIB_SENTENCE_MAX_CHARS не уходит в сеть, у неё своя ошибка;
  * - строки по одной, без повторов (таймаут не повторяется: шлюз мог списать запрос);
- * - первая ошибка ключа, лимита или доступности шлюза останавливает перевод: ответ — то, что
- *   уже переведено, и код остановки.
+ * - любая ошибка, кроме ответа модели, который не разобрался (llm_bad_answer, дело в строке),
+ *   останавливает перевод: ответ — то, что уже переведено, и код остановки. Отказ по ключу
+ *   (403 с любым кодом, llm_rejected), лимит, частота, недоступность шлюза повторились бы на каждой
+ *   следующей строке, а каждая попытка может стоить денег.
  * Странице уходят только переводы и коды ошибок.
  */
 
 /** At most this many lines per call. */
 export const FLIB_YOUTUBE_TRANSLATE_MAX_LINES = 20;
 
-/**
- * Codes after which the next line would fail the same way (or must not be tried): the key, its limit, the
- * gateway's rate limit or the gateway not answering.
- */
-const STOP_CODES = new Set(['llm_quota_exhausted', 'flib_key_missing', 'flib_key_invalid', 'flib_rate_limited', 'flib_service_unavailable', 'flib_timeout']);
+/** The only gateway error that belongs to the line itself (the model's answer did not parse): the next lines go on. */
+const LINE_ERRORS = new Set(['llm_bad_answer']);
 
 /** @typedef {{ru: string} | {error: string}} LineResult */
 /** @typedef {{results: LineResult[], stopCode?: string, retryAfterSec?: number}} TranslateLinesAnswer */
@@ -89,7 +88,7 @@ export class FlibYoutubeTranslate {
                 results.push({ru: await this._translate(key, sender)});
             } catch (e) {
                 const code = getFlibErrorCode(e) ?? 'flib_service_unavailable';
-                if (STOP_CODES.has(code)) {
+                if (!LINE_ERRORS.has(code)) {
                     /** @type {TranslateLinesAnswer} */
                     const answer = {results, stopCode: code};
                     const retryAfterSec = /** @type {{data?: {retryAfterSec?: unknown}}} */ (e).data?.retryAfterSec;
