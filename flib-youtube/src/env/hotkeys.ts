@@ -41,6 +41,8 @@
 //    is still the browser's to skip). The copy thus receives the same event object as on the site:
 //    target, key, modifiers, defaultPrevented, document.activeElement. Only currentTarget and
 //    eventPhase are window/capture during the replay; nothing in the copy reads them.
+//    A panel key typed into a field of a shadow root (another extension's overlay) is not intercepted and the
+//    copy's listeners skip it too (isShadowTyping): the copy would see only the host and take the key.
 // Any other key passes untouched to every listener of both worlds, with one exception: a plain F
 // (keydown/keyup, no modifiers) while the panel is mounted is YouTube's full screen alone. It is not
 // intercepted, and listeners the extension added while the panel was mounted (the copy's) skip it.
@@ -329,10 +331,49 @@ function isTypingTarget(node: unknown): boolean {
     return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true;
 }
 
+/** The shadow root of `el`, open or closed when the extension's API can see a closed one (Chrome's chrome.dom, Firefox). */
+function shadowRootOf(el: Element): ShadowRoot | null {
+    if (el.shadowRoot !== null) { return el.shadowRoot; }
+    const firefox = (el as Element & {openOrClosedShadowRoot?: ShadowRoot | null}).openOrClosedShadowRoot;
+    if (firefox !== undefined) { return firefox; }
+    const dom = (globalThis as {chrome?: {dom?: {openOrClosedShadowRoot?: (el: HTMLElement) => ShadowRoot | null}}}).chrome?.dom;
+    if (typeof dom?.openOrClosedShadowRoot === 'function' && typeof (el as HTMLElement).focus === 'function') {
+        try { return dom.openOrClosedShadowRoot(el as HTMLElement); } catch { return null; }
+    }
+    return null;
+}
+
+/** Whether the extension's world can see a closed shadow root at all (else a focused custom element may hide one). */
+function seesClosedRoots(el: Element): boolean {
+    if ('openOrClosedShadowRoot' in el) { return true; }
+    const dom = (globalThis as {chrome?: {dom?: {openOrClosedShadowRoot?: unknown}}}).chrome?.dom;
+    return typeof dom?.openOrClosedShadowRoot === 'function';
+}
+
 function deepActiveElement(doc: Document): Element | null {
     let active = doc.activeElement;
-    while (active?.shadowRoot?.activeElement) { active = active.shadowRoot.activeElement; }
+    for (let root = active === null ? null : shadowRootOf(active); root?.activeElement; root = shadowRootOf(active as Element)) {
+        active = root.activeElement;
+    }
     return active;
+}
+
+/**
+ * Whether a key event comes from typing in a field the copy cannot see: an input, textarea or contenteditable inside a
+ * shadow root (another extension's overlay, a page widget). The copy checks `document.activeElement` (useHotkeys.ts:79),
+ * which is then only the shadow host, and would take the key (preventDefault: the letter is not typed). A focused
+ * custom element whose closed root this world cannot inspect counts as possibly typing. A field of the light DOM (the
+ * copy's own search, YouTube's) is not this: the copy sees it and ignores the key itself.
+ */
+function isShadowTyping(doc: Document, e: Event): boolean {
+    const shallow = doc.activeElement;
+    if (isTypingTarget(shallow)) { return false; }
+    const deep = deepActiveElement(doc);
+    if (deep !== shallow && isTypingTarget(deep)) { return true; }
+    const origin = e.composedPath()[0];
+    if (origin !== e.target && isTypingTarget(origin)) { return true; }
+    // A focused custom element with no root we can see may hold a closed one with the field.
+    return deep === shallow && shallow !== null && shallow.tagName.includes('-') && shallow.shadowRoot === null && !seesClosedRoots(shallow);
 }
 
 /** The layer's open overlay that takes Escape (the menu's sheet, yt/YtRail.tsx); null: none. */
@@ -367,9 +408,9 @@ export function installHotkeyArbiter(win: Window, isPanelActive: () => boolean):
             return;
         }
         if (!isPanelKey(e)) { return; }
-        // Typing in a field (YouTube's search or comments, the copy's search): the copy ignores it
-        // and YouTube gets it, as without the panel.
-        if (isTypingTarget(deepActiveElement(win.document)) || isTypingTarget(e.composedPath()[0])) { return; }
+        // Typing in a field (YouTube's search or comments, the copy's search, a field in a shadow root): the copy
+        // ignores it (hideFromPanel for a field it cannot see) and YouTube gets it, as without the panel.
+        if (isTypingTarget(deepActiveElement(win.document)) || isTypingTarget(e.composedPath()[0]) || isShadowTyping(win.document, e)) { return; }
         e.stopImmediatePropagation();
         gate.replay(e);
     };
@@ -377,8 +418,10 @@ export function installHotkeyArbiter(win: Window, isPanelActive: () => boolean):
     // ones added while the panel is mounted - do not get a plain F (useHotkeys.ts:134 would also
     // toggle full screen, through env/fullscreen.ts, and the two toggles would cancel out). The
     // copy's ⛶ button still goes through the redirect. With modifiers the copy ignores F anyway.
+    // A panel key typed into a field of a shadow root goes to the page untouched, and the copy's own listeners do not
+    // get it either (they would see only the shadow host and take it: isShadowTyping).
     const isPanelRegistration = () => isPanelActive();
-    const hideFromPanel = (e: Event) => isPanelActive() && isPlainF(e);
+    const hideFromPanel = (e: Event) => isPanelActive() && (isPlainF(e) || (KEY_TYPES.has(e.type) && isPanelKey(e as KeyboardEvent) && isShadowTyping(win.document, e)));
     gate.arbiter = arbiter;
     gate.isPanelRegistration = isPanelRegistration;
     gate.hideFromPanel = hideFromPanel;

@@ -300,6 +300,43 @@ describe('arbiter with plain listeners', () => {
         expectNative({key: 'Escape', code: 'Escape'});
     });
 
+    it('a field in a shadow root (open, or a focused custom element whose closed root cannot be seen): the key goes to the page untouched, the copy\'s listeners do not get it', () => {
+        const {youtube, ours, listen} = setup();
+        listen(document, 'doc', false); // added while the panel is active: the copy's
+        const openHost = document.createElement('div');
+        const openInput = document.createElement('input');
+        openHost.attachShadow({mode: 'open'}).append(openInput);
+        const closedHost = document.createElement('other-ext-overlay');
+        const closedInput = document.createElement('input');
+        closedHost.attachShadow({mode: 'closed'}).append(closedInput);
+        document.body.append(openHost, closedHost);
+        for (const [input, host] of [[openInput, openHost], [closedInput, closedHost]] as const) {
+            input.focus();
+            expect(document.activeElement).toBe(host);
+            for (const init of [letter('a'), letter('z'), letter('b'), SPACE, LEFT]) {
+                ours.length = 0;
+                youtube.calls.length = 0;
+                const e = key('keydown', {...init, composed: true});
+                input.dispatchEvent(e);
+                expect(youtube.keydowns().length, `${init.key} reaches the page`).toBe(4);
+                expect(ours, `${init.key} is kept from the copy`).toEqual([]);
+                expect(e.defaultPrevented).toBe(false);
+            }
+            // A key that is not the panel's reaches the copy's listener as always.
+            ours.length = 0;
+            input.dispatchEvent(key('keydown', {...letter('k'), composed: true}));
+            expect(ours).toEqual(['doc-b']);
+        }
+        // Focus leaves the field: panel keys are the panel's again.
+        closedInput.blur();
+        expect(document.activeElement).toBe(document.body);
+        ours.length = 0;
+        youtube.calls.length = 0;
+        press(letter('a'));
+        expect(ours).toEqual(['doc-b']);
+        expect(youtube.calls).toEqual([]);
+    });
+
     it('uninstalling the arbiter gives every key back to YouTube; the gate stays passive', () => {
         const {youtube, ours, listen, arbiter} = setup();
         listen(document, 'doc', false);

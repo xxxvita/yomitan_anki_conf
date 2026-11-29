@@ -760,6 +760,61 @@ test.describe('flib-youtube offline stand', () => {
         await expect(loop).toHaveAttribute('data-loop-active', 'false');
     });
 
+    test('a field in a shadow root (another extension\'s overlay, open or closed): «a» and «z» are typed, A-B and the panel stay, the page gets the keys', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        const loop = page.locator('#flib-yt-root [data-loop-active]');
+        await page.locator('#flib-yt-root [data-cue]').nth(3).click();
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        await page.evaluate(() => {
+            const w = /** @type {{standClosedInput?: HTMLInputElement}} */ (/** @type {unknown} */ (window));
+            const openHost = document.createElement('div');
+            openHost.id = 'stand-open-host';
+            const openInput = document.createElement('input');
+            openInput.id = 'stand-open-input';
+            openHost.attachShadow({mode: 'open'}).append(openInput);
+            const closedHost = document.createElement('other-ext-overlay');
+            const closedInput = document.createElement('input');
+            closedHost.attachShadow({mode: 'closed'}).append(closedInput);
+            w.standClosedInput = closedInput;
+            document.body.append(openHost, closedHost);
+        });
+        /**
+         * @param {string} which 'open' or 'closed'
+         * @returns {Promise<string>} The field's value.
+         */
+        const typed = async (which) => await page.evaluate((w) => {
+            if (w === 'open') {
+                return /** @type {HTMLInputElement} */ (/** @type {ShadowRoot} */ (/** @type {HTMLElement} */ (document.getElementById('stand-open-host')).shadowRoot).getElementById('stand-open-input')).value;
+            }
+            return /** @type {{standClosedInput: HTMLInputElement}} */ (/** @type {unknown} */ (window)).standClosedInput.value;
+        }, which);
+        for (const which of ['open', 'closed']) {
+            await page.evaluate((w) => {
+                if (w === 'open') {
+                    /** @type {HTMLInputElement} */ (/** @type {ShadowRoot} */ (/** @type {HTMLElement} */ (document.getElementById('stand-open-host')).shadowRoot).getElementById('stand-open-input')).focus();
+                } else {
+                    /** @type {{standClosedInput: HTMLInputElement}} */ (/** @type {unknown} */ (window)).standClosedInput.focus();
+                }
+            }, which);
+            const keysBefore = await page.evaluate(() => window.standKeyLog.length);
+            await page.keyboard.type('azaz');
+            await page.waitForTimeout(300);
+            expect(await typed(which), `${which} root: the letters are typed`).toBe('azaz');
+            await expect(loop, `${which} root: A-B stays off`).toHaveAttribute('data-loop-active', 'false');
+            await expect(page.locator('#flib-yt-root [data-workspace-bar]'), `${which} root: Z does not hide the panel`).toBeVisible();
+            expect(await page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-collapsed'))).toBe(false);
+            expect(await page.evaluate((n) => window.standKeyLog.slice(n).map((k) => k.key).join(''), keysBefore), `${which} root: the page gets the keys`).toBe('azaz');
+        }
+        // Focus back in the page: A is the panel's again.
+        await page.locator('#below h1').click();
+        await page.keyboard.press('a');
+        await expect(loop).toHaveAttribute('data-loop-active', 'true');
+    });
+
     test('Z in normal mode hides the whole panel under the player (0 px, YouTube\'s title right under the player), the plates stay over the video; Z again brings it back at its height; the open sheet closes; full screen as before', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
