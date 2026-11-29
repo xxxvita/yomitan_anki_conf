@@ -651,18 +651,20 @@ test.describe('flib-youtube offline stand', () => {
             const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
             const panel = root.getBoundingClientRect();
             const rail = /** @type {HTMLElement} */ (root.querySelector('[data-testid="left-rail"]'));
+            const box = rail.getBoundingClientRect();
             return [...rail.querySelectorAll('.pl-brand, .pl-nav button, .pl-collapse')].map((el) => {
                 const b = el.getBoundingClientRect();
                 return {
                     id: /** @type {HTMLElement} */ (el).dataset.testid ?? el.className,
                     inside: b.width > 0 && b.height > 0 && b.left >= panel.left - 1 && b.right <= panel.right + 1 && b.top >= panel.top - 1 && b.bottom <= panel.bottom + 1,
+                    inRail: b.left >= box.left - 0.5 && b.right <= box.right + 0.5 && b.top >= box.top - 0.5 && b.bottom <= box.bottom + 0.5,
                     hit: (() => { const h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return h !== null && el.contains(h); })(),
                 };
             });
         });
         console.log(`FIT-RAIL ${JSON.stringify(items)}`);
         expect(items).toHaveLength(8);
-        expect(items.filter((i) => !i.inside || !i.hit), 'rail items inside the panel and on top').toEqual([]);
+        expect(items.filter((i) => !i.inside || !i.inRail || !i.hit), 'rail items inside the panel and the rail, on top').toEqual([]);
 
         // A click on the centre of a cue box sets A-B to that cue and seeks to it (the coordinate math under zoom).
         const cues = /** @type {{cues: Array<{start: number, end: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues;
@@ -767,6 +769,14 @@ test.describe('flib-youtube offline stand', () => {
         const floor = await settled(0.5, 0.5);
         console.log(`FIT-FLOOR ${JSON.stringify(floor)}`);
         expect(floor.panelBottom, 'floor: the panel goes past the window edge').toBeGreaterThan(floor.vh + 1);
+        expect(await page.evaluate(() => {
+            const railEl = /** @type {HTMLElement} */ (document.querySelector('#flib-yt-root [data-testid="left-rail"]'));
+            const railBox = railEl.getBoundingClientRect();
+            return [...railEl.querySelectorAll('.pl-brand, .pl-nav button, .pl-collapse')].filter((el) => {
+                const b = el.getBoundingClientRect();
+                return b.left < railBox.left - 0.5 || b.right > railBox.right + 0.5 || b.top < railBox.top - 0.5 || b.bottom > railBox.bottom + 0.5;
+            }).length;
+        }), 'floor: every rail item inside the rail').toBe(0);
         expect(Math.abs(floor.track - floor.room), 'visible track width unchanged by the zoom').toBeLessThanOrEqual(2);
 
         // Room again: back to 1.
@@ -812,9 +822,16 @@ test.describe('flib-youtube offline stand', () => {
                     states.add(state());
                 }
                 observer.disconnect();
+                // Every item of the collapsed rail lies fully inside the rail's box (its overflow is clipped).
+                const rail = /** @type {HTMLElement} */ (root.querySelector('[data-testid="left-rail"]')).getBoundingClientRect();
+                const clipped = [...root.querySelectorAll('[data-testid="left-rail"] .pl-brand, [data-testid="left-rail"] .pl-nav button, [data-testid="left-rail"] .pl-collapse')].filter((el) => {
+                    const b = el.getBoundingClientRect();
+                    return b.left < rail.left - 0.5 || b.right > rail.right + 0.5 || b.top < rail.top - 0.5 || b.bottom > rail.bottom + 0.5;
+                }).map((el) => /** @type {HTMLElement} */ (el).dataset.testid ?? el.className);
                 return {
                     states: [...states],
                     writes,
+                    clipped,
                     scale: Number(prop('--flib-yt-fit')),
                     bottom: root.getBoundingClientRect().bottom,
                     vh: window.innerHeight,
@@ -822,9 +839,10 @@ test.describe('flib-youtube offline stand', () => {
             });
             console.log(`FIT-BAND ${height} ${JSON.stringify(sample)}`);
             if (sample.states.length !== 1 || sample.writes !== 0) { unstable.push(`${height}: ${sample.states.join(' / ')}, ${sample.writes} writes`); }
+            if (sample.clipped.length > 0) { unstable.push(`${height}: rail items outside the rail: ${sample.clipped.join(', ')}`); }
             if (sample.scale > 0.5 && sample.bottom > sample.vh + 2) { unstable.push(`${height}: panel bottom ${sample.bottom} past ${sample.vh} at scale ${sample.scale}`); }
         }
-        expect(unstable, 'the fit settles and the panel stays inside the window').toEqual([]);
+        expect(unstable, 'the fit settles, the panel stays inside the window, the rail items inside the rail').toEqual([]);
         await page.setViewportSize(VIEWPORT);
     });
 
