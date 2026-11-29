@@ -24,7 +24,15 @@ export type TranslateLinesAnswer = {
     results: Array<{ru?: unknown, error?: unknown}>,
     stopCode?: string,
     retryAfterSec?: number,
+    /** 403: the gateway refused the key's right (the code is then the reason from the 403 body). */
+    stopStatus?: number,
 };
+
+/**
+ * The name of the error the layer's background call throws when the background sent no reply at all (no `result`,
+ * no `error`): what Yomitan's api-map does for an action it has no handler for (entry.tsx call()).
+ */
+export const NO_REPLY_ERROR = 'FlibNoReplyError';
 
 export type TranslateDeps = {
     translateLines: (lines: string[]) => Promise<TranslateLinesAnswer>,

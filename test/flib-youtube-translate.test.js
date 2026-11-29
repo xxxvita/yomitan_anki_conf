@@ -100,6 +100,13 @@ describe('flibYoutubeTranslateLines', () => {
         expect(await service.translateLines({lines: ['one', 'two']}, YT)).toEqual({results: [], stopCode: 'flib_rate_limited', retryAfterSec: 7});
     });
 
+    test('a 403 stops with its reason code and stopStatus 403 (the page says the key has no right to it); no other status goes', async () => {
+        const reason = make(async () => { throw createFlibError('youtube_translate_forbidden', 403, {reason: 'youtube_translate_forbidden'}); });
+        expect(await reason.service.translateLines({lines: ['one']}, YT)).toEqual({results: [], stopCode: 'youtube_translate_forbidden', stopStatus: 403});
+        const refused = make(async () => { throw createFlibError('llm_rejected', 402); });
+        expect(await refused.service.translateLines({lines: ['one']}, YT)).toEqual({results: [], stopCode: 'llm_rejected'});
+    });
+
     test('a line the model cannot answer gets its error and the next lines go on', async () => {
         const {service} = make(async (key) => {
             if (key === 'two') { throw createFlibError('llm_bad_answer', 200); }

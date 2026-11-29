@@ -31,9 +31,12 @@
 // patches (part E, one design for every press): `error.message` (quota, no key, key refused, unavailable) and, on
 // ok, `wanted` / `sent` / `stop`, from which ytTranslateNote() makes the one toast of an incomplete translation.
 // Every text, the copy's busy toasts included, is ytTranslateText() in the copy's locale (menu-text.ts).
+//
+// Why a press failed also goes to the page's console, as a code only (never a subtitle line):
+// `[flib-youtube] translate: <stop code | error name>` (spec «Клавиша A и понятные ошибки перевода» item 2).
 import {getLocale} from 'flib-site/player/i18n';
 import {menuText, type MenuText} from './menu-text';
-import {getTranslateLines, subtitlesOf, type SubtitleCue} from './translate-store';
+import {getTranslateLines, NO_REPLY_ERROR, subtitlesOf, type SubtitleCue} from './translate-store';
 
 export {installTranslateLines, rememberSubtitles, type SubtitleCue, type TranslateDeps, type TranslateLinesAnswer} from './translate-store';
 
@@ -100,8 +103,15 @@ const retryOf = (answer: Record<string, unknown>): number => (typeof answer.retr
     ? Math.min(TRANSLATE_MAX_RETRY_SEC, Math.max(1, Math.round(answer.retryAfterSec)))
     : TRANSLATE_DEFAULT_RETRY_SEC);
 
+/** The page's console line of a failed press: the code alone. */
+function warnCode(code: string): void {
+    console.warn('[flib-youtube] translate:', code);
+}
+
 /**
- * Why the background stopped, as a toast says it.
+ * Why the background stopped, as a toast says it. The codes first (a refused key comes as flib_key_invalid with
+ * status 403 too); then any other 403: the key has no right to the translation (flib_forbidden, or the reason code
+ * of the 403 body, which the background passes as the stop code with `stopStatus: 403`).
  * @param answer
  */
 function stopText(answer: Record<string, unknown>): string {
@@ -110,8 +120,30 @@ function stopText(answer: Record<string, unknown>): string {
         case 'flib_key_missing': return ytTranslateText('translateKeyMissing');
         case 'flib_key_invalid': return ytTranslateText('translateKeyInvalid');
         case 'flib_rate_limited': return ytTranslateText('translateRetry', {s: retryOf(answer)});
-        default: return ytTranslateText('translateUnavailable');
+        case 'llm_rejected': return ytTranslateText('translateRejected');
+        case 'flib_forbidden': return ytTranslateText('translateForbidden');
+        default: return ytTranslateText(answer.stopStatus === 403 ? 'translateForbidden' : 'translateUnavailable');
     }
+}
+
+/**
+ * Chrome's rejection of a message nobody answered. The background answers nothing to an action it has no handler for
+ * (ext/js/core/api-map.js invokeApiMapHandler: no handler, no callback, and Backend gives no handlerNotFoundCallback):
+ * an extension updated on disk while its old service worker still runs. Measured in the stand's Chromium: the promise
+ * form rejects with «A listener indicated an asynchronous response by returning true, but the message channel closed
+ * before a response was received» (Backend._onMessageWrapper returned true before it was prepared), the callback form
+ * with «The message port closed before a response was received.».
+ */
+const NO_ANSWER_TEXT = /message (?:port|channel) closed before a response was received/;
+
+/**
+ * Whether the background call failed because the background does not know the action: no reply at all (an empty
+ * reply: entry.tsx call() names its error NO_REPLY_ERROR) or Chrome's rejection of an unanswered message.
+ * @param error
+ */
+export function isUnknownActionError(error: unknown): boolean {
+    if (!isRecord(error)) { return false; }
+    return error.name === NO_REPLY_ERROR || (typeof error.message === 'string' && NO_ANSWER_TEXT.test(error.message));
 }
 
 /**
@@ -121,7 +153,10 @@ function stopText(answer: Record<string, unknown>): string {
  * @param wanted How many lines of the window needed a translation (more than `sent` when capped at MAX_LINES).
  */
 export function mapAnswer(sent: readonly SubtitleCue[], answer: unknown, wanted: number = sent.length): TranslateResult {
-    if (!isRecord(answer) || !Array.isArray(answer.results)) { return {status: 'error', message: ytTranslateText('translateUnavailable')}; }
+    if (!isRecord(answer) || !Array.isArray(answer.results)) {
+        warnCode('bad_answer');
+        return {status: 'error', message: ytTranslateText('translateUnavailable')};
+    }
     const results = answer.results as unknown[];
     const cues: TranslateRespCue[] = [];
     sent.forEach((line, i) => {
@@ -130,6 +165,7 @@ export function mapAnswer(sent: readonly SubtitleCue[], answer: unknown, wanted:
         if (ru !== '') { cues.push({en: line.text_en, ru, start: line.start, end: line.end}); }
     });
     const stopped = typeof answer.stopCode === 'string';
+    if (stopped) { warnCode(answer.stopCode as string); }
     if (cues.length > 0) {
         const result: TranslateResult = {status: 'ok', cues, source: 'gpt', wanted, sent: sent.length};
         if (stopped) { result.stop = stopText(answer); }
@@ -176,14 +212,22 @@ export function ytTranslateNote(res: unknown, truncatedCount: number): string | 
 export async function translateWindow(videoId: string, fromMs: number, toMs: number): Promise<TranslateResult> {
     const cues = subtitlesOf(videoId);
     const call = getTranslateLines();
-    if (cues === undefined || call === null) { return {status: 'error', message: ytTranslateText('translateUnavailable')}; }
+    if (cues === undefined || call === null) {
+        warnCode('not_ready');
+        return {status: 'error', message: ytTranslateText('translateUnavailable')};
+    }
     const lines = linesInWindow(cues, fromMs, toMs);
     if (lines.length === 0) { return {status: 'empty'}; }
     const sent = lines.slice(0, MAX_LINES);
     let answer: unknown;
     try {
         answer = await call.translateLines(sent.map((l) => l.text_en));
-    } catch {
+    } catch (error) {
+        if (isUnknownActionError(error)) {
+            warnCode('unknown_action');
+            return {status: 'error', message: ytTranslateText('translateStale')};
+        }
+        warnCode(isRecord(error) && typeof error.name === 'string' && error.name !== '' ? error.name : 'error');
         return {status: 'error', message: ytTranslateText('translateUnavailable')};
     }
     return mapAnswer(sent, answer, lines.length);

@@ -603,7 +603,7 @@ type ApiSurface = {
     };
     flibYoutubeTranslateLines: {
         params: {lines: string[]};
-        return: {results: Array<{ru: string} | {error: string}>, stopCode?: string, retryAfterSec?: number};
+        return: {results: Array<{ru: string} | {error: string}>, stopCode?: string, retryAfterSec?: number, stopStatus?: number};
     };
     flibYoutubeStorageGetAll: {
         params: void;

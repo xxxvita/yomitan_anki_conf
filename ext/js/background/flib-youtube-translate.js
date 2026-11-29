@@ -34,7 +34,8 @@ import {isYoutubeSender} from './flib-youtube-proxy.js';
  *   останавливает перевод: ответ — то, что уже переведено, и код остановки. Отказ по ключу
  *   (403 с любым кодом, llm_rejected), лимит, частота, недоступность шлюза повторились бы на каждой
  *   следующей строке, а каждая попытка может стоить денег.
- * Странице уходят только переводы и коды ошибок.
+ * Странице уходят только переводы и коды ошибок; у отказа 403 ещё `stopStatus: 403` — по нему страница
+ * отличает «перевод не входит в ключ» (код тогда — причина из тела 403) от прочих кодов.
  */
 
 /** At most this many lines per call. */
@@ -44,7 +45,7 @@ export const FLIB_YOUTUBE_TRANSLATE_MAX_LINES = 20;
 const LINE_ERRORS = new Set(['llm_bad_answer']);
 
 /** @typedef {{ru: string} | {error: string}} LineResult */
-/** @typedef {{results: LineResult[], stopCode?: string, retryAfterSec?: number}} TranslateLinesAnswer */
+/** @typedef {{results: LineResult[], stopCode?: string, retryAfterSec?: number, stopStatus?: number}} TranslateLinesAnswer */
 
 export class FlibYoutubeTranslate {
     /**
@@ -91,8 +92,9 @@ export class FlibYoutubeTranslate {
                 if (!LINE_ERRORS.has(code)) {
                     /** @type {TranslateLinesAnswer} */
                     const answer = {results, stopCode: code};
-                    const retryAfterSec = /** @type {{data?: {retryAfterSec?: unknown}}} */ (e).data?.retryAfterSec;
-                    if (typeof retryAfterSec === 'number') { answer.retryAfterSec = retryAfterSec; }
+                    const data = /** @type {{data?: {retryAfterSec?: unknown, status?: unknown}}} */ (e).data;
+                    if (typeof data?.retryAfterSec === 'number') { answer.retryAfterSec = data.retryAfterSec; }
+                    if (data?.status === 403) { answer.stopStatus = 403; }
                     return answer;
                 }
                 results.push({error: code});

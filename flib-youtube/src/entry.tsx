@@ -56,7 +56,7 @@ import {startStageSync} from './stage';
 import {syncYoutubeChrome} from './yt/fs-chrome';
 import {startFit} from './yt/fit';
 import {installMyRoute, type RouteClipAnswer} from './yt/my-route';
-import {installTranslateLines, rememberSubtitles, type TranslateLinesAnswer} from './yt/translate-store';
+import {installTranslateLines, NO_REPLY_ERROR, rememberSubtitles, type TranslateLinesAnswer} from './yt/translate-store';
 
 export {CONTAINER_ID, PORTALS_ID, STORAGE_PREFIX};
 
@@ -124,7 +124,10 @@ async function call(send: SendMessage, action: string, params?: unknown): Promis
     const reply = await send(params === undefined ? {action} : {action, params});
     if (isRecord(reply) && 'result' in reply) { return reply.result; }
     const message = isRecord(reply) && isRecord(reply.error) && typeof reply.error.message === 'string' ? reply.error.message : `${action}: no result`;
-    throw new Error(message);
+    const error = new Error(message);
+    // No reply at all: the background has no handler for `action` (api-map: no callback, see yt/translate-api.ts).
+    if (!isRecord(reply) || !('error' in reply)) { error.name = NO_REPLY_ERROR; }
+    throw error;
 }
 
 const chromeSend: SendMessage = async (message) => await chrome.runtime.sendMessage(message);
