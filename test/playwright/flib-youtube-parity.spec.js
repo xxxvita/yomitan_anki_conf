@@ -30,7 +30,8 @@
  * on the site, #flib-yt-portals on youtube.com). Normalization, and nothing more: resource URLs ->
  * `<asset>`, `--php` rounded to 0.1 %, the `@keyframes` name prefix, and the timeline's lanes (the
  * extension has no AUD lane, its SUB lane is taller: spec «Дорожки AUD в расширении нет», the panel-only
- * patches; see `canonicalLanes`).
+ * patches: the site's side is turned into the panel's lanes by the exact expected deltas, see
+ * `toPanelLanes`).
  *
  *   PW_DISABLE_TS_ESM=1 bwrap --dev-bind / / --unshare-net npx playwright test -c playwright.flib-youtube.config.js flib-youtube-parity
  *
@@ -174,30 +175,43 @@ async function settledSnapshot(side, extensionId) {
             // The site: what the copy portaled into <body> (everything but #root and the bundle).
             [...document.body.children].filter((el) => el.id !== 'root' && el.tagName !== 'SCRIPT') :
             [...(document.getElementById(portals)?.children ?? [])]);
-        // 4. The lanes (owner 2026-11-30, panel build only): the site's AUD lane (its box and its gutter
-        //    label) is left out, and so are the vertical lengths that follow from the lanes: the SUB boxes'
-        //    height and line height, the gutter labels' and the lane separators' top, the mute regions' top
-        //    and height (drawn on AUD on the site, under the SUB boxes on youtube.com). Everything else of
-        //    these elements is compared.
-        const canonicalLanes = (/** @type {Element} */ page) => {
-            for (const el of page.querySelectorAll('[data-workspace-bar] div[title^="Original audio"], [data-testid="aud-track-toggle"]')) { el.remove(); }
-            const drop = (/** @type {string} */ selector, /** @type {string[]} */ props) => {
-                for (const el of page.querySelectorAll(selector)) {
-                    for (const prop of props) { /** @type {HTMLElement} */ (el).style.removeProperty(prop); }
-                }
-            };
-            drop('[data-cue]', ['height', 'line-height']);
-            drop('[data-testid="track-label-gutter"] > *', ['top']);
-            drop('[data-testid="mute-region"]', ['top', 'height']);
-            for (const el of page.querySelectorAll('[data-workspace-bar] div')) {
+        // 4. The lanes (owner 2026-11-30, panel build only; flib-youtube/src/yt/lanes.ts). The site's side is
+        //    turned into what the panel must show, by the exact expected deltas, and then compared like the
+        //    rest; the extension's side is not touched:
+        //    - the AUD box and its gutter label are removed;
+        //    - SUB box height and line height + AUD (subOnlyTheme: 6 + 30 px);
+        //    - the SUB gutter label (bar.height / 2 - 11) + AUD / 2;
+        //    - the lane separator under SUB (bar.height + 2; the node right before the AUD box) + AUD;
+        //    - a mute region (site: trackBands' AUD band, bar.height + 6, 30 px tall) -> laneBands' strip
+        //      (bar.height + AUD + 4 - 6, 6 px tall): top + 28, height 6.
+        //    The Track 1 separator and everything else stay as the copy renders them.
+        const AUD = 6 + 30;
+        const toPanelLanes = (/** @type {Element} */ page) => {
+            const px = (/** @type {Element} */ el, /** @type {string} */ prop, /** @type {(v: number) => number} */ f) => {
                 const st = /** @type {HTMLElement} */ (el).style;
-                if (st.height === '1px' && st.left === '0px' && st.right === '0px' && st.zIndex === '1') { st.removeProperty('top'); }
+                st.setProperty(prop, `${f(Number.parseFloat(st.getPropertyValue(prop)))}px`);
+            };
+            for (const box of page.querySelectorAll('[data-workspace-bar] div[title^="Original audio"]')) {
+                if (box.previousElementSibling !== null) { px(box.previousElementSibling, 'top', (v) => v + AUD); }
+                box.remove();
+            }
+            for (const el of page.querySelectorAll('[data-testid="aud-track-toggle"]')) { el.remove(); }
+            for (const el of page.querySelectorAll('[data-cue]')) {
+                px(el, 'height', (v) => v + AUD);
+                px(el, 'line-height', (v) => v + AUD);
+            }
+            const sub = page.querySelector('[data-testid="track-label-gutter"] > *');
+            if (sub !== null) { px(sub, 'top', (v) => v + AUD / 2); }
+            for (const el of page.querySelectorAll('[data-testid="mute-region"]')) {
+                px(el, 'top', (v) => v + AUD - 2 - 6);
+                px(el, 'height', () => 6);
             }
             return page;
         };
         const read = () => {
             const page = document.querySelector(`${scope} .player-page`);
-            return {page: page === null ? '' : canonicalLanes(/** @type {Element} */ (page.cloneNode(true))).outerHTML, portals: portalNodes().map((el) => el.outerHTML).join('')};
+            const html = page === null ? '' : (portals === null ? toPanelLanes(/** @type {Element} */ (page.cloneNode(true))).outerHTML : page.outerHTML);
+            return {page: html, portals: portalNodes().map((el) => el.outerHTML).join('')};
         };
         /** @type {() => Promise<number>} The frame's timestamp. */
         const frame = () => new Promise((resolve) => { requestAnimationFrame(resolve); });

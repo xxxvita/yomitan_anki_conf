@@ -15,9 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 // The lanes of the YouTube panel's timeline (spec «Дорожки AUD в расширении нет», owner 2026-11-30): the copy's
-// second lane AUD is not there, its height goes to the SUB lane; nor is its third lane YOU (the user's voice: no
-// recording or playback in the extension; a panel patch keeps the copy's `youTrackVisible` false). The copy imports this through build patches
-// (patches/index.mjs, panel build only); the site keeps its lanes.
+// second lane AUD is not there, its height goes to the SUB lane; the third lane YOU is never shown either (a panel
+// patch keeps the copy's `youTrackVisible` false; it only hides the lane). The copy imports this through build
+// patches (patches/index.mjs, panel build only); the site keeps its lanes.
 //
 // The copy's bar (WorkspacePanelThemed.tsx) is `bar.height` of SUB, then a 6 px gap and AUD 30 px, then (when it
 // has content) a 6 px gap and YOU 24 px, then 4 px for the separators; `trackBands` gives AUD and YOU their bands.

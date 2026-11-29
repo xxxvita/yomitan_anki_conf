@@ -233,10 +233,10 @@ export const patches = [
     {
         file: 'player/workspace/WorkspacePanelThemed.tsx',
         find: '  const youTrackVisible = youTrackForceShown || hasUserResponses || hasRecordings;',
-        replace: '  const youTrackVisible = false; // flib-youtube: no YOU lane (no recording or playback of the user\'s voice)',
+        replace: '  const youTrackVisible = false; // flib-youtube: the YOU lane is never shown in the extension',
         requires: ['youTrackVisible', 'rectToTracks'],
         builds: ['panel'],
-        why: 'no YOU lane either (owner 2026-11-30: no recording or playback of the user\'s voice, the room goes to the SUB boxes): the one flag every YOU reader takes is off (the bar box height, «G»-drag hit testing via youVisible, the lane, its separator, its gutter label, its «◉ YOU» button), even with shadow attempts, recordings or the store\'s force-show; the shadowing card keeps its own attempt list',
+        why: 'no YOU lane either (owner 2026-11-30): the YOU lane is never shown in the extension, its room goes to the SUB boxes; this only hides the lane (the shadowing card keeps its mic, audio and attempt list): the one flag every YOU reader takes is off (the bar box height, «G»-drag hit testing via youVisible, the lane, its separator, its gutter label, its «◉ YOU» button), even with shadow attempts, recordings or the store\'s force-show',
     },
 ];
 
