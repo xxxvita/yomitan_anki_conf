@@ -18,7 +18,7 @@
 // The timeline fitted under the player: the scale (spec «Дорожка помещается под плеером»: at most 1, at least
 // 0.5), the zoom of an element, and what the layer module leaves on the container.
 import {afterEach, describe, expect, it} from 'vitest';
-import {FIT_ATTR, FIT_PROP, RAIL_HEIGHT_PROP, railGrid, standardZoom, startFit} from '../fit';
+import {FIT_ATTR, FIT_PROP, RAIL_HEIGHT_PROP, railGrid, settleScale, standardZoom, startFit, type Fit} from '../fit';
 import {FIT_FLOOR, fitScale, localScale} from '../fit-math';
 
 describe('fitScale', () => {
@@ -91,6 +91,46 @@ describe('railGrid', () => {
         expect(railGrid(30, 8)).toEqual({rows: 1, cols: 8});
         expect(railGrid(Number.NaN, 8)).toEqual({rows: 1, cols: 8});
         expect(railGrid(300, 0)).toEqual({rows: 1, cols: 1});
+    });
+});
+
+describe('settleScale', () => {
+    /**
+     * A panel whose measurements ask for the given states in turn.
+     * @param scales
+     */
+    function asks(scales: number[]) {
+        let i = 0;
+        const applied: Array<{fit: Fit, height: number | null}> = [];
+        return {
+            propose: () => ({fit: {scale: scales[Math.min(i++, scales.length - 1)], rows: 2, cols: 4}, height: 120}),
+            apply: (fit: Fit, height: number | null) => { applied.push({fit, height}); },
+            applied,
+        };
+    }
+
+    it('settles when a measurement asks for the current state', () => {
+        const p = asks([0.7]);
+        expect(settleScale({scale: 0.7, rows: 2, cols: 4}, p.propose, p.apply)).toEqual({state: {scale: 0.7, rows: 2, cols: 4}, settled: true});
+        expect(p.applied).toEqual([]);
+    });
+
+    it('a 2-cycle keeps its lowest scale', () => {
+        const p = asks([0.88, 0.75, 0.88, 0.75]);
+        const result = settleScale(null, p.propose, p.apply);
+        expect(result.settled).toBe(false);
+        expect(result.state?.scale).toBe(0.75);
+        expect(p.applied.at(-1)?.fit.scale).toBe(0.75);
+    });
+
+    it('out of passes without a repeat: the lowest scale seen, not the last candidate', () => {
+        // Six distinct states, five passes: none repeats.
+        const p = asks([0.9, 0.6, 0.8, 0.7, 0.95, 0.65]);
+        const result = settleScale(null, p.propose, p.apply, 5);
+        expect(result).toEqual({state: {scale: 0.6, rows: 2, cols: 4}, settled: false});
+        expect(p.applied.map((a) => a.fit.scale)).toEqual([0.9, 0.6, 0.8, 0.7, 0.95, 0.6]);
+        // The chosen state is written with the panel's real height (measured by the caller).
+        expect(p.applied.at(-1)?.height).toBeNull();
     });
 });
 

@@ -106,7 +106,7 @@ export function railGrid(height: number, items: number): {rows: number, cols: nu
  * One state of the fit: the timeline's scale and the collapsed menu's grid. The panel's height is not part of
  * it: it is measured, and the grid is derived from it.
  */
-type Fit = {scale: number, rows: number, cols: number};
+export type Fit = {scale: number, rows: number, cols: number};
 
 /** Passes per frame to settle the fixed point (a 2-cycle is found in three). */
 const MAX_PASSES = 5;
@@ -124,6 +124,44 @@ function lowest(fits: readonly Fit[]): Fit | null {
         if (low === null || f.scale < low.scale - SCALE_EPSILON || (Math.abs(f.scale - low.scale) < SCALE_EPSILON && f.rows < low.rows)) { low = f; }
     }
     return low;
+}
+
+/**
+ * The first phase of a computation: from `start`, each pass applies the candidate the panel asks for and
+ * measures again. Settled: a measurement under the current state asks for it again. A candidate seen before
+ * closes a cycle, and running out of passes ends the same way: the lowest scale seen wins (its grid is fitted
+ * to the real height afterwards). The last candidate alone would be a scale computed under the previous layout
+ * and never checked under its own, which can put the panel past the window's edge.
+ * @param start The state written before (null: none).
+ * @param propose What a measurement under `current` asks for (the height predicted for it).
+ * @param apply Writes a state; height null: the panel's real height.
+ * @param passes
+ */
+export function settleScale(
+    start: Fit | null,
+    propose: (current: Fit | null) => {fit: Fit, height: number},
+    apply: (fit: Fit, height: number | null) => void,
+    passes: number = MAX_PASSES,
+): {state: Fit | null, settled: boolean} {
+    let current = start;
+    const seen: Fit[] = [];
+    for (let pass = 0; pass < passes; pass++) {
+        const next = propose(current);
+        if (current !== null && sameFit(next.fit, current)) { return {state: current, settled: true}; }
+        const at = seen.findIndex((f) => sameFit(f, next.fit));
+        if (at >= 0) {
+            const low = lowest(seen.slice(at));
+            if (low !== null && low !== current) { apply(low, null); current = low; }
+            return {state: current, settled: false};
+        }
+        seen.push(next.fit);
+        apply(next.fit, next.height);
+        current = next.fit;
+    }
+    // Out of passes without a repeat.
+    const low = lowest(seen);
+    if (low !== null && low !== current) { apply(low, null); current = low; }
+    return {state: current, settled: false};
 }
 
 export type FitOptions = {
@@ -218,7 +256,10 @@ export function startFit(container: HTMLElement, doc: Document, options: FitOpti
     // fewer rows: more columns narrow the timeline, which only makes the panel taller, so they still fit).
     // The intermediate writes of a frame are never painted nor seen by a ResizeObserver (it compares the final
     // size with the last one it reported), and the same inputs always end in the same state, so a recomputation
-    // caused by our own final write writes nothing; a settled state costs one measurement.
+    // caused by our own final write ends on the same values. That recomputation is not free: under a state
+    // settled by the fixed-point rule one measurement confirms it, but under a cycle's state it explores the
+    // cycle again (in the 800-825 px band about 7 writes and forced layouts within the frame) before it ends
+    // on the same values, unpainted and unseen by ResizeObserver.
     function compute(): void {
         raf = 0;
         if (stopped) { return; }
@@ -228,25 +269,11 @@ export function startFit(container: HTMLElement, doc: Document, options: FitOpti
         // The attribute switches the panel's layout to the fitted one (the menu stops setting the panel's height);
         // set before the first measurement, in the same frame, so the unfitted layout is never measured or painted.
         if (!container.hasAttribute(FIT_ATTR)) { container.setAttribute(FIT_ATTR, ''); }
-        let current = applied;
-        let settled = false;
-        const seen: Fit[] = [];
-        for (let pass = 0; pass < MAX_PASSES; pass++) {
-            const next = candidate(player, main, current);
-            if (current !== null && sameFit(next.fit, current)) {
-                settled = true;
-                break;
-            }
-            const at = seen.findIndex((f) => sameFit(f, next.fit));
-            if (at >= 0) {
-                const low = lowest(seen.slice(at));
-                if (low !== null && low !== current) { write(low, main.getBoundingClientRect().height); current = low; }
-                break;
-            }
-            seen.push(next.fit);
-            write(next.fit, next.height);
-            current = next.fit;
-        }
+        const result = settleScale(applied, (cur) => candidate(player as Element, main as Element, cur), (fit, height) => {
+            write(fit, height ?? (main as Element).getBoundingClientRect().height);
+        });
+        let current = result.state;
+        const settled = result.settled;
         if (current === null) { return; }
         if (!settled) {
             // A cycle or no convergence: the scale is held, the grid follows the real height until it is stable.
