@@ -302,6 +302,7 @@ export function uninstallKeyGate(win: Window): void {
 /**
  * Whether the copy's player takes this key event as a hotkey: the guards of useHotkeys.ts:85-153,
  * useTrackSelection.ts:20-21 (G) and WorkspacePanelThemed.tsx:388/412 (Esc, Delete). F stays YouTube's.
+ * A is the panel's A-B toggle (patches/index.mjs adds it to useHotkeys.ts; neither YouTube nor the site binds it).
  */
 export function isPanelKey(e: KeyboardEvent): boolean {
     const {key, code, ctrlKey, metaKey, altKey, shiftKey} = e;
@@ -309,7 +310,7 @@ export function isPanelKey(e: KeyboardEvent): boolean {
     if (key === 'ArrowLeft' || key === 'ArrowRight') { return true; }
     if (code === 'KeyF') { return false; }
     if (code === 'KeyB' || code === 'KeyM') { return !ctrlKey && !metaKey && !altKey; }
-    if (code === 'KeyZ' || code === 'KeyS' || code === 'KeyR') { return !ctrlKey && !metaKey && !altKey && !shiftKey; }
+    if (code === 'KeyZ' || code === 'KeyS' || code === 'KeyR' || code === 'KeyA') { return !ctrlKey && !metaKey && !altKey && !shiftKey; }
     if (key === 'g' || key === 'G') { return !ctrlKey && !metaKey && !altKey; }
     return key === 'Escape' || key === 'Delete';
 }

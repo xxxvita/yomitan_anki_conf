@@ -71,8 +71,12 @@ export type YtRailProps = {
 };
 
 const NOTE_MS = 4000;
-/** The copy's hotkeys of these functions (useHotkeys.ts): R is the pill's own toggle. B is not A-B's: it loops the line. */
-const HOTKEY: Partial<Record<MenuId, string>> = {shadow: 'R'};
+/**
+ * The hotkeys of these functions (useHotkeys.ts): R is the pill's own toggle; A is the menu's «A-B» (patched into
+ * useHotkeys.ts, the same handler). B is not A-B's: it loops the line. Toggles show theirs in the tooltip only (the
+ * sheet's row has its switch there); an action row would show its key as a kbd chip.
+ */
+const HOTKEY: Partial<Record<MenuId, string>> = {shadow: 'R', ab: 'A'};
 /** The quick cell of the subtitle mode shows its value (the designer's mono text). */
 const SHORT: Record<SubtitleMode, string> = {l2: 'EN', l2l1: 'EN+RU', hidden: ''};
 
@@ -209,7 +213,7 @@ export function YtRail({
         },
         ab: {
             id: 'ab', kind: MENU_KIND.ab, label: 'A-B', title: abOn ? (t('player.loopOff') || 'A-B повтор: выкл') : (t('player.loopOn') || 'A-B повтор: вкл'),
-            hotkey: null, icon: <MenuIcon.ab />, on: abOn, disabled: typeof onToggleAB !== 'function', run: () => { onToggleAB?.(); }, testId: 'rail-ab',
+            hotkey: typeof onToggleAB === 'function' ? HOTKEY.ab ?? null : null, icon: <MenuIcon.ab />, on: abOn, disabled: typeof onToggleAB !== 'function', run: () => { onToggleAB?.(); }, testId: 'rail-ab',
         },
         shadow: {
             id: 'shadow', kind: MENU_KIND.shadow, label: t('player.shadowLabel') || 'Шадоуинг',

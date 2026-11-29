@@ -104,6 +104,8 @@ describe('isPanelKey (the copy\'s own guards, useHotkeys.ts / useTrackSelection.
         [letter('z'), true], [letter('Z', {shiftKey: true}), false], [letter('z', {ctrlKey: true}), false],
         [letter('s'), true], [letter('s', {ctrlKey: true}), false], [letter('S', {shiftKey: true}), false],
         [letter('r'), true], [letter('r', {ctrlKey: true}), false],
+        // A: the panel's A-B toggle (patched into useHotkeys.ts), plain only.
+        [letter('a'), true], [letter('a', {ctrlKey: true}), false], [letter('a', {metaKey: true}), false], [letter('a', {altKey: true}), false], [letter('A', {shiftKey: true}), false],
         [letter('g'), true], [letter('G', {shiftKey: true}), true], [letter('g', {ctrlKey: true}), false],
         [{key: 'Escape', code: 'Escape'}, true], [{key: 'Delete', code: 'Delete'}, true],
         // F stays YouTube's; keys the copy does not use stay YouTube's.

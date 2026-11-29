@@ -645,11 +645,11 @@ test.describe('flib-youtube offline stand', () => {
         await expect(bar).toHaveAttribute('data-ab-start', String(cue3.start));
         await expect(pill.loop).toHaveAttribute('data-loop-active', 'false');
         await expect(menuControl(page, 'ab')).toHaveAttribute('aria-pressed', 'false');
-        await expect(menuControl(page, 'ab')).toHaveAttribute('title', await pill.loop.getAttribute('title') ?? '');
+        await expect(menuControl(page, 'ab')).toHaveAttribute('title', `${await pill.loop.getAttribute('title') ?? ''} · A`);
         await menuControl(page, 'ab').click();
         await expect(pill.loop).toHaveAttribute('data-loop-active', 'true');
         await expect(menuControl(page, 'ab')).toHaveAttribute('aria-pressed', 'true');
-        await expect(menuControl(page, 'ab')).toHaveAttribute('title', await pill.loop.getAttribute('title') ?? '');
+        await expect(menuControl(page, 'ab')).toHaveAttribute('title', `${await pill.loop.getAttribute('title') ?? ''} · A`);
         await menuControl(page, 'ab').click();
         await expect(pill.loop).toHaveAttribute('data-loop-active', 'false');
         await expect(menuControl(page, 'ab')).toHaveAttribute('aria-pressed', 'false');
@@ -699,6 +699,65 @@ test.describe('flib-youtube offline stand', () => {
         expect(await menuControl(page, 'shadow').isDisabled(), 'menu Шадоуинг disabled exactly when the pill is').toBe(locked);
         await expect(menuControl(page, 'shadow')).toHaveAttribute('title', await pill.shadow.getAttribute('title') ?? '');
         await shot(page, 'menu-row-gone.png');
+    });
+
+    test('key A toggles A-B as the menu\'s «A-B» does, in normal mode and in full screen; not while typing in a field, not with modifiers; YouTube never gets it', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        const loop = page.locator('#flib-yt-root [data-loop-active]');
+        const ab = menuControl(page, 'ab');
+        await page.locator('#flib-yt-root [data-cue]').nth(3).click();
+        const cue3 = /** @type {{cues: Array<{start: number, end: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues[3];
+        await expect(page.locator('#flib-yt-root [data-workspace-bar]')).toHaveAttribute('data-ab-start', String(cue3.start));
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        await page.locator('#below h1').click(); // focus in the page, not in a field
+        const keysBefore = await page.evaluate(() => window.standKeyLog.length);
+
+        // A: on, and the menu's item shows it exactly as after its own click; A again: off.
+        await page.keyboard.press('a');
+        await expect(loop).toHaveAttribute('data-loop-active', 'true');
+        await expect(ab).toHaveAttribute('aria-pressed', 'true');
+        await expect(ab).toHaveAttribute('title', `${await loop.getAttribute('title') ?? ''} · A`);
+        await page.keyboard.press('a');
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        await expect(ab).toHaveAttribute('aria-pressed', 'false');
+        // The menu and the key are one toggle: on by the menu, off by A.
+        await ab.click();
+        await expect(loop).toHaveAttribute('data-loop-active', 'true');
+        await page.locator('#below h1').click();
+        await page.keyboard.press('a');
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        // Plain A never reached the page (the key gate) while the panel is shown.
+        expect(await page.evaluate((n) => window.standKeyLog.slice(n).map((k) => k.key).filter((k) => k === 'a'), keysBefore)).toEqual([]);
+        // With a modifier: not the panel's (the page gets it), the loop stays off.
+        for (const combo of ['Shift+A', 'Alt+a']) {
+            await page.keyboard.press(combo);
+            await page.waitForTimeout(200);
+            await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        }
+
+        // Typing «a» in YouTube's search field: the field gets it, the loop stays off, YouTube gets the key.
+        const search = page.locator('#search');
+        await search.click();
+        await page.keyboard.type('aa');
+        await page.waitForTimeout(300);
+        await expect(search).toHaveValue('aa');
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        await expect(ab).toHaveAttribute('aria-pressed', 'false');
+        await search.fill('');
+
+        // Full screen (YouTube's ⛶): A toggles there too; the copy's row shows the loop.
+        await page.locator('#below h1').click();
+        await page.locator('#movie_player .ytp-fullscreen-button').click();
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs') ?? null)).toBe(true);
+        await expect(loop).toBeVisible();
+        await page.keyboard.press('a');
+        await expect(loop).toHaveAttribute('data-loop-active', 'true');
+        await page.keyboard.press('a');
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
     });
 
     test('normal mode: the plates are over the video in the stage, the timeline track starts right under the player; «Скрыть» shows no plates', async ({stand}) => {

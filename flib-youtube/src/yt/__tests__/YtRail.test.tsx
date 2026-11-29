@@ -89,7 +89,7 @@ describe('YtRail', () => {
             const ab = r.getByTestId('quick-ab');
             expect(ab.className).toMatch(/\bis-on\b/);
             expect(ab.getAttribute('aria-pressed')).toBe('true');
-            expect(ab.title).toBe('A-B повтор: выкл');
+            expect(ab.title).toBe('A-B повтор: выкл · A'); // A is the menu's «A-B» (useHotkeys.ts patch)
             const translate = r.getByTestId('quick-translate') as HTMLButtonElement;
             expect(translate.disabled).toBe(true);
             expect(translate.title).toBe('Переводчик занят — подождите 5 с');
@@ -107,7 +107,7 @@ describe('YtRail', () => {
 
             r.rerender(element({...h, abOn: false, shadowOn: false, translateDisabled: false}));
             expect(ab.className).not.toMatch(/\bis-on\b/);
-            expect(ab.title).toBe('A-B повтор: вкл');
+            expect(ab.title).toBe('A-B повтор: вкл · A');
             expect(translate.title).toBe('Перевести');
             fireEvent.click(translate);
             expect(h.onTranslate).toHaveBeenCalledTimes(1);
@@ -115,6 +115,10 @@ describe('YtRail', () => {
             expect(shadow.disabled).toBe(true);
             expect(shadow.title).not.toMatch(/· R$/);
             expect(shadow.title.length).toBeGreaterThan(0);
+            // No A-B handler: the item is disabled and names no key.
+            r.rerender(element({...h, onToggleAB: undefined}));
+            expect((ab as HTMLButtonElement).disabled).toBe(true);
+            expect(ab.title).toBe('A-B повтор: вкл');
         });
 
         it('the plural label of «Перевести» (an A-B window of several blocks)', () => {
