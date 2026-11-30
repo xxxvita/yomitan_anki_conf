@@ -2302,7 +2302,7 @@ test.describe('flib-youtube offline stand', () => {
             lang: 'en',
             cues: [{seg_index: 11, from_ms: 44900, to_ms: 48800, en: '', ru: 'Попробуйте тот же приём со своим любимым сериалом.'}],
         });
-        await expect.poll(() => stand.ext.evaluate(async () => (await chrome.storage.local.get('flibYoutubeContributed')).flibYoutubeContributed)).toEqual({v: 1, videos: [[VIDEO_A, [44900]]]});
+        await expect.poll(() => stand.ext.evaluate(async () => (await chrome.storage.local.get('flibYoutubeContributed')).flibYoutubeContributed)).toEqual({v: 2, videos: [[VIDEO_A, ['44900:48800']]]});
         // A fresh copy: the corpus still has no RU for cue 11, so the line goes to the background again; it comes from
         // the sentence cache, and the marker keeps it from a second contribution.
         await page.reload();
@@ -2335,6 +2335,10 @@ test.describe('flib-youtube offline stand', () => {
             await expect(page.locator('#flib-yt-root [data-testid="quick-subs"]')).toHaveText('EN+RU');
             await expect.poll(() => contributeRequests(stand).map((r) => r.status)).toEqual([403]);
         }
+        // Nothing positive follows a refused contribution, so a bounded wait: a second POST would be routed (and
+        // recorded) within milliseconds of the second answer.
+        await page.waitForTimeout(1500);
+        expect(contributeRequests(stand)).toHaveLength(1);
         expect(chatRequests(stand)).toBe(2);
         expect(await stand.ext.evaluate(async () => (await chrome.storage.local.get('flibYoutubeContributed')).flibYoutubeContributed)).toBeUndefined();
     });

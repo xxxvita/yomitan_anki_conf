@@ -144,7 +144,6 @@ describe('«Перевести» contributes its RU to the shared subtitle base'
         ['a 12-character videoId', {videoId: `${VIDEO}x`}],
         ['no cues', {cues: void 0}],
         ['cues not parallel to the lines', {cues: press(2).cues.slice(0, 1)}],
-        ['from_ms not below to_ms', {cues: [{seg_index: 0, from_ms: 1000, to_ms: 1000}, press(2).cues[1]]}],
         ['a fractional ms', {cues: [{seg_index: 0, from_ms: 0.5, to_ms: 800}, press(2).cues[1]]}],
         ['a negative seg_index', {cues: [{seg_index: -1, from_ms: 0, to_ms: 800}, press(2).cues[1]]}],
         ['a cue that is no object', {cues: [null, press(2).cues[1]]}],
@@ -220,7 +219,7 @@ describe('«Перевести» contributes its RU to the shared subtitle base'
         await r.service.translateLines(press(1), YT);
         await settle();
         expect(r.bodies()).toHaveLength(2);
-        expect(r.storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 1, videos: [[VIDEO, [0]]]});
+        expect(r.storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 2, videos: [[VIDEO, ['0:800']]]});
     });
 
     test('errors go to the service worker console as a code and a status only: no line, no key', async () => {
@@ -268,7 +267,7 @@ describe('«Перевести» contributes its RU to the shared subtitle base'
         const first = rig({storage});
         await first.service.translateLines(press(2), YT);
         await settle();
-        expect(storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 1, videos: [[VIDEO, [0, 1000]]]});
+        expect(storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 2, videos: [[VIDEO, ['0:800', '1000:1800']]]});
         const restarted = rig({storage});
         await restarted.service.translateLines(press(3), YT);
         await settle();
@@ -288,7 +287,7 @@ describe('«Перевести» contributes its RU to the shared subtitle base'
         // A normal tab's later press does not write the incognito marks either.
         await r.service.translateLines(press(1, 9), YT);
         await settle();
-        expect(r.storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 1, videos: [[VIDEO, [9000]]]});
+        expect(r.storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 2, videos: [[VIDEO, ['9000:9800']]]});
     });
 
     test('a storage read that fails: contributed, marked in memory, the read retried next time', async () => {
@@ -308,8 +307,54 @@ describe('«Перевести» contributes its RU to the shared subtitle base'
         await settle();
         expect(r.bodies()).toHaveLength(2);
         expect(storage.get).toHaveBeenCalledTimes(2);
-        expect(storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 1, videos: [[VIDEO, [4000]]]});
+        expect(storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 2, videos: [[VIDEO, ['4000:4800']]]});
         expect(r.log.mock.calls).toEqual([['[flib-youtube] contribute:', 'storage_read_failed']]);
+    });
+
+    test('a failed first read over a stored marker: the later write keeps what was stored', async () => {
+        const storage = makeStorage();
+        storage.data[FLIB_YT_CONTRIBUTED_KEY] = {v: 2, videos: [['storedVid01', ['100:900']], [VIDEO, ['7000:7800']]]};
+        storage.get.mockRejectedValueOnce(new Error('quota'));
+        const r = rig({storage});
+        await r.service.translateLines(press(1), YT);
+        await settle();
+        expect(storage.set).not.toHaveBeenCalled();
+        // The stored line 7 is not sent again once the read works; line 8 is, and the write keeps the stored marks.
+        await r.service.translateLines(press(2, 7), YT);
+        await settle();
+        expect(r.bodies().map((b) => b.cues.map((c) => c.from_ms))).toEqual([[0], [8000]]);
+        expect(storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 2, videos: [['storedVid01', ['100:900']], [VIDEO, ['7000:7800', '8000:8800']]]});
+    });
+
+    test('a zero-length cue (from_ms >= to_ms) leaves out only its line; the others go', async () => {
+        const r = rig();
+        const cues = [{seg_index: 0, from_ms: 0, to_ms: 800}, {seg_index: 1, from_ms: 1000, to_ms: 1000}, {seg_index: 2, from_ms: 3000, to_ms: 2000}, {seg_index: 3, from_ms: 3000, to_ms: 3800}];
+        const answer = await r.service.translateLines({...press(4), cues}, YT);
+        expect(answer.results).toHaveLength(4);
+        await settle();
+        expect(r.bodies().map((b) => b.cues.map((c) => c.seg_index))).toEqual([[0, 3]]);
+    });
+
+    test('two cues of one press with the same from_ms and different to_ms both go, and both are marked', async () => {
+        const r = rig();
+        const cues = [{seg_index: 0, from_ms: 5000, to_ms: 5400}, {seg_index: 1, from_ms: 5000, to_ms: 6200}];
+        await r.service.translateLines({...press(2), cues}, YT);
+        await settle();
+        expect(r.bodies().map((b) => b.cues.map((c) => c.seg_index))).toEqual([[0, 1]]);
+        expect(r.storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 2, videos: [[VIDEO, ['5000:5400', '5000:6200']]]});
+        await r.service.translateLines({...press(2), cues}, YT);
+        await settle();
+        expect(r.bodies()).toHaveLength(1);
+    });
+
+    test('a synchronous throw of contribute does not reach the translate answer', async () => {
+        const service = new FlibYoutubeTranslate({
+            translate: async (key) => `RU:${key}`,
+            isEnabled: () => true,
+            contribute: /** @type {import('../ext/js/background/flib-youtube-translate.js').ContributeFn} */ (/** @type {unknown} */ (() => { throw new Error('sync'); })),
+        });
+        expect(await service.translateLines(press(1), YT)).toEqual({results: [{ru: 'RU:Line 0.'}]});
+        await settle();
     });
 });
 
@@ -323,28 +368,47 @@ describe('FlibYoutubeContribute marker bounds', () => {
             await c.contribute(id(i), [{seg_index: 0, from_ms: 0, to_ms: 10, ru: 'x'}], {persist: true});
         }
         await settle();
-        const stored = /** @type {{videos: Array<[string, number[]]>}} */ (storage.data[FLIB_YT_CONTRIBUTED_KEY]);
+        const stored = /** @type {{videos: Array<[string, string[]]>}} */ (storage.data[FLIB_YT_CONTRIBUTED_KEY]);
         expect(stored.videos).toHaveLength(FLIB_YT_CONTRIBUTED_MAX_VIDEOS);
         expect(stored.videos[0][0]).toBe(id(1));
         expect(stored.videos.at(-1)?.[0]).toBe(id(FLIB_YT_CONTRIBUTED_MAX_VIDEOS));
         const many = Array.from({length: FLIB_YT_CONTRIBUTED_MAX_MARKS + 5}, (_, i) => ({seg_index: i, from_ms: i * 10, to_ms: i * 10 + 5, ru: 'x'}));
         await c.contribute(id(1), many, {persist: true});
         await settle();
-        const after = /** @type {{videos: Array<[string, number[]]>}} */ (storage.data[FLIB_YT_CONTRIBUTED_KEY]);
+        const after = /** @type {{videos: Array<[string, string[]]>}} */ (storage.data[FLIB_YT_CONTRIBUTED_KEY]);
         const marks = after.videos.at(-1)?.[1] ?? [];
         expect(after.videos.at(-1)?.[0]).toBe(id(1));
         expect(marks).toHaveLength(FLIB_YT_CONTRIBUTED_MAX_MARKS);
-        expect(marks.includes(0)).toBe(false);
-        expect(marks.at(-1)).toBe((FLIB_YT_CONTRIBUTED_MAX_MARKS + 4) * 10);
+        expect(marks.includes('0:5')).toBe(false);
+        expect(marks.at(-1)).toBe(`${(FLIB_YT_CONTRIBUTED_MAX_MARKS + 4) * 10}:${(FLIB_YT_CONTRIBUTED_MAX_MARKS + 4) * 10 + 5}`);
     });
 
     test('a malformed stored marker is ignored, not trusted', async () => {
         const storage = makeStorage();
-        storage.data[FLIB_YT_CONTRIBUTED_KEY] = {v: 1, videos: [['bad', [0]], [VIDEO, ['0', -1, 1.5]], 'x', [VIDEO, [5]]]};
+        storage.data[FLIB_YT_CONTRIBUTED_KEY] = {v: 2, videos: [['bad', ['0:10']], [VIDEO, [0, '-1:5', '1.5', 'a:b']], 'x', [VIDEO, ['5:10']]]};
         const post = vi.fn(async () => {});
         const c = new FlibYoutubeContribute({post, storage, log: {log: vi.fn()}});
         await c.contribute(VIDEO, [{seg_index: 0, from_ms: 0, to_ms: 10, ru: 'x'}, {seg_index: 1, from_ms: 5, to_ms: 10, ru: 'y'}], {persist: true});
         expect(post).toHaveBeenCalledTimes(1);
         expect(/** @type {Array<Array<unknown>>} */ (post.mock.calls)[0][1]).toEqual([{seg_index: 0, from_ms: 0, to_ms: 10, ru: 'x'}]);
+    });
+
+    test('a marker of an unknown version is ignored', async () => {
+        const storage = makeStorage();
+        storage.data[FLIB_YT_CONTRIBUTED_KEY] = {v: 3, videos: [[VIDEO, ['0:10']]]};
+        const post = vi.fn(async () => {});
+        await new FlibYoutubeContribute({post, storage, log: {log: vi.fn()}}).contribute(VIDEO, [{seg_index: 0, from_ms: 0, to_ms: 10, ru: 'x'}], {persist: true});
+        expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    test('a v1 marker (from_ms numbers, the first format) is read: its lines are not sent again; the write is v2 and keeps them', async () => {
+        const storage = makeStorage();
+        storage.data[FLIB_YT_CONTRIBUTED_KEY] = {v: 1, videos: [[VIDEO, [0, 1000]]]};
+        const post = vi.fn(async () => {});
+        const c = new FlibYoutubeContribute({post, storage, log: {log: vi.fn()}});
+        await c.contribute(VIDEO, [{seg_index: 0, from_ms: 0, to_ms: 800, ru: 'x'}, {seg_index: 1, from_ms: 1000, to_ms: 1800, ru: 'y'}, {seg_index: 2, from_ms: 2000, to_ms: 2800, ru: 'z'}], {persist: true});
+        await settle();
+        expect(/** @type {Array<Array<unknown>>} */ (post.mock.calls)[0][1]).toEqual([{seg_index: 2, from_ms: 2000, to_ms: 2800, ru: 'z'}]);
+        expect(storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 2, videos: [[VIDEO, ['0', '1000', '2000:2800']]]});
     });
 });

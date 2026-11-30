@@ -24,9 +24,10 @@ import {getFlibErrorCode} from '../comm/flib-gateway-client.js';
  *
  * Правила:
  * - одна отправка на нажатие; странице не мешает: FlibYoutubeTranslate не ждёт её;
- * - на шлюзе нет дедупликации (каждый вызов — новый прогон), поэтому строка видео (`videoId:from_ms`) уходит
- *   не больше одного раза: отметка после 202, а пока запрос идёт — набор `_inFlight` (два нажатия по тем же
- *   строкам не отправят их дважды);
+ * - на шлюзе нет дедупликации (каждый вызов — новый прогон), поэтому строка видео (`videoId` + `from_ms:to_ms`
+ *   её реплики EN-дорожки) уходит, как правило, один раз: отметка после 202, а пока запрос идёт — набор
+ *   `_inFlight` (два нажатия по тем же строкам не отправят их дважды). Повтор возможен после вытеснения
+ *   отметки, если service worker умер до записи, и между жизнями service worker'а в инкогнито;
  * - 403 (ключу не разрешено) или 404 (ось выключена) — до перезапуска service worker'а больше не отправляем
  *   (`_stopped`, в памяти); 503/500/сеть — без повтора и без отметки: следующее нажатие той же строки
  *   может её отправить;
@@ -34,14 +35,16 @@ import {getFlibErrorCode} from '../comm/flib-gateway-client.js';
  *   log.warn: предупреждение зажгло бы значок расширения, а 403 у ключа без права — обычное дело.
  *
  * Отметки (state, полностью):
- * - `_persisted`: videoId -> from_ms отправленных строк; зеркало chrome.storage.local
- *   `FLIB_YT_CONTRIBUTED_KEY` = {v: 1, videos: [[videoId, [from_ms, ...]], ...]}, видео от давнего к свежему.
+ * - `_persisted`: videoId -> отметки `from_ms:to_ms` отправленных строк; зеркало chrome.storage.local
+ *   `FLIB_YT_CONTRIBUTED_KEY` = {v: 2, videos: [[videoId, ['from_ms:to_ms', ...]], ...]}, видео от давнего к
+ *   свежему. Формат v1 (отметки — числа from_ms) читается: такая отметка — `'from_ms'` и закрывает любую строку
+ *   с этим from_ms (так она и писалась); пишется всегда v2.
  *   Потолок FLIB_YT_CONTRIBUTED_MAX_VIDEOS видео (вытесняется то, куда дольше всего не вносили) и
  *   FLIB_YT_CONTRIBUTED_MAX_MARKS отметок на видео (вытесняются самые старые). Хранилище читается один раз за
  *   жизнь service worker'а; сбой чтения — повторить при следующем вкладе, а отметки этого — в память;
  * - `_memoryOnly`: то же, только в памяти — вклады из инкогнито (как кэш предложений, mayUseSentenceCache) и
  *   вклады, когда хранилище не прочиталось. В хранилище не пишется никогда; те же потолки;
- * - `_inFlight`: `videoId:from_ms` строк, чей запрос идёт;
+ * - `_inFlight`: `videoId:from_ms:to_ms` строк, чей запрос идёт;
  * - `_stopped`: был 403/404.
  * Проверка «уже вносили» смотрит обе карты.
  */
@@ -55,11 +58,29 @@ export const FLIB_YT_CONTRIBUTED_MAX_VIDEOS = 50;
 /** Marks kept per video; the oldest are evicted (an evicted line could be sent once more). */
 export const FLIB_YT_CONTRIBUTED_MAX_MARKS = 2000;
 
-const STORED_VERSION = 1;
+const STORED_VERSION = 2;
 const STORED_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+/** A v2 mark: `from_ms:to_ms`, or `from_ms` alone (read from v1). */
+const STORED_MARK = /^\d{1,15}(?::\d{1,15})?$/;
 
 /** @typedef {{seg_index: number, from_ms: number, to_ms: number, ru: string}} ContributionCue */
-/** @typedef {Map<string, Set<number>>} Marks */
+/** @typedef {Map<string, Set<string>>} Marks */
+
+/**
+ * @param {ContributionCue} cue
+ * @returns {string}
+ */
+const markOf = (cue) => `${cue.from_ms}:${cue.to_ms}`;
+
+/**
+ * @param {unknown} value A v1 mark (a from_ms number) or a v2 one (a string).
+ * @param {unknown} version
+ * @returns {?string}
+ */
+function readMark(value, version) {
+    if (version === 1) { return Number.isSafeInteger(value) && /** @type {number} */ (value) >= 0 ? String(value) : null; }
+    return typeof value === 'string' && STORED_MARK.test(value) ? value : null;
+}
 
 /**
  * @typedef {object} ContributeStorage
@@ -76,10 +97,16 @@ function parseStored(value) {
     const marks = new Map();
     if (typeof value !== 'object' || value === null) { return marks; }
     const {v, videos} = /** @type {{v?: unknown, videos?: unknown}} */ (value);
-    if (v !== STORED_VERSION || !Array.isArray(videos)) { return marks; }
+    if ((v !== 1 && v !== STORED_VERSION) || !Array.isArray(videos)) { return marks; }
     for (const entry of videos.slice(-FLIB_YT_CONTRIBUTED_MAX_VIDEOS)) {
         if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !STORED_VIDEO_ID.test(entry[0]) || !Array.isArray(entry[1])) { continue; }
-        const set = new Set(/** @type {unknown[]} */ (entry[1]).filter((ms) => Number.isSafeInteger(ms) && /** @type {number} */ (ms) >= 0).slice(-FLIB_YT_CONTRIBUTED_MAX_MARKS).map(Number));
+        /** @type {string[]} */
+        const list = [];
+        for (const item of /** @type {unknown[]} */ (entry[1])) {
+            const mark = readMark(item, v);
+            if (mark !== null) { list.push(mark); }
+        }
+        const set = new Set(list.slice(-FLIB_YT_CONTRIBUTED_MAX_MARKS));
         if (set.size > 0) {
             marks.delete(entry[0]);
             marks.set(entry[0], set);
@@ -92,13 +119,13 @@ function parseStored(value) {
  * Adds marks, moving the video to the fresh end and evicting past the caps.
  * @param {Marks} marks
  * @param {string} videoId
- * @param {number[]} fromMs
+ * @param {string[]} added
  */
-function addMarks(marks, videoId, fromMs) {
+function addMarks(marks, videoId, added) {
     const set = marks.get(videoId) ?? new Set();
     marks.delete(videoId);
-    for (const ms of fromMs) { set.add(ms); }
-    while (set.size > FLIB_YT_CONTRIBUTED_MAX_MARKS) { set.delete(/** @type {number} */ (set.values().next().value)); }
+    for (const mark of added) { set.add(mark); }
+    while (set.size > FLIB_YT_CONTRIBUTED_MAX_MARKS) { set.delete(/** @type {string} */ (set.values().next().value)); }
     marks.set(videoId, set);
     while (marks.size > FLIB_YT_CONTRIBUTED_MAX_VIDEOS) { marks.delete(/** @type {string} */ (marks.keys().next().value)); }
 }
@@ -146,8 +173,8 @@ export class FlibYoutubeContribute {
         /** @type {string[]} */
         const reserved = [];
         for (const cue of cues) {
-            const key = `${videoId}:${cue.from_ms}`;
-            if (this._inFlight.has(key) || this._isMarked(videoId, cue.from_ms)) { continue; }
+            const key = `${videoId}:${markOf(cue)}`;
+            if (this._inFlight.has(key) || this._isMarked(videoId, cue)) { continue; }
             this._inFlight.add(key);
             reserved.push(key);
             fresh.push(cue);
@@ -155,7 +182,7 @@ export class FlibYoutubeContribute {
         if (fresh.length === 0) { return; }
         try {
             const loaded = await this._load();
-            const toSend = fresh.filter((cue) => !this._isMarked(videoId, cue.from_ms));
+            const toSend = fresh.filter((cue) => !this._isMarked(videoId, cue));
             if (toSend.length === 0 || this._stopped) { return; }
             try {
                 await this._post(videoId, toSend);
@@ -167,12 +194,12 @@ export class FlibYoutubeContribute {
                 this._log.log('[flib-youtube] contribute:', code, status);
                 return;
             }
-            const fromMs = toSend.map((cue) => cue.from_ms);
+            const sent = toSend.map(markOf);
             if (persist && loaded) {
-                addMarks(this._persisted, videoId, fromMs);
+                addMarks(this._persisted, videoId, sent);
                 this._save();
             } else {
-                addMarks(this._memoryOnly, videoId, fromMs);
+                addMarks(this._memoryOnly, videoId, sent);
             }
         } finally {
             for (const key of reserved) { this._inFlight.delete(key); }
@@ -180,12 +207,19 @@ export class FlibYoutubeContribute {
     }
 
     /**
+     * Sent before: its `from_ms:to_ms`, or its `from_ms` alone (a v1 mark).
      * @param {string} videoId
-     * @param {number} fromMs
+     * @param {ContributionCue} cue
      * @returns {boolean}
      */
-    _isMarked(videoId, fromMs) {
-        return this._persisted.get(videoId)?.has(fromMs) === true || this._memoryOnly.get(videoId)?.has(fromMs) === true;
+    _isMarked(videoId, cue) {
+        const mark = markOf(cue);
+        const legacy = String(cue.from_ms);
+        for (const marks of [this._persisted, this._memoryOnly]) {
+            const set = marks.get(videoId);
+            if (set !== void 0 && (set.has(mark) || set.has(legacy))) { return true; }
+        }
+        return false;
     }
 
     /**

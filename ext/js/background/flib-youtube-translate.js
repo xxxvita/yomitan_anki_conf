@@ -41,8 +41,9 @@ import {isYoutubeSender} from './flib-youtube-proxy.js';
  * Вклад в общую базу субтитров (решение владельца 2026-11-30): если страница прислала `videoId` и `cues`
  * (тайминги реплик EN-дорожки, параллельно `lines`), строки, получившие RU в этом нажатии (из кэша
  * предложений тоже), уходят на шлюз одним запросом (FlibYoutubeContribute). Ответ странице его не ждёт и от
- * него не зависит; негодные `videoId`/`cues` — без вклада, перевод идёт как обычно. Отметки — в памяти, если
- * кэш предложений нельзя (инкогнито, mayUseSentenceCache).
+ * него не зависит. Негодный `videoId`, `cues` не той длины или не целые числа — без вклада вовсе; реплика
+ * нулевой длины (from_ms >= to_ms) — без своей строки, остальные идут; перевод идёт как обычно. Отметки — в
+ * памяти, если кэш предложений нельзя (инкогнито, mayUseSentenceCache).
  */
 
 /** At most this many lines per call. */
@@ -66,21 +67,23 @@ function isNonNegativeInteger(value) {
 }
 
 /**
- * The contribution part of the params: an 11-character video id and one timing per line. Anything else: null.
+ * The contribution part of the params: an 11-character video id and one timing of non-negative integers per line;
+ * anything else: null (no contribution). A timing with from_ms >= to_ms (a zero-length cue after rounding) is null
+ * in `cues`: its line is left out, the others go.
  * @param {{videoId?: unknown, cues?: unknown}} params
  * @param {number} lineCount
- * @returns {?{videoId: string, cues: CueTiming[]}}
+ * @returns {?{videoId: string, cues: Array<?CueTiming>}}
  */
 function readContribution(params, lineCount) {
     const {videoId, cues} = params;
     if (typeof videoId !== 'string' || !VIDEO_ID_PATTERN.test(videoId) || !Array.isArray(cues) || cues.length !== lineCount) { return null; }
-    /** @type {CueTiming[]} */
+    /** @type {Array<?CueTiming>} */
     const timings = [];
     for (const cue of /** @type {unknown[]} */ (cues)) {
         if (typeof cue !== 'object' || cue === null) { return null; }
         const {seg_index: segIndex, from_ms: fromMs, to_ms: toMs} = /** @type {Record<string, unknown>} */ (cue);
-        if (!isNonNegativeInteger(segIndex) || !isNonNegativeInteger(fromMs) || !isNonNegativeInteger(toMs) || fromMs >= toMs) { return null; }
-        timings.push({seg_index: segIndex, from_ms: fromMs, to_ms: toMs});
+        if (!isNonNegativeInteger(segIndex) || !isNonNegativeInteger(fromMs) || !isNonNegativeInteger(toMs)) { return null; }
+        timings.push(fromMs < toMs ? {seg_index: segIndex, from_ms: fromMs, to_ms: toMs} : null);
     }
     return {videoId, cues: timings};
 }
@@ -122,12 +125,16 @@ export class FlibYoutubeTranslate {
             const cues = [];
             for (let i = 0; i < answer.results.length; ++i) {
                 const result = answer.results[i];
+                const timing = contribution.cues[i];
                 const ru = 'ru' in result && typeof result.ru === 'string' ? result.ru.trim() : '';
-                if (ru !== '') { cues.push({...contribution.cues[i], ru}); }
+                if (timing !== null && ru !== '') { cues.push({...timing, ru}); }
             }
             if (cues.length > 0) {
-                // Not awaited: the answer goes to the page first and does not depend on the contribution.
-                void this._contribute(contribution.videoId, cues, {persist: mayUseSentenceCache(true, sender)}).catch(() => {});
+                // Not awaited: the answer goes to the page first and does not depend on the contribution. Started in a
+                // microtask, so even a synchronous throw of `contribute` cannot reach the answer.
+                const {videoId} = contribution;
+                const persist = mayUseSentenceCache(true, sender);
+                void Promise.resolve().then(async () => await this._contribute(videoId, cues, {persist})).catch(() => {});
             }
         }
         return answer;
