@@ -32,13 +32,17 @@
 // ok, `wanted` / `sent` / `stop`, from which ytTranslateNote() makes the one toast of an incomplete translation.
 // Every text, the copy's busy toasts included, is ytTranslateText() in the copy's locale (menu-text.ts).
 //
+// The shared subtitle base (owner 2026-11-30): with the lines go the video id and each line's cue in the parsed EN
+// track (contributionOf); the background then contributes the RU it translated to the gateway, so the next subtitle
+// fetch shows it for everyone. The EN track's own timings, never re-derived ones: the gateway attaches RU by overlap.
+//
 // Why a press failed also goes to the page's console, as a code only (never a subtitle line):
 // `[flib-youtube] translate: <stop code | error name>` (spec «Клавиша A и понятные ошибки перевода» item 2).
 import {getLocale} from 'flib-site/player/i18n';
 import {menuText, type MenuText} from './menu-text';
-import {getTranslateLines, NO_REPLY_ERROR, subtitlesOf, type SubtitleCue} from './translate-store';
+import {getTranslateLines, NO_REPLY_ERROR, subtitlesOf, type SubtitleCue, type TranslateContribution} from './translate-store';
 
-export {installTranslateLines, rememberSubtitles, type SubtitleCue, type TranslateDeps, type TranslateLinesAnswer} from './translate-store';
+export {installTranslateLines, rememberSubtitles, type SubtitleCue, type TranslateContribution, type TranslateDeps, type TranslateLinesAnswer} from './translate-store';
 
 export interface TranslateRespCue {
     en: string;
@@ -208,6 +212,20 @@ export function ytTranslateNote(res: unknown, truncatedCount: number): string | 
 }
 
 /**
+ * The contribution of the lines sent: `seg_index` is the cue's index in the parsed EN track (`cues`, the array of
+ * subtitlesOf), the times its own start and end in whole ms.
+ * @param videoId
+ * @param cues subtitlesOf(videoId).
+ * @param sent Cues of `cues` (the same objects), in the order of the lines.
+ */
+export function contributionOf(videoId: string, cues: readonly SubtitleCue[], sent: readonly SubtitleCue[]): TranslateContribution {
+    return {
+        videoId,
+        cues: sent.map((c) => ({seg_index: cues.indexOf(c), from_ms: Math.round(c.start * 1000), to_ms: Math.round(c.end * 1000)})),
+    };
+}
+
+/**
  * The copy's entry point (player/translate-api.ts), same signature.
  * @param videoId
  * @param fromMs
@@ -225,7 +243,7 @@ export async function translateWindow(videoId: string, fromMs: number, toMs: num
     const sent = lines.slice(0, MAX_LINES);
     let answer: unknown;
     try {
-        answer = await call.translateLines(sent.map((l) => l.text_en));
+        answer = await call.translateLines(sent.map((l) => l.text_en), contributionOf(videoId, cues, sent));
     } catch (error) {
         if (isNoReplyError(error)) {
             warnCode('no_reply');

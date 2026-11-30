@@ -34,7 +34,7 @@ const YT = /** @type {Sender} */ ({url: 'https://www.youtube.com/watch?v=abc', t
  */
 function make(translate = async (key) => `RU:${key}`, enabled = true) {
     const fn = vi.fn(translate);
-    return {fn, service: new FlibYoutubeTranslate({translate: fn, isEnabled: () => enabled})};
+    return {fn, service: new FlibYoutubeTranslate({translate: fn, isEnabled: () => enabled, contribute: async () => {}})};
 }
 
 describe('flibYoutubeTranslateLines', () => {

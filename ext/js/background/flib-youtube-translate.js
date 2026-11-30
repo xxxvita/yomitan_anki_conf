@@ -15,8 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import {getFlibErrorCode} from '../comm/flib-gateway-client.js';
+import {getFlibErrorCode, VIDEO_ID_PATTERN} from '../comm/flib-gateway-client.js';
 import {FLIB_SENTENCE_MAX_CHARS, normalizeSentenceKey} from '../data/flib-pos.js';
+import {mayUseSentenceCache} from './flib-sentence-cache-policy.js';
 import {isYoutubeSender} from './flib-youtube-proxy.js';
 
 /*
@@ -36,6 +37,12 @@ import {isYoutubeSender} from './flib-youtube-proxy.js';
  *   следующей строке, а каждая попытка может стоить денег.
  * Странице уходят только переводы и коды ошибок; у отказа 403 ещё `stopStatus: 403` — по нему страница
  * отличает «перевод не входит в ключ» (код тогда — причина из тела 403) от прочих кодов.
+ *
+ * Вклад в общую базу субтитров (решение владельца 2026-11-30): если страница прислала `videoId` и `cues`
+ * (тайминги реплик EN-дорожки, параллельно `lines`), строки, получившие RU в этом нажатии (из кэша
+ * предложений тоже), уходят на шлюз одним запросом (FlibYoutubeContribute). Ответ странице его не ждёт и от
+ * него не зависит; негодные `videoId`/`cues` — без вклада, перевод идёт как обычно. Отметки — в памяти, если
+ * кэш предложений нельзя (инкогнито, mayUseSentenceCache).
  */
 
 /** At most this many lines per call. */
@@ -46,21 +53,55 @@ const LINE_ERRORS = new Set(['llm_bad_answer']);
 
 /** @typedef {{ru: string} | {error: string}} LineResult */
 /** @typedef {{results: LineResult[], stopCode?: string, retryAfterSec?: number, stopStatus?: number}} TranslateLinesAnswer */
+/** @typedef {{seg_index: number, from_ms: number, to_ms: number}} CueTiming */
+/** @typedef {import('./flib-youtube-contribute.js').ContributionCue} ContributionCue */
+/** @typedef {(videoId: string, cues: ContributionCue[], options: {persist: boolean}) => Promise<void>} ContributeFn */
+
+/**
+ * @param {unknown} value
+ * @returns {value is number}
+ */
+function isNonNegativeInteger(value) {
+    return Number.isSafeInteger(value) && /** @type {number} */ (value) >= 0;
+}
+
+/**
+ * The contribution part of the params: an 11-character video id and one timing per line. Anything else: null.
+ * @param {{videoId?: unknown, cues?: unknown}} params
+ * @param {number} lineCount
+ * @returns {?{videoId: string, cues: CueTiming[]}}
+ */
+function readContribution(params, lineCount) {
+    const {videoId, cues} = params;
+    if (typeof videoId !== 'string' || !VIDEO_ID_PATTERN.test(videoId) || !Array.isArray(cues) || cues.length !== lineCount) { return null; }
+    /** @type {CueTiming[]} */
+    const timings = [];
+    for (const cue of /** @type {unknown[]} */ (cues)) {
+        if (typeof cue !== 'object' || cue === null) { return null; }
+        const {seg_index: segIndex, from_ms: fromMs, to_ms: toMs} = /** @type {Record<string, unknown>} */ (cue);
+        if (!isNonNegativeInteger(segIndex) || !isNonNegativeInteger(fromMs) || !isNonNegativeInteger(toMs) || fromMs >= toMs) { return null; }
+        timings.push({seg_index: segIndex, from_ms: fromMs, to_ms: toMs});
+    }
+    return {videoId, cues: timings};
+}
 
 export class FlibYoutubeTranslate {
     /**
-     * @param {{translate: (key: string, sender: chrome.runtime.MessageSender) => Promise<string>, isEnabled: () => boolean}} details
-     *   `translate`: one normalized line through the sentence cache and the gateway (Backend._translateSentenceCached).
+     * @param {{translate: (key: string, sender: chrome.runtime.MessageSender) => Promise<string>, isEnabled: () => boolean, contribute: ContributeFn}} details
+     *   `translate`: one normalized line through the sentence cache and the gateway (Backend._translateSentenceCached);
+     *   `contribute`: FlibYoutubeContribute.contribute (never rejects; not awaited).
      */
-    constructor({translate, isEnabled}) {
+    constructor({translate, isEnabled, contribute}) {
         /** @type {(key: string, sender: chrome.runtime.MessageSender) => Promise<string>} */
         this._translate = translate;
         /** @type {() => boolean} */
         this._isEnabled = isEnabled;
+        /** @type {ContributeFn} */
+        this._contribute = contribute;
     }
 
     /**
-     * @param {unknown} params `{lines: string[]}`
+     * @param {unknown} params `{lines: string[], videoId?: string, cues?: Array<{seg_index, from_ms, to_ms}>}`
      * @param {chrome.runtime.MessageSender} sender
      * @returns {Promise<TranslateLinesAnswer>}
      * @throws {Error} The beta is off, the sender is not youtube.com, or the lines are not an array of at most
@@ -69,13 +110,38 @@ export class FlibYoutubeTranslate {
     async translateLines(params, sender) {
         if (!this._isEnabled()) { throw new Error('flibYoutubeTranslateLines: the beta is off'); }
         if (!isYoutubeSender(sender?.url)) { throw new Error('flibYoutubeTranslateLines: sender is not https://www.youtube.com'); }
-        const lines = /** @type {{lines?: unknown}} */ (params ?? {}).lines;
+        const record = /** @type {{lines?: unknown, videoId?: unknown, cues?: unknown}} */ (params ?? {});
+        const lines = record.lines;
         if (!Array.isArray(lines) || lines.length > FLIB_YOUTUBE_TRANSLATE_MAX_LINES || !lines.every((l) => typeof l === 'string')) {
             throw new Error(`flibYoutubeTranslateLines: lines must be at most ${FLIB_YOUTUBE_TRANSLATE_MAX_LINES} strings`);
         }
+        const contribution = readContribution(record, lines.length);
+        const answer = await this._translateAll(/** @type {string[]} */ (lines), sender);
+        if (contribution !== null) {
+            /** @type {ContributionCue[]} */
+            const cues = [];
+            for (let i = 0; i < answer.results.length; ++i) {
+                const result = answer.results[i];
+                const ru = 'ru' in result && typeof result.ru === 'string' ? result.ru.trim() : '';
+                if (ru !== '') { cues.push({...contribution.cues[i], ru}); }
+            }
+            if (cues.length > 0) {
+                // Not awaited: the answer goes to the page first and does not depend on the contribution.
+                void this._contribute(contribution.videoId, cues, {persist: mayUseSentenceCache(true, sender)}).catch(() => {});
+            }
+        }
+        return answer;
+    }
+
+    /**
+     * @param {string[]} lines
+     * @param {chrome.runtime.MessageSender} sender
+     * @returns {Promise<TranslateLinesAnswer>}
+     */
+    async _translateAll(lines, sender) {
         /** @type {LineResult[]} */
         const results = [];
-        for (const line of /** @type {string[]} */ (lines)) {
+        for (const line of lines) {
             const key = normalizeSentenceKey(line);
             if (key === '') {
                 results.push({error: 'flib_word_empty'});

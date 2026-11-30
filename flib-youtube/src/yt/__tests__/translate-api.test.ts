@@ -16,7 +16,7 @@
  */
 import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from 'vitest';
 import {NO_REPLY_ERROR} from '../translate-store';
-import {MAX_LINES, installTranslateLines, isNoReplyError, linesInWindow, mapAnswer, rememberSubtitles, translateWindow, ytTranslateNote, ytTranslateText, type SubtitleCue} from '../translate-api';
+import {MAX_LINES, contributionOf, installTranslateLines, isNoReplyError, linesInWindow, mapAnswer, rememberSubtitles, translateWindow, ytTranslateNote, ytTranslateText, type SubtitleCue} from '../translate-api';
 
 const cue = (start: number, end: number, en: string, ru = ''): SubtitleCue => ({start, end, text_en: en, text_ru: ru});
 const LINES = [cue(1, 2, 'One.'), cue(2.5, 4, 'Two.'), cue(4.5, 6, 'Three.')];
@@ -156,7 +156,28 @@ describe('translateWindow', () => {
         const translateLines = vi.fn(async () => ({results: [{ru: 'Раз.'}]}));
         installTranslateLines({translateLines});
         expect(await translateWindow('vidAAAAAAAA', 1000, 4000)).toEqual({status: 'ok', source: 'gpt', wanted: 1, sent: 1, cues: [{en: 'One.', ru: 'Раз.', start: 1, end: 2}]});
-        expect(translateLines).toHaveBeenCalledWith(['One.']);
+        // With the contribution: the video and the line's cue in the parsed EN track (index, ms).
+        expect(translateLines).toHaveBeenCalledWith(['One.'], {videoId: 'vidAAAAAAAA', cues: [{seg_index: 0, from_ms: 1000, to_ms: 2000}]});
+    });
+
+    it('the contribution: seg_index is the cue\'s index in the parsed EN track, times its own start and end in whole ms, parallel to the lines', async () => {
+        rememberSubtitles('GET', '/api/youtube/subtitles?v=vidGGGGGGGG', 200, JSON.stringify({cues: [
+            {start: 0.5, end: 1, text_en: 'Has RU.', text_ru: 'Есть.'},
+            {start: 'bad', end: 1, text_en: 'Dropped by the parser.'},
+            {start: 1.0004, end: 2.4996, text_en: 'One.', text_ru: ''},
+            {start: 2.5, end: 3, text_en: '  ', text_ru: ''},
+            {start: 3.25, end: 3.75, text_en: 'Two.', text_ru: ''},
+        ]}));
+        const translateLines = vi.fn(async (lines: string[]) => ({results: lines.map(() => ({ru: 'x'}))}));
+        installTranslateLines({translateLines});
+        await translateWindow('vidGGGGGGGG', 500, 3750);
+        expect(translateLines).toHaveBeenCalledWith(['One.', 'Two.'], {videoId: 'vidGGGGGGGG', cues: [{seg_index: 1, from_ms: 1000, to_ms: 2500}, {seg_index: 3, from_ms: 3250, to_ms: 3750}]});
+    });
+
+    it('contributionOf: the same cue objects of the track; at most the lines sent', () => {
+        const track = [cue(0, 1, 'A'), cue(1, 2, 'B'), cue(2, 3, 'C')];
+        expect(contributionOf('vidHHHHHHHH', track, [track[2], track[0]])).toEqual({videoId: 'vidHHHHHHHH', cues: [{seg_index: 2, from_ms: 2000, to_ms: 3000}, {seg_index: 0, from_ms: 0, to_ms: 1000}]});
+        expect(contributionOf('vidHHHHHHHH', track, [])).toEqual({videoId: 'vidHHHHHHHH', cues: []});
     });
 
     it('only GET 200 answers of /api/youtube/subtitles are kept', async () => {

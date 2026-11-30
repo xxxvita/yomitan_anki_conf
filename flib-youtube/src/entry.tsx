@@ -190,7 +190,9 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
     // «Мой маршрут» of the left menu (yt/YtRail.tsx): the route is read by the background.
     // «Перевести» of the copy (swapped player/translate-api.ts): the lines are translated by the background with the
     // personal key (flibYoutubeTranslateLines). An answer after a stop is dropped by the copy (unmounted).
-    installTranslateLines({translateLines: async (lines) => await call(send, 'flibYoutubeTranslateLines', {lines}) as TranslateLinesAnswer});
+    // With the contribution (video id and EN-track timings), the background also adds the translated RU to the
+    // gateway's shared subtitle base, after it has answered.
+    installTranslateLines({translateLines: async (lines, contribution) => await call(send, 'flibYoutubeTranslateLines', {lines, ...contribution}) as TranslateLinesAnswer});
     installMyRoute({
         get currentVideoId() { return videoIdOf(win.location); },
         fetchClip: async () => await call(send, 'flibYoutubeRouteClip') as RouteClipAnswer,

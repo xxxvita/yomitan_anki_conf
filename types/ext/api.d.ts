@@ -602,7 +602,11 @@ type ApiSurface = {
         return: {kind: 'clip', videoId: string} | {kind: 'site'} | {kind: 'error'};
     };
     flibYoutubeTranslateLines: {
-        params: {lines: string[]};
+        /**
+         * `videoId` + `cues` (one EN-track timing per line, integers, from_ms < to_ms): the lines translated by this
+         * call are contributed to the gateway's shared subtitle base; missing or invalid — no contribution.
+         */
+        params: {lines: string[], videoId?: string, cues?: Array<{seg_index: number, from_ms: number, to_ms: number}>};
         return: {results: Array<{ru: string} | {error: string}>, stopCode?: string, retryAfterSec?: number, stopStatus?: number};
     };
     flibYoutubeStorageGetAll: {

@@ -175,8 +175,35 @@ async function serveChat(route) {
 }
 
 /**
+ * How the stand's gateway answers `POST /v1/youtube/subtitles/contribute` (the background's contribution of the RU
+ * «Перевести» made): ok — 202 approved; forbidden — 403, a key without allow_subtitle_enrichment.
+ * @typedef {'ok' | 'forbidden'} ContributeScenario
+ */
+/** @type {ContributeScenario} */
+let contributeScenario = 'ok';
+
+/**
+ * @param {ContributeScenario} scenario
+ */
+export function setContributeScenario(scenario) { contributeScenario = scenario; }
+
+/**
+ * @param {import('@playwright/test').Route} route
+ * @returns {Promise<number>}
+ */
+async function serveContribute(route) {
+    const authorized = /^Bearer \S+$/.test(route.request().headers().authorization ?? '');
+    const [status, body] = !authorized ?
+        [401, {error: 'unauthorized'}] :
+        (contributeScenario === 'forbidden' ? [403, {error: 'subtitle enrichment not permitted for this key'}] : [202, {run_id: 'stand-run', status: 'approved', lines: 1}]);
+    await route.fulfill({status, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    return status;
+}
+
+/**
  * https://cache.flib.club/*: the Flib gateway, only what the panel's background asks for with the personal key:
- * `GET /v1/route/state` and `POST /v1/openai/chat/completions` (setChatScenario).
+ * `GET /v1/route/state`, `POST /v1/openai/chat/completions` (setChatScenario) and
+ * `POST /v1/youtube/subtitles/contribute` (setContributeScenario).
  * @param {import('@playwright/test').Route} route
  * @param {URL} url
  * @returns {Promise<number>}
@@ -184,6 +211,7 @@ async function serveChat(route) {
 export async function serveGateway(route, url) {
     const req = route.request();
     if (url.pathname === '/v1/openai/chat/completions' && req.method() === 'POST') { return await serveChat(route); }
+    if (url.pathname === '/v1/youtube/subtitles/contribute' && req.method() === 'POST') { return await serveContribute(route); }
     const status = url.pathname === '/v1/route/state' && req.method() === 'GET' && /^Bearer \S+$/.test(req.headers().authorization ?? '') ? 200 : 404;
     await route.fulfill({status, headers: {'Content-Type': 'application/json'}, body: status === 200 ? JSON.stringify(fixture(routeFixture)) : '{"error":"not_on_the_stand"}'});
     return status;
@@ -249,6 +277,7 @@ export async function launchStand() {
     const net = [];
     routeFixture = 'route-state.json';
     setChatScenario({kind: 'ok'});
+    setContributeScenario('ok');
     /** @type {string[]} */
     const consoleErrors = [];
     context.on('page', (p) => {
@@ -400,6 +429,14 @@ export async function setPersonalKey(stand) {
  */
 export function chatRequests(stand) {
     return stand.net.filter((r) => r.url === 'https://cache.flib.club/v1/openai/chat/completions' && r.method === 'POST').length;
+}
+
+/**
+ * @param {Stand} stand
+ * @returns {NetRecord[]} The background's contributions to the gateway's shared subtitle base.
+ */
+export function contributeRequests(stand) {
+    return stand.net.filter((r) => r.url === 'https://cache.flib.club/v1/youtube/subtitles/contribute' && r.method === 'POST');
 }
 
 /**

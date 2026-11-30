@@ -35,8 +35,17 @@ export type TranslateLinesAnswer = {
  */
 export const NO_REPLY_ERROR = 'FlibNoReplyError';
 
+/**
+ * What lets the background contribute the translated lines to the gateway's shared subtitle base: the video and,
+ * parallel to the lines, each line's cue in the parsed EN track (its index in subtitlesOf(videoId), its times in ms).
+ */
+export type TranslateContribution = {
+    videoId: string,
+    cues: Array<{seg_index: number, from_ms: number, to_ms: number}>,
+};
+
 export type TranslateDeps = {
-    translateLines: (lines: string[]) => Promise<TranslateLinesAnswer>,
+    translateLines: (lines: string[], contribution?: TranslateContribution) => Promise<TranslateLinesAnswer>,
 };
 
 export type SubtitleCue = {start: number, end: number, text_en: string, text_ru: string};

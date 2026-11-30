@@ -50,6 +50,7 @@ import {mayUseSentenceCache} from './flib-sentence-cache-policy.js';
 import {isTrustedFlibGatewayUrl, normalizeFlibGatewayUrl, normalizeFlibPersonalKey, resolveFlibGatewayBase} from '../data/flib-service-config.js';
 import {parseRoutePuzzleId, pickSenderUrl} from '../data/flib-host.js';
 import {FlibEventsSender} from './flib-events-sender.js';
+import {FlibYoutubeContribute} from './flib-youtube-contribute.js';
 import {FlibYoutubeBeta} from './flib-youtube-beta.js';
 import {FlibYoutubeProxy} from './flib-youtube-proxy.js';
 import {FlibYoutubeRoute} from './flib-youtube-route.js';
@@ -216,10 +217,21 @@ export class Backend {
         this._flibYoutubeStorage = new FlibYoutubeStorage(chrome.storage.local, flibYoutubeEnabled);
         /** @type {FlibYoutubeRoute} */
         this._flibYoutubeRoute = new FlibYoutubeRoute({gateway: this._flibGateway, isEnabled: flibYoutubeEnabled});
+        /**
+         * Вклад «Перевести» в общую базу субтитров шлюза личным ключом; отметки отправленного — в
+         * chrome.storage.local `flibYoutubeContributed` (инкогнито — в памяти).
+         * @type {FlibYoutubeContribute}
+         */
+        this._flibYoutubeContribute = new FlibYoutubeContribute({
+            post: async (videoId, cues) => await this._flibGateway.contributeSubtitles(videoId, cues),
+            storage: chrome.storage.local,
+            log,
+        });
         /** @type {FlibYoutubeTranslate} */
         this._flibYoutubeTranslate = new FlibYoutubeTranslate({
             translate: async (key, sender) => await this._translateSentenceCached(key, mayUseSentenceCache(true, sender)),
             isEnabled: flibYoutubeEnabled,
+            contribute: async (videoId, cues, options) => await this._flibYoutubeContribute.contribute(videoId, cues, options),
         });
         /** @type {FlibYoutubeProxy} */
         this._flibYoutubeProxy = new FlibYoutubeProxy({fetchImpl: (url, init) => fetch(url, init), isEnabled: flibYoutubeEnabled});

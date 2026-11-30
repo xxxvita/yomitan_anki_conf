@@ -32,6 +32,7 @@ import {test as base} from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import {createDictionaryArchiveData} from '../../dev/dictionary-archive-util.js';
+import {parseJson} from '../../dev/json.js';
 import {
     STAND,
     VIDEO_A,
@@ -47,11 +48,13 @@ import {
     bffTranslateRequests,
     chatRequests,
     clickInMenuSheet,
+    contributeRequests,
     closeMenuSheet,
     openMenuSheet,
     setGlobalSetting,
     setProfileSetting,
     setChatScenario,
+    setContributeScenario,
     setPersonalKey,
     setRailMode,
     setRouteFixture,
@@ -2268,6 +2271,72 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(() => chatRequests(stand)).toBe(1);
         expect(bffTranslateRequests(stand)).toBe(0);
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(/Попробуйте тот же приём со своим любимым сериалом/);
+    });
+
+    test('«Перевести» contributes the RU it made to the shared subtitle base once: the exact body; the same line again (after a reload) sends nothing', async ({stand}) => {
+        await enableBeta(stand);
+        await setPersonalKey(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await setRailMode(page, 'en');
+        const quick = page.locator('#flib-yt-root [data-testid="quick-translate"]');
+        /**
+         * Pauses on the cue at `t` (no RU in the corpus), presses «Перевести» and waits for its RU on the plate.
+         * @param {number} t
+         * @param {RegExp} ru
+         */
+        const translateAt = async (t, ru) => {
+            await page.evaluate((at) => {
+                window.stand.player.seekTo(at, true);
+                window.stand.player.pauseVideo();
+            }, t);
+            await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, t + 0.3));
+            await quick.click();
+            await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(ru);
+        };
+        const cue11 = /Попробуйте тот же приём со своим любимым сериалом/;
+        await translateAt(45, cue11);
+        await expect.poll(() => contributeRequests(stand).map((r) => r.status)).toEqual([202]);
+        expect(parseJson(contributeRequests(stand)[0].body ?? '')).toEqual({
+            video_id: VIDEO_A,
+            lang: 'en',
+            cues: [{seg_index: 11, from_ms: 44900, to_ms: 48800, en: '', ru: 'Попробуйте тот же приём со своим любимым сериалом.'}],
+        });
+        await expect.poll(() => stand.ext.evaluate(async () => (await chrome.storage.local.get('flibYoutubeContributed')).flibYoutubeContributed)).toEqual({v: 1, videos: [[VIDEO_A, [44900]]]});
+        // A fresh copy: the corpus still has no RU for cue 11, so the line goes to the background again; it comes from
+        // the sentence cache, and the marker keeps it from a second contribution.
+        await page.reload();
+        await expect.poll(() => page.evaluate(() => window.stand.video.currentTime)).toBeGreaterThan(0.2);
+        await waitPanelReady(page);
+        await translateAt(45, cue11);
+        // The next line is contributed on its own: by then the decision about cue 11 is long made.
+        await translateAt(49.4, /Выбирайте пять строк в день и делайте их своими/);
+        await expect.poll(() => contributeRequests(stand).length).toBe(2);
+        expect(/** @type {{cues: Array<{seg_index: number}>}} */ (parseJson(contributeRequests(stand)[1].body ?? '')).cues.map((c) => c.seg_index)).toEqual([12]);
+        expect(chatRequests(stand)).toBe(2);
+    });
+
+    test('«Перевести» with a key the gateway does not let contribute (403): the RU still shows; no further contribution', async ({stand}) => {
+        await enableBeta(stand);
+        await setPersonalKey(stand);
+        setContributeScenario('forbidden');
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await setRailMode(page, 'en');
+        const quick = page.locator('#flib-yt-root [data-testid="quick-translate"]');
+        for (const [t, ru] of /** @type {Array<[number, RegExp]>} */ ([[45, /Попробуйте тот же приём со своим любимым сериалом/], [49.4, /Выбирайте пять строк в день и делайте их своими/]])) {
+            await page.evaluate((at) => {
+                window.stand.player.seekTo(at, true);
+                window.stand.player.pauseVideo();
+            }, t);
+            await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, t + 0.3));
+            await quick.click();
+            await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveText(ru);
+            await expect(page.locator('#flib-yt-root [data-testid="quick-subs"]')).toHaveText('EN+RU');
+            await expect.poll(() => contributeRequests(stand).map((r) => r.status)).toEqual([403]);
+        }
+        expect(chatRequests(stand)).toBe(2);
+        expect(await stand.ext.evaluate(async () => (await chrome.storage.local.get('flibYoutubeContributed')).flibYoutubeContributed)).toBeUndefined();
     });
 
     test('«Перевести» goes through the personal key (background, gateway), never the site\'s BFF; every outcome says so: RU and EN+RU, quota, no key, busy, partial; toasts on top in both modes, not zoomed', async ({stand}) => {
