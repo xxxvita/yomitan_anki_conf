@@ -24,7 +24,7 @@ import {describe, expect, it} from 'vitest';
 import {buildDuskPlayerTheme, type DuskVariant} from 'flib-site/player/workspace/theme/dusk';
 import {applyPatches} from '../../../../dev/flib-youtube-patches.js';
 import {patches} from '../../../patches/index.mjs';
-import {AUD_LANE_PX, CUE_ROW_GAP_PX, barBoxHeight, cueHitBand, cueRows, cueRowShift, cueRowsTheme, laneBands, subOnlyTheme} from '../lanes';
+import {AUD_LANE_PX, CUE_ROW_GAP_PX, barBoxHeight, cueHitBand, cueLaneOffset, cueRows, cueRowShift, cueRowsTheme, laneBands, subOnlyTheme} from '../lanes';
 
 const VARIANTS: DuskVariant[] = ['site', 'refined', 'indigo', 'mono', 'original'];
 
@@ -122,17 +122,24 @@ describe('the panel patches of WorkspacePanelThemed.tsx', () => {
 
 // The SUB boxes in two rows (spec «Боксы реплик в две дорожки», owner 2026-11-30, designer's variant C).
 describe('cueRows and cueRowShift', () => {
-    it('the panel\'s SUB lane (80 px from 12): two rows of 39 px, 2 px apart, inside the lane; the pill radius is half', () => {
+    it('the panel\'s SUB lane (80 px from 12): thin pills of 22 px (the design\'s 12 / 44), centred in the two 39 px halves 2 px apart', () => {
         const rows = cueRows(12, 80);
-        expect(rows).toEqual({height: 39, radius: 19.5, tops: [12, 53]});
+        expect(rows).toEqual({height: 22, radius: 11, tops: [20, 61], laneTop: 12, laneHeight: 80});
         expect(CUE_ROW_GAP_PX).toBe(2);
     });
 
-    it.each([[20, 9], [21, 9], [44, 21], [80, 39], [81, 39], [116, 57]])('lane %i px: rows of %i px that fit with the gap', (lane, height) => {
+    it.each([[20, 5], [21, 6], [44, 12], [80, 22], [81, 22], [116, 32]])('lane %i px: pills of %i px, each centred in its half, inside the lane', (lane, height) => {
         const rows = cueRows(0, lane);
         expect(rows?.height).toBe(height);
         if (rows === null) { return; }
-        expect(rows.tops[1] - (rows.tops[0] + rows.height)).toBe(CUE_ROW_GAP_PX);
+        const half = Math.floor((lane - CUE_ROW_GAP_PX) / 2);
+        const centres = [half / 2, half + CUE_ROW_GAP_PX + half / 2];
+        for (const r of [0, 1]) {
+            expect(Math.abs(rows.tops[r] + rows.height / 2 - centres[r]), `row ${r} centred`).toBeLessThanOrEqual(0.5);
+        }
+        expect(rows.tops[0]).toBeGreaterThanOrEqual(0);
+        expect(rows.tops[1]).toBeGreaterThanOrEqual(half + CUE_ROW_GAP_PX);
+        expect(rows.tops[0] + rows.height).toBeLessThanOrEqual(half);
         expect(rows.tops[1] + rows.height).toBeLessThanOrEqual(lane);
         expect(rows.radius).toBe(rows.height / 2);
     });
@@ -142,11 +149,13 @@ describe('cueRows and cueRowShift', () => {
         expect(cueRows(12, 8)?.height).toBe(3);
     });
 
-    it('even cues in the first row, odd ones a row and the gap below', () => {
-        expect([0, 1, 2, 3, 13].map((i) => cueRowShift(i, 39))).toEqual([0, 41, 0, 41, 41]);
+    it('even cues in the first row, odd ones in the second (from the lane top)', () => {
+        const rows = cueRows(12, 80);
+        if (rows === null) { throw new Error('no rows'); }
+        expect([0, 1, 2, 3, 13].map((i) => cueRowShift(i, rows))).toEqual([8, 49, 8, 49, 49]);
     });
 
-    it('at every scale of the fit (0.5 .. 1, the whole bar zoomed) both rows stay in the lane above the mute strip and apart', () => {
+    it('at every scale of the fit (0.5 .. 1, the whole bar zoomed) both rows stay in the lane above the mute strip, at least 4 visible px apart', () => {
         const panel = subOnlyTheme(buildDuskPlayerTheme('site'));
         const rows = cueRows(panel.tracks.subtitles.y, panel.cueBlocks.height);
         if (rows === null) { throw new Error('no rows'); }
@@ -154,9 +163,10 @@ describe('cueRows and cueRowShift', () => {
         for (let s = 0.5; s <= 1.0001; s += 0.05) {
             const v = (px: number): number => px * s;
             expect(v(rows.tops[0]), `scale ${s}: below the lane top`).toBeGreaterThanOrEqual(v(panel.tracks.subtitles.y));
-            expect(v(rows.tops[1]) - v(rows.tops[0] + rows.height), `scale ${s}: rows apart by at least 1 visible px`).toBeGreaterThanOrEqual(1);
+            expect(v(rows.tops[1]) - v(rows.tops[0] + rows.height), `scale ${s}: rows apart by at least 4 visible px`).toBeGreaterThanOrEqual(4);
+            expect(v(rows.tops[1] + rows.height), `scale ${s}: inside the lane`).toBeLessThanOrEqual(v(rows.laneTop + rows.laneHeight));
             expect(v(rows.tops[1] + rows.height), `scale ${s}: above the mute strip`).toBeLessThanOrEqual(v(strip));
-            expect(v(rows.height), `scale ${s}: a pill at least 19 visible px tall`).toBeGreaterThanOrEqual(19);
+            expect(v(rows.height), `scale ${s}: a pill at least 10 visible px tall`).toBeGreaterThanOrEqual(10);
         }
     });
 });
@@ -171,8 +181,8 @@ describe('cueRowsTheme', () => {
         const rgba = (hex: string, a: number): string => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
         expect(panel.cueBlocks).toEqual({
             ...sub.cueBlocks,
-            height: 39,
-            borderRadius: 19.5,
+            height: 22,
+            borderRadius: 11,
             fontSize: 0,
             offsetLevel: 1,
             glossy: false,
@@ -198,13 +208,20 @@ describe('cueRowsTheme', () => {
         const c = panel.cueBlocks;
         expect(new Set([c.bgIdle, c.bgInRange, c.bgActive]).size).toBe(3);
         expect(new Set([c.borderIdle, c.borderInRange, c.borderActive]).size).toBe(3);
-        // The rest of the theme (the lane, the bar, the tracks) is subOnlyTheme's.
-        expect({...panel, cueBlocks: sub.cueBlocks, cssVars: sub.cssVars}).toEqual(sub);
+        // The rows for the patches; the copy's midline (bar.trackColor) gone; the rest of the theme is subOnlyTheme's.
+        expect(panel.ytCueRows).toEqual(cueRows(12, 80));
+        expect(panel.bar).toEqual({...sub.bar, trackColor: 'transparent'});
+        const {ytCueRows: _rows, ...rest} = panel;
+        expect({...rest, bar: sub.bar, cueBlocks: sub.cueBlocks, cssVars: sub.cssVars}).toEqual(sub);
         // Both rows inside the SUB lane, above the mute strip, under the exercise stripe's separator (y - 1).
         const y = panel.tracks.subtitles.y;
         expect(y).toBe(sub.tracks.subtitles.y);
-        expect(y + cueRowShift(1, panel.cueBlocks.height) + panel.cueBlocks.height).toBeLessThanOrEqual(y + sub.cueBlocks.height);
-        expect(y + cueRowShift(1, panel.cueBlocks.height) + panel.cueBlocks.height).toBeLessThanOrEqual(laneBands(panel.bar.height).audTop);
+        // The copy draws a pill at y - laneOffset (cueLaneOffset), its height cueBlocks.height.
+        const tops = [0, 1].map((i) => y - cueLaneOffset(panel, i));
+        expect(tops).toEqual([20, 61]);
+        expect(tops[0]).toBeGreaterThanOrEqual(y);
+        expect(tops[1] + panel.cueBlocks.height).toBeLessThanOrEqual(y + sub.cueBlocks.height);
+        expect(tops[1] + panel.cueBlocks.height).toBeLessThanOrEqual(laneBands(panel.bar.height).audTop);
         expect(JSON.stringify(sub), 'the given theme is not changed').toBe(before);
     });
 
@@ -212,6 +229,7 @@ describe('cueRowsTheme', () => {
         const sub = subOnlyTheme(buildDuskPlayerTheme(variant));
         expect(cueRowsTheme(sub, true)).toBe(sub);
         expect(sub.cueBlocks).toMatchObject({height: 80, offsetLevel: 0, fontSize: 11, borderRadius: 8, glossy: true});
+        expect(sub.bar.trackColor, 'full screen keeps the copy\'s midline').not.toBe('transparent');
     });
 
     it('a theme whose cues are underlines (height <= 2) keeps them in normal mode too', () => {
@@ -235,6 +253,12 @@ describe('cueHitBand', () => {
         expect(cueHitBand(cueRowsTheme(sub, false))).toEqual({top: 12, height: 80});
         expect(cueHitBand(cueRowsTheme(sub, true))).toBeNull();
     });
+
+    it('cueLaneOffset of a theme without rows is the copy\'s own alternation (a row and 2 px above)', () => {
+        const sub = subOnlyTheme(buildDuskPlayerTheme('site'));
+        const copyRows = {...sub, cueBlocks: {...sub.cueBlocks, offsetLevel: 1 as const}};
+        expect([0, 1, 2].map((i) => cueLaneOffset(copyRows, i))).toEqual([0, 82, 0]);
+    });
 });
 
 describe('the panel patches of the two rows', () => {
@@ -251,8 +275,8 @@ describe('the panel patches of the two rows', () => {
         expect(handlers(hit)).toHaveLength(2);
         expect(handlers(hit)).toEqual(handlers(box));
         expect(panel).toMatch(/if \(tgt\.closest\('\[data-cue\], \[data-yt-cue-hit\]'\)\) return;\n {4}\/\/ Shadow-exercise blocks/);
-        expect(panel).toMatch(/laneOffset = -ytCueRowShift\(i, th\.cueBlocks\.height\);/);
-        for (const name of ['data-yt-cue-hit', 'data-yt-cue-row', 'data-yt-cue-state', 'ytCueRowShift', 'ytCueHitBand']) {
+        expect(panel).toMatch(/laneOffset = ytCueLaneOffset\(th, i\);/);
+        for (const name of ['data-yt-cue-hit', 'data-yt-cue-row', 'data-yt-cue-state', 'ytCueLaneOffset', 'ytCueHitBand']) {
             expect(site, name).not.toContain(name);
         }
         expect(site).toMatch(/laneOffset = \(i % 2\) \* \(th\.cueBlocks\.height \+ 2\);/);

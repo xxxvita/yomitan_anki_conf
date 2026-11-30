@@ -266,10 +266,10 @@ export const patches = [
     {
         file: 'player/workspace/WorkspacePanelThemed.tsx',
         find: '          if (th.cueBlocks.offsetLevel === 1) laneOffset = (i % 2) * (th.cueBlocks.height + 2);',
-        replace: '          if (th.cueBlocks.offsetLevel === 1) laneOffset = -ytCueRowShift(i, th.cueBlocks.height); // flib-youtube: the second row below the first',
+        replace: '          if (th.cueBlocks.offsetLevel === 1) laneOffset = ytCueLaneOffset(th, i); // flib-youtube: thin pills in the two halves of the lane',
         requires: ['laneOffset', 'th'],
         builds: ['panel'],
-        why: 'SUB boxes in two rows: odd cues one row and the gap BELOW the even ones, inside the SUB lane (the design\'s order); the copy\'s alternation puts them above `tracks.subtitles.y`, over the exercise stripe and its separator, which are placed from that y',
+        why: 'SUB boxes in two rows: thin pills centred in the two halves of the SUB lane, odd cues BELOW the even ones (the design\'s order and proportion); the copy\'s alternation puts them a row above `tracks.subtitles.y`, over the exercise stripe and its separator, which are placed from that y',
     },
     {
         file: 'player/workspace/WorkspacePanelThemed.tsx',
@@ -333,9 +333,9 @@ export const patches = [
     {
         file: 'player/workspace/WorkspacePanelThemed.tsx',
         find: "import { barBoxHeight as ytBarBoxHeight, laneBands as ytLaneBands } from '../../../../../../flib-youtube/src/yt/lanes';\n",
-        replace: "import { barBoxHeight as ytBarBoxHeight, laneBands as ytLaneBands } from '../../../../../../flib-youtube/src/yt/lanes';\nimport { cueHitBand as ytCueHitBand, cueRowShift as ytCueRowShift } from '../../../../../../flib-youtube/src/yt/lanes';\n",
+        replace: "import { barBoxHeight as ytBarBoxHeight, laneBands as ytLaneBands } from '../../../../../../flib-youtube/src/yt/lanes';\nimport { cueHitBand as ytCueHitBand, cueLaneOffset as ytCueLaneOffset } from '../../../../../../flib-youtube/src/yt/lanes';\n",
         builds: ['panel'],
-        why: 'SUB boxes in two rows: import of the row shift and the click band',
+        why: 'SUB boxes in two rows: import of the pills\' lane offset and the click band',
     },
     {
         file: 'pages/PlayerPage.tsx',

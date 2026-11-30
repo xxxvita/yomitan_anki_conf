@@ -70,7 +70,7 @@ declare module 'flib-site/player/theme/player-theme' {
 declare module 'flib-site/player/workspace/theme/dusk' {
     export type DuskVariant = 'site' | 'refined' | 'indigo' | 'mono' | 'original';
     export function buildDuskPlayerTheme(variant?: DuskVariant): {
-        bar: {height: number};
+        bar: {height: number, trackColor: string, trackHeight: number};
         cssVars?: Record<string, string>;
         cueBlocks: {
             height: number;

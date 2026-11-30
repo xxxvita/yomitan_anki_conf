@@ -189,15 +189,16 @@ async function settledSnapshot(side, extensionId) {
         //    each site box (its cue index from its text, its state from its fill) becomes the panel's pill:
         //    - right before it the cue's click band: the whole lane (top 12, 80 px) at the box's left and width;
         //    - attributes data-yt-cue-row (index % 2) and data-yt-cue-state (idle / range / on);
-        //    - top + the row's shift (cueRows(12, 80): rows of 39 px, the second at 12 + 39 + 2), height and
-        //      line height 39, radius 19.5, no text (font size 0, no padding), no gloss;
+        //    - top + the pill's shift in the lane (cueRows(12, 80): pills of 22 px centred in the two 39 px halves,
+        //      tops 20 and 61), height and line height 22, radius 11, no text (font size 0, no padding), no gloss;
         //    - the fill: the state's variable; the border's colour: none / the A-B colour at .9 / the accent.
         //    The form of the style text is the copy's own (its updates happen at the same moments on both sides:
         //    each state has its own fill and border on both), so the values are replaced in place.
-        //    .workspace-lift gets the fills' variables after the theme's own.
+        //    .workspace-lift gets the fills' variables after the theme's own; the copy's thin midline across the bar
+        //    (bar.trackColor) is transparent.
         const AUD = 6 + 30;
-        const ROW_H = 39;
-        const ROW_STEP = ROW_H + 2;
+        const PILL_H = 22;
+        const PILL_SHIFT = [8, 49];
         /** @type {(hex: string) => number[]} */
         const rgbOf = (hex) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
         /** @type {(hex: string, a: number) => string} lanes.ts alpha(): the form the panel writes. */
@@ -223,6 +224,11 @@ async function settledSnapshot(side, extensionId) {
                 '--yt-cue-glow': alpha(accent, 0.5),
             };
             lift.setAttribute('style', `${lift.getAttribute('style') ?? ''} ${Object.entries(vars).map(([k, v]) => `${k}: ${v};`).join(' ')}`);
+            const firstCue = page.querySelector('[data-workspace-bar] [data-cue]');
+            for (const node of firstCue?.parentElement?.children ?? []) {
+                const st = /** @type {HTMLElement} */ (node).style;
+                if (st.top.startsWith('calc(50%') && st.transform === 'translateY(-50%)') { st.background = 'transparent'; }
+            }
             const border = {idle: 'transparent', range: serialized(alpha(range, 0.9)), on: serialized(accent)};
             for (const el of page.querySelectorAll('[data-workspace-bar] [data-cue]')) {
                 const box = /** @type {HTMLElement} */ (el);
@@ -235,12 +241,12 @@ async function settledSnapshot(side, extensionId) {
                 const state = typeof top === 'string' ? states[top] : void 0;
                 if (typeof state === 'undefined') { throw new Error(`parity: unknown state of the site's box: ${box.style.background}`); }
                 const style = (box.getAttribute('style') ?? '')
-                    .replace(/(^|; )top: ([\d.]+)px/, (_, pre, v) => `${pre}top: ${Number(v) + (index % 2) * ROW_STEP}px`)
-                    .replace(/(^|; )height: [\d.]+px/, `$1height: ${ROW_H}px`)
-                    .replace(/line-height: [\d.]+px/, `line-height: ${ROW_H}px`)
+                    .replace(/(^|; )top: ([\d.]+)px/, (_, pre, v) => `${pre}top: ${Number(v) + PILL_SHIFT[index % 2]}px`)
+                    .replace(/(^|; )height: [\d.]+px/, `$1height: ${PILL_H}px`)
+                    .replace(/line-height: [\d.]+px/, `line-height: ${PILL_H}px`)
                     .replace(/background: linear-gradient\((?:[^()]|\([^()]*\))*\)/, `background: var(--yt-cue-${state})`)
                     .replaceAll(/1px solid (?:rgba?\([^)]*\)|transparent)/g, `1px solid ${border[state]}`)
-                    .replace(/border-radius: 8px/, 'border-radius: 19.5px')
+                    .replace(/border-radius: 8px/, `border-radius: ${PILL_H / 2}px`)
                     .replace(/font-size: 11px/, 'font-size: 0px')
                     .replace(/padding: 0px 4px/, 'padding: 0px')
                     .replace(/ box-shadow: [^;]*;/, '');

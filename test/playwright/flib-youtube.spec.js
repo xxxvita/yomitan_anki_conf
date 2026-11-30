@@ -1259,7 +1259,7 @@ test.describe('flib-youtube offline stand', () => {
         await page.setViewportSize(VIEWPORT);
     });
 
-    test('one lane, SUB (no AUD, no YOU even with shadow attempts), in normal mode and in full screen: the SUB boxes take AUD\'s height (normal mode: their two rows); a box click activates its cue; M marks a mute region under the boxes; «G»-drag selects nothing', async ({stand}) => {
+    test('one lane, SUB (no AUD, no YOU even with shadow attempts), in normal mode and in full screen: the SUB boxes take AUD\'s height (normal mode: their click bands); a box click activates its cue; M marks a mute region under the boxes; «G»-drag selects nothing', async ({stand}) => {
         await enableBeta(stand);
         // Shadow attempts of this clip in the copy's storage (useShadowAttempts: `flib:shadow:<videoId>`): on the site
         // they are the content that shows the YOU lane; the panel never shows it.
@@ -1277,8 +1277,8 @@ test.describe('flib-youtube offline stand', () => {
         const AUD = 6 + 30;
         /**
          * The lanes as a viewer sees them, in the bar's own px (viewport px / the fit's zoom). `boxH` is the height the
-         * SUB boxes fill: from the top of the first two boxes to the bottom of the lower one (normal mode: the two rows
-         * of the test «normal mode: the SUB boxes are pills in two rows …»; full screen: one box).
+         * SUB lane's boxes take: normal mode, the first cue's click band (its pills are thin, in two rows: the test
+         * «normal mode: the SUB boxes are pills in two rows …»); full screen, the first box.
          * @returns {Promise<{labels: string[], audBox: number, audLabel: number, you: number, scale: number, boxH: number, boxBottom: number, barBottom: number, natural: number}>}
          */
         const lanes = async () => await page.evaluate(() => {
@@ -1287,8 +1287,7 @@ test.describe('flib-youtube offline stand', () => {
             const lift = /** @type {HTMLElement} */ (root.querySelector('.workspace-lift'));
             const scale = Number(getComputedStyle(lift).zoom) || 1;
             const gutter = /** @type {HTMLElement} */ (root.querySelector('[data-testid="track-label-gutter"]'));
-            const [first, second] = /** @type {HTMLElement[]} */ ([...root.querySelectorAll('[data-workspace-bar] [data-cue]')]).map((el) => el.getBoundingClientRect());
-            const box = {top: Math.min(first.top, second.top), bottom: Math.max(first.bottom, second.bottom), height: Math.max(first.bottom, second.bottom) - Math.min(first.top, second.top)};
+            const box = /** @type {HTMLElement} */ (root.querySelector('[data-workspace-bar] [data-yt-cue-hit]') ?? root.querySelector('[data-workspace-bar] [data-cue]')).getBoundingClientRect();
             const barBox = /** @type {HTMLElement} */ (/** @type {HTMLElement} */ (root.querySelector('[data-workspace-bar] [data-cue]')).parentElement).getBoundingClientRect();
             return {
                 labels: [...gutter.querySelectorAll('*')].filter((el) => el.children.length === 0 && /^[A-Z]{3}$/.test(el.textContent?.trim() ?? '')).map((el) => el.textContent?.trim() ?? ''),
@@ -1435,13 +1434,17 @@ test.describe('flib-youtube offline stand', () => {
         const LANE_TOP = 12;
         const LANE_BOTTOM = 12 + 44 + 36;
         const STRIP_TOP = 94;
+        // The pills (cueRows(12, 80)): 22 px, the design's 12 / 44 of the lane, centred in the lane's two 39 px halves
+        // 2 px apart: tops 20 and 61, centres 31 and 72.
+        const ROW_STEP = 39 + 2;
+        const FIRST_TOP = 20;
 
         /**
          * @typedef {{top: number, bottom: number, left: number, right: number, height: number, radius: number, font: string, text: string, bg: string, border: string, shadow: string, row: string|null, on: boolean, attrs: string}} CueBox
          */
         /**
          * Every SUB box in the bar's own px (viewport px / the fit's zoom) with its computed look; how many click bands.
-         * @returns {Promise<{scale: number, boxes: CueBox[], bands: number}>}
+         * @returns {Promise<{scale: number, boxes: CueBox[], bands: number, midline: string|null}>}
          */
         const geometry = async () => await page.evaluate(() => {
             window.scrollTo(0, 0);
@@ -1469,7 +1472,10 @@ test.describe('flib-youtube offline stand', () => {
                     attrs: el.getAttributeNames().join(','),
                 };
             });
-            return {scale, boxes, bands: root.querySelectorAll('[data-workspace-bar] [data-yt-cue-hit]').length};
+            // The copy's thin line across the middle of the bar (WorkspacePanelThemed «Thin track background»).
+            const siblings = /** @type {HTMLElement} */ (els[0].parentElement).children;
+            const midline = /** @type {HTMLElement[]} */ ([...siblings]).find((el) => el.style.top.startsWith('calc(50%') && el.style.transform === 'translateY(-50%)');
+            return {scale, boxes, bands: root.querySelectorAll('[data-workspace-bar] [data-yt-cue-hit]').length, midline: typeof midline === 'undefined' ? null : getComputedStyle(midline).backgroundColor};
         });
         /**
          * @param {string} c
@@ -1481,17 +1487,20 @@ test.describe('flib-youtube offline stand', () => {
             return parts.length === 4 ? parts[3] : 1;
         };
         /**
-         * Two rows in the lane: alternating tops 1 row + 2 px apart, both rows inside the lane above the mute strip,
-         * no text, pill radius.
+         * Two rows in the lane: thin pills, alternating tops a lane half + 2 px apart, both rows inside the lane above
+         * the mute strip and at least 4 visible px apart, no text, pill radius, no midline.
          * @param {string} where
-         * @returns {Promise<{scale: number, boxes: CueBox[], bands: number}>}
+         * @returns {Promise<{scale: number, boxes: CueBox[], bands: number, midline: string|null}>}
          */
         const expectTwoRows = async (where) => {
             const g = await geometry();
             const b = g.boxes;
             const h = b[0].height;
-            console.log(`LANES-C ${where} scale ${g.scale} height ${h.toFixed(2)} tops ${b.slice(0, 4).map((x) => x.top.toFixed(2)).join(' ')} bottoms ${b.slice(0, 2).map((x) => x.bottom.toFixed(2)).join(' ')}`);
+            console.log(`LANES-C ${where} scale ${g.scale} height ${h.toFixed(2)} tops ${b.slice(0, 4).map((x) => x.top.toFixed(2)).join(' ')} centres ${b.slice(0, 2).map((x) => ((x.top + x.bottom) / 2).toFixed(2)).join(' ')} visible gap ${((b[1].top - b[0].bottom) * g.scale).toFixed(2)} midline ${g.midline}`);
             expect(b).toHaveLength(14);
+            expect(Math.abs(h - 22), `${where}: pills of 22 px`).toBeLessThanOrEqual(0.6);
+            expect((b[1].top - b[0].bottom) * g.scale, `${where}: rows at least 4 visible px apart`).toBeGreaterThanOrEqual(4);
+            expect(g.midline, `${where}: no midline between the rows`).toBe('rgba(0, 0, 0, 0)');
             expect(g.bands, `${where}: one click band per cue`).toBe(14);
             for (let i = 0; i < b.length; i++) {
                 expect(b[i].row, `${where}: cue ${i} names its row`).toBe(String(i % 2));
@@ -1502,9 +1511,9 @@ test.describe('flib-youtube offline stand', () => {
                 expect(b[i].text, `${where}: no text in cue ${i}`).toBe('');
                 expect(b[i].font).toBe('0px');
                 expect(Math.abs(b[i].radius - b[i].height / 2), `${where}: cue ${i} radius half its height`).toBeLessThanOrEqual(0.6);
-                if (i > 0) { expect(Math.abs(Math.abs(b[i].top - b[i - 1].top) - (h + 2)), `${where}: cues ${i - 1}, ${i} in the other row, 2 px apart`).toBeLessThanOrEqual(1); }
+                if (i > 0) { expect(Math.abs(Math.abs(b[i].top - b[i - 1].top) - ROW_STEP), `${where}: cues ${i - 1}, ${i} in the other row`).toBeLessThanOrEqual(1); }
             }
-            expect(Math.abs(b[0].top - LANE_TOP), `${where}: the first row at the lane top`).toBeLessThanOrEqual(0.6);
+            expect(Math.abs(b[0].top - FIRST_TOP), `${where}: the first row centred in the lane's upper half`).toBeLessThanOrEqual(0.6);
             expect(b[1].top, `${where}: the second row below the first`).toBeGreaterThan(b[0].top);
             // Cues 3 and 4 touch in time: side by side on the x axis, in different rows, not overlapping.
             expect(Math.abs(b[4].left - b[3].right), `${where}: cues 3 and 4 touch in time`).toBeLessThanOrEqual(1.5);
@@ -1560,7 +1569,8 @@ test.describe('flib-youtube offline stand', () => {
         const to = await page.locator('#flib-yt-root [data-cue]').nth(8).boundingBox();
         const barBox = await bar.boundingBox();
         if (from === null || to === null || barBox === null) { throw new Error('no boxes'); }
-        const stripeY = from.y - 6;
+        // The exercise stripe above the lane: 6 px of the bar (cue 6 is a first-row pill, 20 px down the bar).
+        const stripeY = from.y - (FIRST_TOP - 6);
         await page.mouse.move(from.x + 3, stripeY);
         await page.mouse.down();
         await page.mouse.move(to.x + to.width - 3, stripeY, {steps: 6});
@@ -1595,6 +1605,10 @@ test.describe('flib-youtube offline stand', () => {
         await expectClickActivates(under.x, under.y, 10, 'under even cue 10');
         const above = await emptyHalf(11);
         await expectClickActivates(above.x, above.y, 11, 'above odd cue 11');
+        // Between the lane top and an even pill (its own half of the lane, 8 px above the pill).
+        const pill4 = await page.locator('#flib-yt-root [data-cue]').nth(4).boundingBox();
+        if (pill4 === null) { throw new Error('no cue box'); }
+        await expectClickActivates(pill4.x + pill4.width / 2, pill4.y - 5, 4, 'above even cue 4, in its own half');
         // Shift + click on the empty half of cue 13 after cue 9's box: the same A-B as Shift + click on cue 13's box.
         /**
          * @param {boolean} onBand
@@ -1659,6 +1673,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(async () => (await geometry()).bands, {message: 'full screen: no click bands'}).toBe(0);
         await page.waitForTimeout(300);
         const full = await geometry();
+        expect(full.midline, 'full screen: the copy\'s midline as before').toBe('rgba(212, 165, 116, 0.15)');
         for (const [i, x] of full.boxes.entries()) {
             expect(Math.abs(x.top - 12), `full screen: cue ${i} at the lane top (one row)`).toBeLessThanOrEqual(0.6);
             expect(Math.abs(x.height - 80), `full screen: cue ${i} 80 px`).toBeLessThanOrEqual(0.6);
