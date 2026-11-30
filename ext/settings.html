@@ -387,6 +387,108 @@
                     <label class="toggle"><input type="checkbox" data-setting="general.enableContextMenuScanSelected"><span class="toggle-body"><span class="toggle-track"></span><span class="toggle-knob"></span></span></label>
                 </div>
             </div></div>
+            <div class="settings-item advanced-only" data-flib><div class="settings-item-inner">
+                <div class="settings-item-left">
+                    <div class="settings-item-label" data-i18n="settings.flibYoutubeBeta">Subtitle panel under YouTube (beta)</div>
+                    <div class="settings-item-description" data-i18n="settings.flibYoutubeBetaHint">A beta feature. Adds the «C» button to the extension icon: it shows Flib-club subtitles under the player on a YouTube video page.</div>
+                </div>
+                <div class="settings-item-right">
+                    <label class="toggle"><input type="checkbox" data-setting="global.flibYoutube.beta" data-scope="global"><span class="toggle-body"><span class="toggle-track"></span><span class="toggle-knob"></span></span></label>
+                </div>
+            </div></div>
+            <div class="settings-item advanced-only" data-flib><div class="settings-item-inner">
+                <div class="settings-item-left">
+                    <div class="settings-item-label" data-i18n="settings.flibYoutubeTheme">Subtitle panel theme</div>
+                </div>
+                <div class="settings-item-right">
+                    <select data-setting="global.flibYoutube.theme" data-scope="global">
+                        <option value="site" data-i18n="settings.flibYoutubeThemeSite">Like the site</option>
+                        <option value="refined" data-i18n="settings.flibYoutubeThemeRefined">Refined</option>
+                        <option value="indigo" data-i18n="settings.flibYoutubeThemeIndigo">Indigo</option>
+                        <option value="mono" data-i18n="settings.flibYoutubeThemeMono">Mono</option>
+                    </select>
+                </div>
+            </div></div>
+            <div class="settings-item advanced-only" data-flib id="flib-youtube-hotkeys">
+                <div class="settings-item-inner">
+                    <div class="settings-item-left">
+                        <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeys">YouTube panel hotkeys</div>
+                        <div class="settings-item-description" data-i18n="settings.flibYoutubeHotkeysHint">Click the letter in a row, then press the new key: a Latin letter without Ctrl, Alt or Shift, in any keyboard layout. Esc cancels. The keys work while the panel is shown and the focus is not in a text field.</div>
+                    </div>
+                </div>
+                <div class="settings-item-children settings-item-children-group">
+                <div class="settings-item" data-flib-yt-hotkey="subtitleMode"><div class="settings-item-inner">
+                    <div class="settings-item-left">
+                        <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeySubtitleMode">Subtitle mode (EN → EN+RU → hidden)</div>
+                        <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                    </div>
+                    <div class="settings-item-right flib-yt-hotkey-controls">
+                        <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">E</button>
+                        <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                    </div>
+                </div></div>
+                <div class="settings-item" data-flib-yt-hotkey="panel"><div class="settings-item-inner">
+                    <div class="settings-item-left">
+                        <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyPanel">Hide or show the panel</div>
+                        <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                    </div>
+                    <div class="settings-item-right flib-yt-hotkey-controls">
+                        <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">Z</button>
+                        <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                    </div>
+                </div></div>
+                <div class="settings-item" data-flib-yt-hotkey="abLoop"><div class="settings-item-inner">
+                    <div class="settings-item-left">
+                        <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyAbLoop">A-B loop on or off</div>
+                        <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                    </div>
+                    <div class="settings-item-right flib-yt-hotkey-controls">
+                        <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">A</button>
+                        <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                    </div>
+                </div></div>
+                <div class="settings-item" data-flib-yt-hotkey="lineLoop"><div class="settings-item-inner">
+                    <div class="settings-item-left">
+                        <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyLineLoop">Loop the current line</div>
+                        <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                    </div>
+                    <div class="settings-item-right flib-yt-hotkey-controls">
+                        <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">B</button>
+                        <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                    </div>
+                </div></div>
+                <div class="settings-item" data-flib-yt-hotkey="mute"><div class="settings-item-inner">
+                    <div class="settings-item-left">
+                        <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyMute">Mute the A-B region</div>
+                        <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                    </div>
+                    <div class="settings-item-right flib-yt-hotkey-controls">
+                        <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">M</button>
+                        <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                    </div>
+                </div></div>
+                <div class="settings-item" data-flib-yt-hotkey="shadowKey"><div class="settings-item-inner">
+                    <div class="settings-item-left">
+                        <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyShadowKey">Shadowing: hands-free step</div>
+                        <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                    </div>
+                    <div class="settings-item-right flib-yt-hotkey-controls">
+                        <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">S</button>
+                        <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                    </div>
+                </div></div>
+                <div class="settings-item" data-flib-yt-hotkey="shadowToggle"><div class="settings-item-inner">
+                    <div class="settings-item-left">
+                        <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyShadowToggle">Shadowing: start or stop</div>
+                        <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                    </div>
+                    <div class="settings-item-right flib-yt-hotkey-controls">
+                        <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">R</button>
+                        <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                    </div>
+                </div></div>
+                </div>
+            </div>
             <div class="settings-item advanced-only"><div class="settings-item-inner settings-item-inner-wrappable">
                 <div class="settings-item-left">
                     <div class="settings-item-label">Maximum number of results</div>

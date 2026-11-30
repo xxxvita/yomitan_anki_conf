@@ -1432,7 +1432,8 @@
             "type": "object",
             "required": [
                 "database",
-                "dataTransmissionConsentShown"
+                "dataTransmissionConsentShown",
+                "flibYoutube"
             ],
             "properties": {
                 "database": {
@@ -1450,6 +1451,74 @@
                 "dataTransmissionConsentShown": {
                     "type": "boolean",
                     "default": false
+                },
+                "flibYoutube": {
+                    "type": "object",
+                    "required": [
+                        "beta",
+                        "theme",
+                        "hotkeys"
+                    ],
+                    "properties": {
+                        "beta": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "theme": {
+                            "type": "string",
+                            "enum": ["site", "refined", "indigo", "mono"],
+                            "default": "site"
+                        },
+                        "hotkeys": {
+                            "type": "object",
+                            "required": [
+                                "subtitleMode",
+                                "panel",
+                                "abLoop",
+                                "lineLoop",
+                                "mute",
+                                "shadowKey",
+                                "shadowToggle"
+                            ],
+                            "properties": {
+                                "subtitleMode": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyE"
+                                },
+                                "panel": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyZ"
+                                },
+                                "abLoop": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyA"
+                                },
+                                "lineLoop": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyB"
+                                },
+                                "mute": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyM"
+                                },
+                                "shadowKey": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyS"
+                                },
+                                "shadowToggle": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyR"
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

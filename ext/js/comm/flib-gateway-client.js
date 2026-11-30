@@ -81,8 +81,13 @@ const CLIP_STATUSES = new Set(['queued', 'downloading', 'concatenating', 'ready'
 const ERROR_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 /** id клипа подставляется в путь: только то, что не может его сломать. */
 const CLIP_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
 /** Тот же формат, что у YouTube-санитайзера в display/gateway-examples-util.js. */
-const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
+export const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
+
+/** The gateway's ceiling of one subtitle contribution (POST /v1/youtube/subtitles/contribute). */
+export const SUBTITLE_CONTRIBUTE_MAX_CUES = 5000;
+
 const BATCH_MAX_TARGETS = 30;
 const BATCH_MAX_LIMIT = 5;
 const EXCLUDE_VIDEO_IDS_MAX = 1000;
@@ -686,6 +691,15 @@ export class FlibGatewayClient {
     }
 
     /**
+     * Сырое тело `GET /v1/route/state` (разбирает вызывающий).
+     * @param {{signal?: AbortSignal}} [options]
+     * @returns {Promise<unknown>}
+     */
+    async getRouteState({signal} = {}) {
+        return await this._requestJson('GET', '/v1/route/state', {signal});
+    }
+
+    /**
      * Пакет внешних событий. По HTTP-статусам не бросает: любой не-2xx — результат `kind: 'http'`.
      * Бросает только flib_key_missing / flib_key_invalid / flib_network / flib_timeout (и flib_aborted).
      * @param {string} routeId
@@ -978,6 +992,33 @@ export class FlibGatewayClient {
         const translation = parseTranslateAnswer(await this.chatJson(buildTranslateRequestBody(s), {signal}));
         if (translation === null) { throw createFlibError('llm_bad_answer', 200); }
         return {translation};
+    }
+
+    /**
+     * Вклад перевода в общую базу субтитров (POST /v1/youtube/subtitles/contribute): русские строки к EN-дорожке
+     * видео. `en` всегда пустой: шлюз выбирает EN и RU раздельно, пустой EN в выборе EN не участвует, а RU
+     * прикрепляется к EN-реплике, с которой больше всего пересекается по времени. Поэтому тайминги — те самые,
+     * что у реплик EN-дорожки. `source` и `model` не отправляются. Тело ответа (202) не читается: дальше
+     * никому не нужно.
+     * @param {string} videoId
+     * @param {Array<{seg_index: number, from_ms: number, to_ms: number, ru: string}>} cues
+     * @param {{signal?: AbortSignal}} [options]
+     * @returns {Promise<void>}
+     * @throws {ExtensionError} flib_bad_request до сети (негодный id, нет реплик или их больше
+     *   SUBTITLE_CONTRIBUTE_MAX_CUES); коды `_createHttpError` (403 — flib_forbidden или код из тела,
+     *   404 — flib_http_error со status 404, 503 — flib_service_unavailable); транспортные коды.
+     */
+    async contributeSubtitles(videoId, cues, {signal} = {}) {
+        if (typeof videoId !== 'string' || !VIDEO_ID_PATTERN.test(videoId) || !Array.isArray(cues) || cues.length === 0 || cues.length > SUBTITLE_CONTRIBUTE_MAX_CUES) {
+            throw createFlibError('flib_bad_request');
+        }
+        const body = {
+            video_id: videoId,
+            lang: 'en',
+            cues: cues.map((c) => ({seg_index: c.seg_index, from_ms: c.from_ms, to_ms: c.to_ms, en: '', ru: c.ru})),
+        };
+        const {response} = await this._send('POST', '/v1/youtube/subtitles/contribute', {body, signal});
+        void response.body?.cancel().catch(() => {});
     }
 
     /**

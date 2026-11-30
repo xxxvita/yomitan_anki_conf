@@ -603,6 +603,8 @@ export class OptionsUtil {
             this._updateVersion82,
             this._updateVersion83,
             this._updateVersion84,
+            this._updateVersion85,
+            this._updateVersion86,
         ];
         /* eslint-enable @typescript-eslint/unbound-method */
         if (typeof targetVersion === 'number' && targetVersion < result.length) {
@@ -2017,6 +2019,25 @@ export class OptionsUtil {
                 profileOptions.flibService.createPhrasesCard = true;
             }
         }
+    }
+
+    /**
+     * - Added global.flibYoutube = {beta: false, theme: 'site'}: the YouTube subtitle panel beta switch.
+     * @type {import('options-util').UpdateFunction}
+     */
+    _updateVersion85(options) {
+        options.global.flibYoutube = {beta: false, theme: 'site'};
+    }
+
+    /**
+     * - Added global.flibYoutube.hotkeys: the YouTube panel's hotkeys (action -> KeyboardEvent.code), the defaults.
+     *   The values are written out here, not taken from flib-youtube-hotkeys.js: a migration stays as it was.
+     * @type {import('options-util').UpdateFunction}
+     */
+    _updateVersion86(options) {
+        const block = options.global.flibYoutube;
+        const hotkeys = {subtitleMode: 'KeyE', panel: 'KeyZ', abLoop: 'KeyA', lineLoop: 'KeyB', mute: 'KeyM', shadowKey: 'KeyS', shadowToggle: 'KeyR'};
+        options.global.flibYoutube = (typeof block === 'object' && block !== null) ? {...block, hotkeys} : {beta: false, theme: 'site', hotkeys};
     }
 
     /**

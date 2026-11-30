@@ -1,0 +1,60 @@
+/*
+ * Copyright (C) 2023-2025  Yomitan Authors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+/*
+ * The EN/RU plates in YouTube's full screen only (PlateSlot.tsx). In normal mode the plates are the copy's,
+ * in place over the video, with no rule of ours. The copy's plates are absolutely placed by inline style
+ * (useDraggablePosition: left, bottom or top, transform) over the stage; in the stack they flow, so every
+ * one of those is overridden with !important (an inline style loses only to !important). Plain class
+ * selectors are scoped by the build to the container and the portal node.
+ *
+ * Full screen: the stack that holds the plates in the stage's .overlay (PlateSlot.tsx), one column, EN above
+ * RU, held at the bottom of the overlay. The stage ends at the top of our panel, or at the top of YouTube's
+ * bar when Z hid the panel (stage.ts), so the plates sit just above it and never overlap each other. A long
+ * cue wraps and the stack grows upwards. It lets clicks through to the video; the plates take them (the
+ * copy's subtitle-overlay.css gives them pointer-events: auto).
+ */
+.flib-yt-plates-fs {
+  --flib-yt-plate-gap: 6px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--flib-yt-plate-gap);
+  box-sizing: border-box;
+  padding: 8px 12px 12px;
+  pointer-events: none;
+}
+
+.flib-yt-plates-fs[data-sub-mode='hidden'] {
+  padding: 0;
+}
+
+.flib-yt-plates-fs .subtitle-overlay {
+  /* relative, not static: the copy's translate capsule (absolute, bottom: 100%) anchors to the plate. */
+  position: relative !important;
+  left: auto !important;
+  top: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+  max-width: 90%;
+  cursor: auto !important;
+}
