@@ -693,6 +693,7 @@
         "div.settings-item.advanced-only.jp-only||||Reading mode|parsing.readingMode",
         "div.settings-item.advanced-only.jpzhyue-only||||Term display style|general.termDisplayMode",
         "div.settings-item.advanced-only|anki-target-tags-option|||Target tags|anki.targetTags",
+        "div.settings-item.advanced-only|flib-youtube-hotkeys|||YouTube panel hotkeys|",
         "div.settings-item.advanced-only||||API key|anki.apiKey",
         "div.settings-item.advanced-only||||Allow scanning popup source terms|scanning.enableOnPopupExpressions",
         "div.settings-item.advanced-only||||Audio fallback sound|audio.fallbackSoundType",
@@ -859,6 +860,7 @@
             "“Find in Flib-club” item in the context menu",
             "Subtitle panel under YouTube (beta)",
             "Subtitle panel theme",
+            "YouTube panel hotkeys",
             "Maximum number of results",
             "Enable Yomitan API"
         ],

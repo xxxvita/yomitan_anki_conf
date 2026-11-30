@@ -21,6 +21,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createSyncStorage} from '../../env/storage';
 
 type Rail = typeof import('../YtRail');
+type Hotkeys = typeof import('../../env/hotkeys');
 type Props = Parameters<Rail['YtRail']>[0];
 
 const MODES = [
@@ -45,14 +46,20 @@ function handlers() {
 describe('YtRail', () => {
     let storage: Storage;
     let YtRail: Rail['YtRail'];
+    /** The same module instance YtRail reads (vi.resetModules gives each test a fresh one). */
+    let hotkeys: Hotkeys;
 
     beforeEach(async () => {
         storage = createSyncStorage({backend: null, prefix: 'flibYt:'});
         (globalThis as unknown as {__flibYtLocalStorage: Storage}).__flibYtLocalStorage = storage;
         vi.resetModules();
         ({YtRail} = await import('../YtRail'));
+        hotkeys = await import('../../env/hotkeys');
     });
-    afterEach(() => { cleanup(); });
+    afterEach(() => {
+        cleanup();
+        hotkeys.uninstallKeyGate(window);
+    });
 
     const element = (props: Props = {}) => createElement(StrictMode, null, createElement(YtRail, {modes: MODES, mode: 'l2', ...props}));
     const mount = (props: Props = {}) => render(element(props));
@@ -362,5 +369,80 @@ describe('YtRail', () => {
         } finally {
             act(() => { i18n.setLocale('ru'); });
         }
+    });
+
+    describe('panel hotkeys (spec «Горячие клавиши панели: E и раздел переназначения»)', () => {
+        const pressKey = (init: KeyboardEventInit) => {
+            document.body.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, ...init}));
+            document.body.dispatchEvent(new KeyboardEvent('keyup', {bubbles: true, cancelable: true, ...init}));
+        };
+
+        it('the subtitle cell and the sheet row say «Субтитры: <mode> · E»', () => {
+            const h = handlers();
+            const r = mount({...h, mode: 'l2l1'});
+            expect(r.getByTestId('quick-subs').title).toBe('Субтитры: EN+RU · E');
+            fireEvent.click(r.getByTestId('quick-logo'));
+            expect(r.getByTestId('sheet-row-subs').title).toBe('Субтитры: EN+RU · E');
+            r.rerender(element({...h, mode: 'hidden'}));
+            expect(r.getByTestId('quick-subs').title).toBe('Субтитры: Скрыть · E');
+            r.rerender(element({...h, mode: 'l2'}));
+            expect(r.getByTestId('quick-subs').title).toBe('Субтитры: EN · E');
+            // Without the mode handler there is no key to name.
+            r.rerender(element({...h, onMode: undefined}));
+            expect(r.getByTestId('quick-subs').title).toBe('Субтитры: EN');
+        });
+
+        it('the tooltips name the bound keys and follow a change of the layout live', () => {
+            const h = handlers();
+            const r = mount({...h, mode: 'l2', shadowOn: true});
+            act(() => { hotkeys.setHotkeyMap({...hotkeys.DEFAULT_HOTKEYS, subtitleMode: 'KeyQ', panel: 'KeyX', abLoop: 'KeyB', lineLoop: 'KeyW', shadowToggle: 'KeyY'}); });
+            expect(r.getByTestId('quick-subs').title).toBe('Субтитры: EN · Q');
+            expect(r.getByTestId('quick-ab').title).toBe('A-B повтор: вкл · B');
+            expect(r.getByTestId('quick-shadow').title).toBe('Стоп Шадоуинг · Y');
+            expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER — все функции · X — спрятать или показать панель');
+            expect(r.getByTestId('sheet-hint').textContent).toBe('X — спрятать или показать панель');
+            act(() => { hotkeys.setHotkeyMap(hotkeys.DEFAULT_HOTKEYS); });
+            expect(r.getByTestId('quick-subs').title).toBe('Субтитры: EN · E');
+        });
+
+        it('E (through the arbiter) cycles EN → EN+RU → Скрыть → EN; without EN+RU it is skipped; nothing after unmount', () => {
+            hotkeys.installHotkeyArbiter(window, () => true);
+            const h = handlers();
+            const r = mount({...h, mode: 'l2'});
+            pressKey({key: 'e', code: 'KeyE'});
+            expect(h.onMode).toHaveBeenLastCalledWith('l2l1');
+            r.rerender(element({...h, mode: 'l2l1'}));
+            pressKey({key: 'у', code: 'KeyE'}); // Russian layout: the same place on the keyboard
+            expect(h.onMode).toHaveBeenLastCalledWith('hidden');
+            r.rerender(element({...h, mode: 'hidden'}));
+            pressKey({key: 'e', code: 'KeyE'});
+            expect(h.onMode).toHaveBeenLastCalledWith('l2');
+            expect(h.onMode).toHaveBeenCalledTimes(3);
+            // The clip has no EN+RU: EN -> Скрыть -> EN.
+            const noRu = MODES.filter((m) => m.value !== 'l2l1');
+            r.rerender(element({...h, modes: noRu, mode: 'l2'}));
+            pressKey({key: 'e', code: 'KeyE'});
+            expect(h.onMode).toHaveBeenLastCalledWith('hidden');
+            r.unmount();
+            pressKey({key: 'e', code: 'KeyE'});
+            expect(h.onMode).toHaveBeenCalledTimes(4);
+        });
+
+        it('E is rebound: the new key cycles, E does nothing; in a text field neither does', () => {
+            hotkeys.installHotkeyArbiter(window, () => true);
+            const h = handlers();
+            mount({...h, mode: 'l2'});
+            act(() => { hotkeys.setHotkeyMap({...hotkeys.DEFAULT_HOTKEYS, subtitleMode: 'KeyQ'}); });
+            pressKey({key: 'e', code: 'KeyE'});
+            expect(h.onMode).not.toHaveBeenCalled();
+            pressKey({key: 'q', code: 'KeyQ'});
+            expect(h.onMode).toHaveBeenCalledTimes(1);
+            const field = document.createElement('input');
+            document.body.append(field);
+            field.focus();
+            field.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key: 'q', code: 'KeyQ'}));
+            expect(h.onMode).toHaveBeenCalledTimes(1);
+            field.remove();
+        });
     });
 });

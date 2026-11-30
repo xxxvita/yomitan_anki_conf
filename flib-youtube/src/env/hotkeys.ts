@@ -49,10 +49,22 @@
 // Listeners added before the panel mounted (Yomitan's) still get it; one Yomitan adds while the
 // panel is mounted is taken for the copy's and skips plain F too (Yomitan binds no plain F).
 //
+// The layout of the panel's keys (spec «Горячие клавиши панели: E и раздел переназначения» item 7): the extension's
+// settings bind each panel action to a Latin letter (`KeyboardEvent.code`, so any keyboard layout works); the map
+// comes from the background (setHotkeyMap). The copy is not changed and still matches its default codes, so a bound
+// key is replayed to it with the default code (and key) of its action: the arbiter shadows `code` / `key` on the
+// event object itself for the replay (an own property over the prototype getter, removed right after) - the copy
+// gets the real event (target, modifiers, preventDefault) under its own code. A default code bound to no action is not
+// a panel key: YouTube gets it, and the copy's listeners skip it (hideFromPanel), unless the focus is in a field the
+// copy sees (it skips the key itself there). The subtitle mode (E by default) is the layer's own action: the menu
+// (yt/YtRail.tsx) claims it (claimLayerHotkey); the arbiter calls it and the copy never sees the key.
+//
 // Limitation: without keys.js (the panel injected into a tab that was open before the beta was
 // switched on), the panel installs the gate itself, late; a YouTube window-capture listener
 // registered before that still sees panel keys (no other YouTube listener does), and key listeners
 // the extension registered before it are not replayed. The next page load has keys.js.
+
+import {FLIB_YOUTUBE_DEFAULT_HOTKEYS, FLIB_YOUTUBE_HOTKEY_ACTIONS, isLetterCode, normalizeFlibYoutubeHotkeys, sameFlibYoutubeHotkeys} from '../../../ext/js/data/flib-youtube-hotkeys.js';
 
 const KEY_TYPES: ReadonlySet<string> = new Set(['keydown', 'keyup', 'keypress']);
 const GATE_KEY = '__flibYtKeyGate';
@@ -301,20 +313,87 @@ export function uninstallKeyGate(win: Window): void {
     if (isGate(gate)) { gate.dispose(); }
 }
 
+// ---------- the layout of the panel's keys ----------
+
+export type HotkeyAction = 'subtitleMode' | 'panel' | 'abLoop' | 'lineLoop' | 'mute' | 'shadowKey' | 'shadowToggle';
+export type HotkeyMap = Readonly<Record<HotkeyAction, string>>;
+
+export const HOTKEY_ACTIONS = FLIB_YOUTUBE_HOTKEY_ACTIONS as readonly HotkeyAction[];
+export const DEFAULT_HOTKEYS = FLIB_YOUTUBE_DEFAULT_HOTKEYS as HotkeyMap;
+const DEFAULT_CODES: ReadonlySet<string> = new Set(Object.values(DEFAULT_HOTKEYS));
+
+/** A valid map from anything (ext/js/data/flib-youtube-hotkeys.js: a bad or repeated value -> the action's default). */
+export function normalizeHotkeyMap(raw: unknown): HotkeyMap {
+    return normalizeFlibYoutubeHotkeys(raw) as HotkeyMap;
+}
+
+let hotkeyMap: HotkeyMap = DEFAULT_HOTKEYS;
+const hotkeyMapListeners = new Set<() => void>();
+
+/** The layout in force (the menu's tooltips, the arbiter). */
+export function getHotkeyMap(): HotkeyMap {
+    return hotkeyMap;
+}
+
+/** Takes the layout the background sent (checked again here); listeners hear of a change. */
+export function setHotkeyMap(raw: unknown): void {
+    const next = normalizeHotkeyMap(raw);
+    if (sameFlibYoutubeHotkeys(next, hotkeyMap)) { return; }
+    hotkeyMap = next;
+    for (const listener of [...hotkeyMapListeners]) { listener(); }
+}
+
+/** For useSyncExternalStore: `listener` runs after each change of the layout. */
+export function subscribeHotkeyMap(listener: () => void): () => void {
+    hotkeyMapListeners.add(listener);
+    return () => { hotkeyMapListeners.delete(listener); };
+}
+
 /**
- * Whether the copy's player takes this key event as a hotkey: the guards of useHotkeys.ts:85-153,
- * useTrackSelection.ts:20-21 (G) and WorkspacePanelThemed.tsx:388/412 (Esc, Delete). F stays YouTube's.
- * A is the panel's A-B toggle (patches/index.mjs adds it to useHotkeys.ts; neither YouTube nor the site binds it).
+ * The code the copy must see for a pressed `code`: the default code of the action bound to it; `code` itself when it
+ * is neither bound nor a default code (Space, the arrows, G, Esc, any other key); null when it is the default code of
+ * an action bound to another key and no action is bound to it (then it is not a panel key: YouTube's).
  */
-export function isPanelKey(e: KeyboardEvent): boolean {
-    const {key, code, ctrlKey, metaKey, altKey, shiftKey} = e;
+export function remapCode(code: string, map: HotkeyMap = hotkeyMap): string | null {
+    for (const action of HOTKEY_ACTIONS) {
+        if (map[action] === code) { return DEFAULT_HOTKEYS[action]; }
+    }
+    return DEFAULT_CODES.has(code) ? null : code;
+}
+
+/** The key a default code stands for (the copy matches codes; a replayed event still says what it is). */
+function keyOfCode(code: string, shift: boolean): string {
+    const letter = code.slice(3);
+    return shift ? letter : letter.toLowerCase();
+}
+
+/**
+ * Whether the copy's player (or, for the subtitle mode, the layer) takes this key event as a hotkey: the guards of
+ * useHotkeys.ts:85-153, useTrackSelection.ts:20-21 (G) and WorkspacePanelThemed.tsx:388/412 (Esc, Delete), applied to
+ * the code of the action the pressed key is bound to (remapCode). F stays YouTube's.
+ * A is the panel's A-B toggle (patches/index.mjs adds it to useHotkeys.ts; neither YouTube nor the site binds it);
+ * E is the layer's subtitle mode, plain only.
+ */
+export function isPanelKey(e: KeyboardEvent, map: HotkeyMap = hotkeyMap): boolean {
+    const {key, ctrlKey, metaKey, altKey, shiftKey} = e;
     if (key === ' ') { return !ctrlKey && !metaKey; }
     if (key === 'ArrowLeft' || key === 'ArrowRight') { return true; }
-    if (code === 'KeyF') { return false; }
+    const code = remapCode(e.code, map);
+    if (code === null || code === 'KeyF') { return false; }
     if (code === 'KeyB' || code === 'KeyM') { return !ctrlKey && !metaKey && !altKey; }
-    if (code === 'KeyZ' || code === 'KeyS' || code === 'KeyR' || code === 'KeyA') { return !ctrlKey && !metaKey && !altKey && !shiftKey; }
+    if (code === 'KeyZ' || code === 'KeyS' || code === 'KeyR' || code === 'KeyA' || code === 'KeyE') { return !ctrlKey && !metaKey && !altKey && !shiftKey; }
     if (key === 'g' || key === 'G') { return !ctrlKey && !metaKey && !altKey; }
     return key === 'Escape' || key === 'Delete';
+}
+
+/**
+ * A letter key whose meaning the layout changed (bound to another action than its default, or a default bound to
+ * none), without Ctrl, Alt or Meta (the copy ignores those itself; Shift it does not, for B and M): the copy must not
+ * see it under its own code in native dispatch.
+ */
+function isRemappedLetter(e: Event): boolean {
+    const {code, ctrlKey, metaKey, altKey} = e as KeyboardEvent;
+    return isLetterCode(code) && remapCode(code) !== code && !ctrlKey && !metaKey && !altKey;
 }
 
 /** keydown/keyup of F without modifiers: what the copy would take as its full-screen key (useHotkeys.ts:134). */
@@ -376,6 +455,20 @@ function isShadowTyping(doc: Document, e: Event): boolean {
     return deep === shallow && shallow !== null && shallow.tagName.includes('-') && shallow.shadowRoot === null && !seesClosedRoots(shallow);
 }
 
+/** The layer's own hotkey actions (the menu's subtitle mode, yt/YtRail.tsx). */
+const layerHotkeys = new Map<HotkeyAction, () => void>();
+
+/**
+ * The layer's action for a hotkey (only `subtitleMode`: the copy has no such key): while claimed, its bound key
+ * (plain, the panel shown, not typing) runs `run` on keydown (not on auto-repeat) and nobody else gets the key.
+ * Unclaimed, the key is not intercepted. The last claim wins.
+ * @returns release()
+ */
+export function claimLayerHotkey(action: HotkeyAction, run: () => void): () => void {
+    layerHotkeys.set(action, run);
+    return () => { if (layerHotkeys.get(action) === run) { layerHotkeys.delete(action); } };
+}
+
 /** The layer's open overlay that takes Escape (the menu's sheet, yt/YtRail.tsx); null: none. */
 let escapeOwner: (() => void) | null = null;
 
@@ -407,12 +500,38 @@ export function installHotkeyArbiter(win: Window, isPanelActive: () => boolean):
             }
             return;
         }
-        if (!isPanelKey(e)) { return; }
+        const map = hotkeyMap;
+        if (!isPanelKey(e, map)) { return; }
         // Typing in a field (YouTube's search or comments, the copy's search, a field in a shadow root): the copy
         // ignores it (hideFromPanel for a field it cannot see) and YouTube gets it, as without the panel.
         if (isTypingTarget(deepActiveElement(win.document)) || isTypingTarget(e.composedPath()[0]) || isShadowTyping(win.document, e)) { return; }
+        const code = isLetterCode(e.code) ? remapCode(e.code, map) : e.code;
+        if (code === DEFAULT_HOTKEYS.subtitleMode) {
+            const run = layerHotkeys.get('subtitleMode');
+            if (run === undefined) { return; } // no menu to act: the key is YouTube's (hideFromPanel keeps it from the copy)
+            e.stopImmediatePropagation();
+            if (e.type === 'keydown') {
+                e.preventDefault();
+                if (!e.repeat) { run(); }
+            }
+            return;
+        }
         e.stopImmediatePropagation();
-        gate.replay(e);
+        if (code === null || code === e.code) {
+            gate.replay(e);
+            return;
+        }
+        // A bound key: the copy gets the event under its action's default code (see the header).
+        const own = e as unknown as Record<string, unknown>;
+        const shadow = (name: string, value: string) => { Object.defineProperty(e, name, {configurable: true, enumerable: true, writable: false, value}); };
+        shadow('code', code);
+        shadow('key', keyOfCode(code, e.shiftKey));
+        try {
+            gate.replay(e);
+        } finally {
+            delete own.code;
+            delete own.key;
+        }
     };
     // F belongs to YouTube (spec §3.10): it is not intercepted, and the copy's own listeners - the
     // ones added while the panel is mounted - do not get a plain F (useHotkeys.ts:134 would also
@@ -421,7 +540,16 @@ export function installHotkeyArbiter(win: Window, isPanelActive: () => boolean):
     // A panel key typed into a field of a shadow root goes to the page untouched, and the copy's own listeners do not
     // get it either (they would see only the shadow host and take it: isShadowTyping).
     const isPanelRegistration = () => isPanelActive();
-    const hideFromPanel = (e: Event) => isPanelActive() && (isPlainF(e) || (KEY_TYPES.has(e.type) && isPanelKey(e as KeyboardEvent) && isShadowTyping(win.document, e)));
+    // A letter the layout remapped (isRemappedLetter) is not the copy's under its own code either: it never sees it in
+    // native dispatch (the arbiter replays it under the action's code when it is the panel's) - except while the focus
+    // is in a field the copy sees, where the copy skips keys itself and the field's own handlers stay intact.
+    const hideFromPanel = (e: Event) => {
+        if (!isPanelActive()) { return false; }
+        if (isPlainF(e)) { return true; }
+        if (!KEY_TYPES.has(e.type)) { return false; }
+        if (isPanelKey(e as KeyboardEvent) && isShadowTyping(win.document, e)) { return true; }
+        return isRemappedLetter(e) && !isTypingTarget(win.document.activeElement);
+    };
     gate.arbiter = arbiter;
     gate.isPanelRegistration = isPanelRegistration;
     gate.hideFromPanel = hideFromPanel;

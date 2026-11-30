@@ -285,6 +285,16 @@ async function shot(page, name) {
 }
 
 /**
+ * @param {import('@playwright/test').Locator} locator
+ * @param {string} name
+ */
+async function shotEl(locator, name) {
+    if (SHOTS === null) { return; }
+    fs.mkdirSync(SHOTS, {recursive: true});
+    await locator.screenshot({path: path.join(SHOTS, name)});
+}
+
+/**
  * The action popup at its own size (it is a tab here, sized like the browser's popup).
  * @param {import('@playwright/test').Page} popup
  * @param {string} name
@@ -762,6 +772,223 @@ test.describe('flib-youtube offline stand', () => {
         await expect(loop).toHaveAttribute('data-loop-active', 'true');
         await page.keyboard.press('a');
         await expect(loop).toHaveAttribute('data-loop-active', 'false');
+    });
+
+    test('key E cycles the subtitle mode EN → EN+RU → hidden → EN on the plate; the tooltip says «· E»; not in a text field; any keyboard layout (key «у» on KeyE); YouTube never gets it', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await seekYoutube(page, 16.5);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await setRailMode(page, 'en');
+        const subs = page.locator('#flib-yt-root [data-testid="quick-subs"]');
+        const l2 = page.locator('#flib-yt-root .subtitle-l2');
+        const l1 = page.locator('#flib-yt-root .subtitle-l1');
+        await expect(subs).toHaveText('EN');
+        await expect(subs).toHaveAttribute('title', 'Субтитры: EN · E');
+        await page.locator('#below h1').click();
+        const keysBefore = await page.evaluate(() => window.standKeyLog.length);
+
+        await page.keyboard.press('e');
+        await expect(subs).toHaveText('EN+RU');
+        await expect(subs).toHaveAttribute('title', 'Субтитры: EN+RU · E');
+        await expect(l1).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
+        await page.keyboard.press('e');
+        await expect(subs).toHaveText('Скрыть');
+        await expect(subs).toHaveAttribute('title', 'Субтитры: Скрыть · E');
+        await expect(l2).toHaveCount(0);
+        await page.keyboard.press('e');
+        await expect(subs).toHaveText('EN');
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 16.5));
+        await expect(l1).toHaveCount(0);
+        // The sheet's row says the same.
+        await openMenuSheet(page);
+        await expect(page.locator('#flib-yt-root [data-testid="sheet-row-subs"]')).toHaveAttribute('title', 'Субтитры: EN · E');
+        await closeMenuSheet(page);
+        expect(await page.evaluate((n) => window.standKeyLog.slice(n).filter((k) => k.code === 'KeyE').length, keysBefore), 'YouTube got E').toBe(0);
+
+        // Russian layout: the same place on the keyboard (a trusted key event with key «у», code KeyE).
+        await page.locator('#below h1').click();
+        const cdp = await stand.context.newCDPSession(page);
+        const russianE = async () => {
+            await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'у', code: 'KeyE', windowsVirtualKeyCode: 69, nativeVirtualKeyCode: 69, text: 'у', unmodifiedText: 'у'});
+            await cdp.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'у', code: 'KeyE', windowsVirtualKeyCode: 69, nativeVirtualKeyCode: 69});
+        };
+        await russianE();
+        await expect(subs).toHaveText('EN+RU');
+        await russianE();
+        await expect(subs).toHaveText('Скрыть');
+        await russianE();
+        await expect(subs).toHaveText('EN');
+        await cdp.detach();
+
+        // With a modifier: not the panel's.
+        for (const combo of ['Shift+E', 'Alt+e']) {
+            await page.keyboard.press(combo);
+            await page.waitForTimeout(200);
+            await expect(subs).toHaveText('EN');
+        }
+        // Typing «e» in YouTube's search field: typed, the mode stays.
+        const search = page.locator('#search');
+        await search.click();
+        await page.keyboard.type('ee');
+        await page.waitForTimeout(300);
+        await expect(search).toHaveValue('ee');
+        await expect(subs).toHaveText('EN');
+        await search.fill('');
+
+        // Full screen: E cycles there too.
+        await page.locator('#below h1').click();
+        await page.locator('#movie_player .ytp-fullscreen-button').click();
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs') ?? null)).toBe(true);
+        await page.keyboard.press('e');
+        await expect(l1).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
+    });
+
+    test('remapped keys from the settings (live, no reload, no remount): Q is A-B, A is YouTube\'s again; X cycles the subtitles; the tooltips name the bound keys', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        const loop = page.locator('#flib-yt-root [data-loop-active]');
+        const ab = menuControl(page, 'ab');
+        const subs = page.locator('#flib-yt-root [data-testid="quick-subs"]');
+        await page.locator('#flib-yt-root [data-cue]').nth(3).click();
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        // The box click seeks the (paused) video to the cue: wait until it is there.
+        const cue3 = /** @type {{cues: Array<{start: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues[3];
+        await expect.poll(() => page.evaluate(() => window.stand.video.currentTime)).toBeCloseTo(cue3.start, 0);
+        // The mount is marked: a remount would make a new #flib-yt-root without the mark.
+        await page.evaluate(() => { /** @type {HTMLElement} */ (document.getElementById('flib-yt-root')).dataset.standMark = 'first'; });
+        const timeBefore = await page.evaluate(() => window.stand.video.currentTime);
+
+        // Inject the map the way the settings page writes it (global.flibYoutube.hotkeys), the tab stays open.
+        await setGlobalSetting(stand, 'global.flibYoutube.hotkeys', {subtitleMode: 'KeyX', panel: 'KeyZ', abLoop: 'KeyQ', lineLoop: 'KeyB', mute: 'KeyM', shadowKey: 'KeyS', shadowToggle: 'KeyR'});
+        await expect(ab).toHaveAttribute('title', `${await loop.getAttribute('title') ?? ''} · Q`);
+        await expect(subs).toHaveAttribute('title', /· X$/);
+        await expect(page.locator('#flib-yt-root')).toHaveAttribute('data-stand-mark', 'first');
+        expect(Math.abs(await page.evaluate(() => window.stand.video.currentTime) - timeBefore), 'playback position kept').toBeLessThan(0.5);
+
+        await page.locator('#below h1').click();
+        const keysBefore = await page.evaluate(() => window.standKeyLog.length);
+        // Q: the A-B toggle now.
+        await page.keyboard.press('q');
+        await expect(loop).toHaveAttribute('data-loop-active', 'true');
+        await page.keyboard.press('q');
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        // A: bound to nothing, so the page gets it and the loop stays off.
+        await page.keyboard.press('a');
+        await page.waitForTimeout(300);
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        const log = await page.evaluate((n) => window.standKeyLog.slice(n).map((k) => k.code), keysBefore);
+        expect(log.filter((c) => c === 'KeyQ'), 'YouTube got Q').toEqual([]);
+        expect(log.filter((c) => c === 'KeyA'), 'YouTube gets A').toEqual(['KeyA']);
+        // X cycles the subtitle mode, E is the page's.
+        const before = await subs.textContent();
+        await page.keyboard.press('x');
+        await expect(subs).not.toHaveText(before ?? '');
+        const afterX = await subs.textContent();
+        await page.keyboard.press('e');
+        await page.waitForTimeout(300);
+        await expect(subs).toHaveText(afterX ?? '');
+        expect(await page.evaluate((n) => window.standKeyLog.slice(n).filter((k) => k.code === 'KeyE').length, keysBefore)).toBe(1);
+
+        // Back to the defaults: A toggles again at once.
+        await setGlobalSetting(stand, 'global.flibYoutube.hotkeys', {subtitleMode: 'KeyE', panel: 'KeyZ', abLoop: 'KeyA', lineLoop: 'KeyB', mute: 'KeyM', shadowKey: 'KeyS', shadowToggle: 'KeyR'});
+        await expect(ab).toHaveAttribute('title', `${await loop.getAttribute('title') ?? ''} · A`);
+        await page.locator('#below h1').click();
+        await page.keyboard.press('a');
+        await expect(loop).toHaveAttribute('data-loop-active', 'true');
+        await expect(page.locator('#flib-yt-root')).toHaveAttribute('data-stand-mark', 'first');
+    });
+
+    test('settings: the section «Горячие клавиши панели YouTube» under the theme rebinds a key (Нажмите клавишу…, refusals explained, По умолчанию); the open panel takes it live', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        // The owner's screenshots in Russian.
+        await setProfileSetting(stand, 'general.uiLanguage', 'ru');
+        const settings = await openSettingsGeneral(stand);
+        const section = settings.locator('#flib-youtube-hotkeys');
+        await section.scrollIntoViewIfNeeded();
+        await expect(section).toBeVisible();
+        // Right under the theme.
+        expect(await settings.evaluate(() => {
+            const theme = document.querySelector('select[data-setting="global.flibYoutube.theme"]')?.closest('.settings-item');
+            return theme?.nextElementSibling?.id ?? null;
+        })).toBe('flib-youtube-hotkeys');
+        const row = (/** @type {string} */ action) => section.locator(`[data-flib-yt-hotkey="${action}"]`);
+        const keyOf = (/** @type {string} */ action) => row(action).locator('.flib-yt-hotkey-key');
+        await expect(section.locator('.flib-yt-hotkey-key')).toHaveText(['E', 'Z', 'A', 'B', 'M', 'S', 'R']);
+        await shotEl(section, 'hotkeys-01-settings-section.png');
+
+        // Rebind the line loop: the row waits for a key.
+        await keyOf('lineLoop').click();
+        await expect(keyOf('lineLoop')).toHaveAttribute('aria-pressed', 'true');
+        await expect(keyOf('lineLoop')).toHaveText(/…$/);
+        await shotEl(section, 'hotkeys-02-rebind-in-progress.png');
+        // F is refused, with the reason under the row.
+        await settings.keyboard.press('f');
+        await expect(row('lineLoop').locator('.flib-yt-hotkey-note')).toBeVisible();
+        await expect(row('lineLoop').locator('.flib-yt-hotkey-note')).toHaveText(/F/);
+        await expect(keyOf('lineLoop')).toHaveText('B');
+        await shotEl(section, 'hotkeys-03-refusal.png');
+        // Another row's key is refused too.
+        await keyOf('lineLoop').click();
+        await settings.keyboard.press('z');
+        await expect(row('lineLoop').locator('.flib-yt-hotkey-note')).toHaveText(/Z/);
+        // Esc cancels.
+        await keyOf('lineLoop').click();
+        await settings.keyboard.press('Escape');
+        await expect(keyOf('lineLoop')).toHaveText('B');
+        // Q is taken.
+        await keyOf('lineLoop').click();
+        await settings.keyboard.press('q');
+        await expect(keyOf('lineLoop')).toHaveText('Q');
+        await expect.poll(() => backend(stand, 'getSettings', {targets: [{path: 'global.flibYoutube.hotkeys', scope: 'global', optionsContext: null}]}).then((r) => /** @type {Array<{result: Record<string, string>}>} */ (r)[0].result.lineLoop)).toBe('KeyQ');
+
+        // The open panel: Q loops the line now, without a reload.
+        await page.bringToFront();
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        const loop = page.locator('#flib-yt-root [data-loop-active]');
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        await page.locator('#below h1').click();
+        await page.keyboard.press('b');
+        await page.waitForTimeout(300);
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        await page.keyboard.press('q');
+        await expect(loop).toHaveAttribute('data-loop-active', 'true');
+
+        // «По умолчанию» puts B back.
+        await settings.bringToFront();
+        await row('lineLoop').locator('.flib-yt-hotkey-default').click();
+        await expect(keyOf('lineLoop')).toHaveText('B');
+        await expect(row('lineLoop').locator('.flib-yt-hotkey-default')).toBeDisabled();
+    });
+
+    test('the panel\'s tooltip names the bound key (screenshot for the owner)', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await seekYoutube(page, 16.5);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        const subs = page.locator('#flib-yt-root [data-testid="quick-subs"]');
+        await expect(subs).toHaveAttribute('title', 'Субтитры: EN+RU · E');
+        await subs.hover();
+        // A native title tooltip is not in a headless screenshot: the stand draws its text (the cell's real title)
+        // under the cell for the picture only, then removes it.
+        await page.evaluate(() => {
+            const cell = /** @type {HTMLElement} */ (document.querySelector('#flib-yt-root [data-testid="quick-subs"]'));
+            const b = cell.getBoundingClientRect();
+            const tip = document.createElement('div');
+            tip.id = 'stand-tooltip';
+            tip.textContent = cell.title;
+            Object.assign(tip.style, {position: 'fixed', left: `${b.left}px`, top: `${b.bottom + 4}px`, zIndex: '99999', font: '12px sans-serif', background: '#fff', color: '#000', border: '1px solid #767676', padding: '2px 6px', boxShadow: '1px 1px 3px rgba(0,0,0,.4)', whiteSpace: 'nowrap'});
+            document.body.append(tip);
+        });
+        await shot(page, 'hotkeys-04-panel-tooltip.png');
+        await page.evaluate(() => { document.getElementById('stand-tooltip')?.remove(); });
     });
 
     test('a coarse pointer (touch screen): the panel does not start collapsed, the menu and the timeline are there; the sheet names Z', async ({stand}) => {

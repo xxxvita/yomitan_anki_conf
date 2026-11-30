@@ -70,6 +70,14 @@ export type GlobalOptions = {
 export type GlobalFlibYoutubeOptions = {
     beta: boolean;
     theme: 'site' | 'refined' | 'indigo' | 'mono';
+    hotkeys: GlobalFlibYoutubeHotkeys;
+};
+
+/** The YouTube panel's hotkeys (ext/js/data/flib-youtube-hotkeys.js): action -> KeyboardEvent.code of a Latin letter. */
+export type FlibYoutubeHotkeyAction = 'subtitleMode' | 'panel' | 'abLoop' | 'lineLoop' | 'mute' | 'shadowKey' | 'shadowToggle';
+
+export type GlobalFlibYoutubeHotkeys = {
+    [action in FlibYoutubeHotkeyAction]: string;
 };
 
 export type GlobalDatabaseOptions = {

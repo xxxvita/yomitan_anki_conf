@@ -101,6 +101,22 @@ export function togglePin(pins: readonly MenuId[], id: MenuId): {pins: MenuId[],
     return {pins: [...pins, id], refused: false};
 }
 
+/** The copy's subtitle modes (player/components/SettingsDrawer.tsx SUBTITLE_MODE_OPTIONS). */
+export type SubtitleMode = 'l2' | 'l2l1' | 'hidden';
+
+/** The round of the subtitle mode (spec «Горячие клавиши панели» item 1): EN -> EN+RU -> hidden -> EN. */
+export const SUBTITLE_CYCLE: readonly SubtitleMode[] = ['l2', 'l2l1', 'hidden'];
+
+/**
+ * The mode after `current` in the round, over the modes the clip has (`available`, the menu's `modes`): one that is
+ * not there is skipped (no EN+RU: EN -> hidden -> EN). An unknown or unavailable current goes to the first.
+ * @param available
+ * @param current
+ */
+export function nextSubtitleMode(available: readonly SubtitleMode[], current: SubtitleMode | undefined): SubtitleMode | undefined {
+    return nextValue(SUBTITLE_CYCLE.filter((m) => available.includes(m)), current);
+}
+
 /**
  * The value after `current` in `values`, from the first again after the last (the quick cell of a choice).
  * An unknown current value goes to the first.

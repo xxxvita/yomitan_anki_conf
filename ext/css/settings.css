@@ -3002,6 +3002,27 @@ button.hotkey-list-item-enabled-button[data-scope-count='0'] {
 :root[data-page-type=settings] .flib-key-bar.exhausted>span {
     background-color: var(--danger-color);
 }
+/* YouTube panel hotkeys (flib-youtube-hotkeys-controller.js) */
+:root[data-page-type=settings] .flib-yt-hotkey-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+}
+:root[data-page-type=settings] .flib-yt-hotkey-key {
+    min-width: 3em;
+    font-family: monospace;
+    font-weight: bold;
+}
+:root[data-page-type=settings] .flib-yt-hotkey-key[aria-pressed=true] {
+    min-width: 10em;
+    font-family: inherit;
+    font-weight: normal;
+    color: var(--flib-accent);
+    box-shadow: inset 0 0 0 var(--thin-border-size) var(--flib-accent);
+}
+:root[data-page-type=settings] .flib-yt-hotkey-note.refused {
+    color: var(--danger-color);
+}
 @media (max-width: 500px) {
     :root[data-page-type=settings] #flib-key-access {
         min-height: 38em;

@@ -27,23 +27,22 @@
 // does and shows its disabled / on state and title. Pins are kept in the layer's storage (`flibYt:yt:quickPins`)
 // through the build-defined localStorage. Colours are the copy's theme variables: the variant's cssVars are put on
 // the menu's root, as usePlayerTheme puts them on .player-page (the menu is outside it).
-import {useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode} from 'react';
 import {FLIB_SITE_URL} from '../../../ext/js/data/flib-host.js';
+import {hotkeyLabel} from '../../../ext/js/data/flib-youtube-hotkeys.js';
 import {useLocale, useT} from 'flib-site/player/i18n';
 import {hasShadowingAccess, shadowLockedTitle} from 'flib-site/player/shadow-access';
 import {getPlayerTheme, type DuskVariant} from 'flib-site/player/theme/player-theme';
 import {CONTAINER_ID} from '../constants';
-import {claimEscape} from '../env/hotkeys';
+import {claimEscape, claimLayerHotkey, getHotkeyMap, subscribeHotkeyMap} from '../env/hotkeys';
 import {MenuIcon} from './menu-icons';
-import {MENU_GROUPS, MENU_KIND, PINS_KEY, nextValue, parsePins, togglePin, type MenuGroupId, type MenuId, type MenuKind} from './menu-model';
+import {MENU_GROUPS, MENU_KIND, PINS_KEY, nextSubtitleMode, parsePins, togglePin, type MenuGroupId, type MenuId, type MenuKind, type SubtitleMode} from './menu-model';
 import {menuText, type MenuText} from './menu-text';
 import {getMyRoute, openMyRoute, type MyRouteResult} from './my-route';
 // The stylesheets the copy's LeftRail imports (the swapped module no longer does; .plv2-info under the video uses them).
 import 'flib-site/site/cabinet/cabinet.css';
 import 'flib-site/player/components/player-v2.css';
 import './yt-rail.css';
-
-type SubtitleMode = 'l2' | 'l2l1' | 'hidden';
 
 export type YtRailProps = {
     /** The copy's phone drawer (opened by the top bar's burger, hidden on YouTube): unused. */
@@ -75,11 +74,11 @@ export type YtRailProps = {
 
 const NOTE_MS = 4000;
 /**
- * The hotkeys of these functions (useHotkeys.ts): R is the pill's own toggle; A is the menu's «A-B» (patched into
- * useHotkeys.ts, the same handler). B is not A-B's: it loops the line. Toggles show theirs in the tooltip only (the
- * sheet's row has its switch there); an action row would show its key as a kbd chip.
+ * The hotkeys of these functions, as bound in the extension's settings (env/hotkeys.ts getHotkeyMap; the letter, not
+ * the code): R is the pill's own toggle; A is the menu's «A-B» (patched into useHotkeys.ts, the same handler); E is the
+ * subtitle mode (the layer's: claimLayerHotkey below). B is not A-B's: it loops the line. Toggles and the choice show
+ * theirs in the tooltip only (the sheet's row has its control there); an action row would show its key as a kbd chip.
  */
-const HOTKEY: Partial<Record<MenuId, string>> = {shadow: 'R', ab: 'A'};
 /** The quick cell of the subtitle mode shows its value (the designer's mono text). */
 const SHORT: Record<SubtitleMode, string> = {l2: 'EN', l2l1: 'EN+RU', hidden: ''};
 
@@ -112,6 +111,9 @@ export function YtRail({
 }: YtRailProps) {
     const t = useT();
     const tx = menuText(useLocale());
+    const hotkeys = useSyncExternalStore(subscribeHotkeyMap, getHotkeyMap);
+    const keyOf = {subs: hotkeyLabel(hotkeys.subtitleMode), ab: hotkeyLabel(hotkeys.abLoop), shadow: hotkeyLabel(hotkeys.shadowToggle), panel: hotkeyLabel(hotkeys.panel)};
+    const panelKeyText = tx.panelKey.replace('{key}', keyOf.panel);
 
     const [toast, setToast] = useState<{text: string, testId: string} | null>(null);
     const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -210,11 +212,19 @@ export function YtRail({
     const translateLabel = translatePlural ? (t('player.translateLabelPlural') || 'Перевести блоки субтитров') : (t('player.translateLabel') || 'Перевести');
     const modeShort = (m: SubtitleMode) => SHORT[m] || t('player.subtitleOff');
     const values = modes.map((m) => m.value);
+    const cycleMode = () => { const next = nextSubtitleMode(values, mode); if (next !== undefined) { onMode?.(next); } };
+    const canCycle = typeof onMode === 'function' && values.length > 0;
+    // The key of the subtitle mode (E by default) cycles as the quick cell does (spec «Горячие клавиши панели» item 1):
+    // the arbiter calls the latest cycle while the menu is mounted and can act.
+    const cycleRef = useRef(cycleMode);
+    cycleRef.current = cycleMode;
+    useEffect(() => (canCycle ? claimLayerHotkey('subtitleMode', () => { cycleRef.current(); }) : undefined), [canCycle]);
     const items: Record<MenuId, Item> = {
         subs: {
-            id: 'subs', kind: MENU_KIND.subs, label: tx.subs, title: tx.subs, hotkey: null, icon: <MenuIcon.subs />, on: false,
-            disabled: typeof onMode !== 'function' || values.length === 0,
-            run: () => { const next = nextValue(values, mode); if (next !== undefined) { onMode?.(next); } },
+            id: 'subs', kind: MENU_KIND.subs, label: tx.subs,
+            title: tx.subsMode.replace('{mode}', mode !== undefined ? modeShort(mode) : '—'),
+            hotkey: canCycle ? keyOf.subs : null, icon: <MenuIcon.subs />, on: false,
+            disabled: !canCycle, run: cycleMode,
             testId: 'rail-subs',
         },
         translate: {
@@ -223,12 +233,12 @@ export function YtRail({
         },
         ab: {
             id: 'ab', kind: MENU_KIND.ab, label: 'A-B', title: abOn ? (t('player.loopOff') || 'A-B повтор: выкл') : (t('player.loopOn') || 'A-B повтор: вкл'),
-            hotkey: typeof onToggleAB === 'function' ? HOTKEY.ab ?? null : null, icon: <MenuIcon.ab />, on: abOn, disabled: typeof onToggleAB !== 'function', run: () => { onToggleAB?.(); }, testId: 'rail-ab',
+            hotkey: typeof onToggleAB === 'function' ? keyOf.ab : null, icon: <MenuIcon.ab />, on: abOn, disabled: typeof onToggleAB !== 'function', run: () => { onToggleAB?.(); }, testId: 'rail-ab',
         },
         shadow: {
             id: 'shadow', kind: MENU_KIND.shadow, label: t('player.shadowLabel') || 'Шадоуинг',
             title: shadowLocked ? shadowLockedTitle() : (shadowOn ? 'Стоп Шадоуинг' : 'Старт Шадоуинг'),
-            hotkey: shadowLocked ? null : HOTKEY.shadow ?? null, icon: <MenuIcon.shadow />, on: shadowOn,
+            hotkey: shadowLocked ? null : keyOf.shadow, icon: <MenuIcon.shadow />, on: shadowOn,
             disabled: typeof onToggleShadow !== 'function' || shadowLocked, run: () => { onToggleShadow?.(); }, testId: 'rail-shadow',
         },
         fit: {
@@ -329,7 +339,7 @@ export function YtRail({
             <div className="yt-menu-quick" data-testid="menu-quick">
                 <button
                     ref={logoRef} type="button" className="yt-menu-cell yt-menu-logo" data-testid="quick-logo"
-                    aria-label={tx.logo} title={`${tx.logo} · ${tx.panelKey}`} aria-haspopup="dialog" aria-expanded={open}
+                    aria-label={tx.logo} title={`${tx.logo} · ${panelKeyText}`} aria-haspopup="dialog" aria-expanded={open}
                     onClick={() => { if (open) { close(true); } else { setOpen(true); } }}
                 >
                     <span>F<b>B</b></span>
@@ -352,7 +362,7 @@ export function YtRail({
                                 {tx.site} <span aria-hidden="true">↗</span>
                             </a>
                         </span>
-                        <span className="yt-menu-sheet-hint" data-testid="sheet-hint">{tx.panelKey}</span>
+                        <span className="yt-menu-sheet-hint" data-testid="sheet-hint">{panelKeyText}</span>
                     </div>
                     <button type="button" className="yt-menu-sheet-close" data-testid="sheet-close" title={tx.close} aria-label={tx.close} onClick={() => { close(true); }}>
                         <MenuIcon.close />

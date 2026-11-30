@@ -75,7 +75,7 @@ function subtitles(videoId: string) {
 
 type Sent = {action: string, params?: unknown};
 
-function fakeBackground(state = {beta: true, panelVisible: false, theme: 'site'}) {
+function fakeBackground(state: Record<string, unknown> = {beta: true, panelVisible: false, theme: 'site'}) {
     const sent: Sent[] = [];
     const sendMessage = vi.fn(async (msg: Sent): Promise<unknown> => {
         sent.push(msg);
@@ -797,6 +797,39 @@ describe('messages from the background', () => {
         handle.show();
         await sleep(20);
         expect(root()).toBeNull();
+    });
+
+    it('the panel keys\' layout: from flibYoutubeGetState before the panel shows, then live from flibYoutubeHotkeys (no remount)', async () => {
+        const remapped = {subtitleMode: 'KeyQ', panel: 'KeyZ', abLoop: 'KeyB', lineLoop: 'KeyW', mute: 'KeyM', shadowKey: 'KeyS', shadowToggle: 'KeyR'};
+        const background = fakeBackground({beta: true, panelVisible: true, theme: 'site', hotkeys: remapped});
+        const {handle, entry} = await start({background});
+        const hotkeys = await import('../env/hotkeys');
+        const rt = fakeRuntime(background);
+        await entry.connectRuntime(handle, rt.runtime);
+        expect(hotkeys.getHotkeyMap()).toEqual(remapped);
+        await shown();
+        const before = root();
+        rt.post({action: 'flibYoutubeHotkeys', params: {hotkeys: {...remapped, subtitleMode: 'KeyX', mute: 'KeyF'}}});
+        // Checked again in the layer: F is refused, M stays.
+        expect(hotkeys.getHotkeyMap()).toEqual({...remapped, subtitleMode: 'KeyX'});
+        // (The menu's tooltips follow the store: YtRail.test.tsx; vitest renders the copy without the build patches.)
+        await sleep(50);
+        expect(root()).toBe(before); // the same mount: playback untouched
+        rt.post({action: 'flibYoutubeHotkeys', params: 'garbage'});
+        expect(hotkeys.getHotkeyMap()).toEqual({...remapped, subtitleMode: 'KeyX'});
+        hotkeys.setHotkeyMap(hotkeys.DEFAULT_HOTKEYS);
+    });
+
+    it('a flibYoutubeHotkeys that comes while the state is fetched is newer than the answer', async () => {
+        const background = fakeBackground({beta: true, panelVisible: false, theme: 'site', hotkeys: {subtitleMode: 'KeyQ'}});
+        const {handle, entry} = await start({background});
+        const hotkeys = await import('../env/hotkeys');
+        const rt = fakeRuntime(background);
+        const connected = entry.connectRuntime(handle, rt.runtime);
+        rt.post({action: 'flibYoutubeHotkeys', params: {hotkeys: {subtitleMode: 'KeyX'}}});
+        await connected;
+        expect(hotkeys.getHotkeyMap().subtitleMode).toBe('KeyX');
+        hotkeys.setHotkeyMap(hotkeys.DEFAULT_HOTKEYS);
     });
 
     it('beta off in the background\'s answer: the layer stops itself and the bridge (I1)', async () => {

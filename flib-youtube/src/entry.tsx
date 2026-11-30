@@ -34,9 +34,11 @@
 //
 // Messages (Yomitan api-map convention, the background side is ext/js/background):
 //   layer -> background  {action: 'flibYoutubeFetch', params: <ProxyRequest without action>}
-//                        {action: 'flibYoutubeGetState'} -> {result: {beta, panelVisible, theme}}
+//                        {action: 'flibYoutubeGetState'} -> {result: {beta, panelVisible, theme, hotkeys}}
 //   background -> layer  {action: 'flibYoutubeSetVisible', params: {visible: boolean}}
 //                        {action: 'flibYoutubeRemount'}   (re-reads storage: the theme)
+//                        {action: 'flibYoutubeHotkeys', params: {hotkeys}} (the panel keys' layout changed in the
+//                                                         settings: applied live, env/hotkeys.ts setHotkeyMap, no remount)
 //                        {action: 'flibYoutubeStop'}      (beta switched off)
 //                        {action: 'flibYoutubeStorageChanged', params: {changes}} (env/storage.ts)
 // NOTE: never use the bare globals localStorage / sessionStorage / fetch in layer code: the build
@@ -45,7 +47,7 @@ import {commandMessage} from './bridge/protocol';
 import {CONTAINER_ID, PORTALS_ID, STORAGE_PREFIX} from './constants';
 import {FONT_FACES, installFonts} from './env/fonts';
 import {installFullscreenRedirect} from './env/fullscreen';
-import {installHotkeyArbiter} from './env/hotkeys';
+import {installHotkeyArbiter, setHotkeyMap} from './env/hotkeys';
 import {installLangGuard} from './env/lang-guard';
 import {createFlibFetch, createFlibSendBeacon, type ProxyRequest, type ProxyResponse} from './env/net';
 import {chromeRuntimeStorageBackend, createSyncStorage, preloadSyncStorage, type StorageBackend} from './env/storage';
@@ -387,6 +389,7 @@ export async function connectRuntime(
 ): Promise<void> {
     let ready: FlibYoutubeHandle | null = null;
     let answered = false; // a SetVisible that arrives first is newer than the state being fetched
+    let hotkeysAnswered = false; // the same for a layout of the panel keys
     let pendingVisible: boolean | null = null;
     let stopRequested = false;
     const listener = (message: unknown) => {
@@ -403,6 +406,14 @@ export async function connectRuntime(
                 } else {
                     ready.hide();
                 }
+                return;
+            }
+            case 'flibYoutubeHotkeys': {
+                // The layout is the arbiter's and the menu's (module state): applied at once, even before the layer is ready.
+                const params = message.params;
+                if (!isRecord(params) || !('hotkeys' in params)) { return; }
+                hotkeysAnswered = true;
+                setHotkeyMap(params.hotkeys);
                 return;
             }
             case 'flibYoutubeRemount':
@@ -438,6 +449,8 @@ export async function connectRuntime(
     }
     const answer = await state;
     if (stopRequested) { return; }
+    // Before the panel shows: its keys and tooltips are the settings' from the first frame.
+    if (!hotkeysAnswered && isRecord(answer) && 'hotkeys' in answer) { setHotkeyMap(answer.hotkeys); }
     if (!isRecord(answer) || answer.beta !== true) {
         // I1: started while the beta is off (a tab loading as it was switched off, so the Stop
         // broadcast came before this listener; or a stale registration), or no answer at all.

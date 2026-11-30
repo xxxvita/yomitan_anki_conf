@@ -1456,7 +1456,8 @@
                     "type": "object",
                     "required": [
                         "beta",
-                        "theme"
+                        "theme",
+                        "hotkeys"
                     ],
                     "properties": {
                         "beta": {
@@ -1467,6 +1468,55 @@
                             "type": "string",
                             "enum": ["site", "refined", "indigo", "mono"],
                             "default": "site"
+                        },
+                        "hotkeys": {
+                            "type": "object",
+                            "required": [
+                                "subtitleMode",
+                                "panel",
+                                "abLoop",
+                                "lineLoop",
+                                "mute",
+                                "shadowKey",
+                                "shadowToggle"
+                            ],
+                            "properties": {
+                                "subtitleMode": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyE"
+                                },
+                                "panel": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyZ"
+                                },
+                                "abLoop": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyA"
+                                },
+                                "lineLoop": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyB"
+                                },
+                                "mute": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyM"
+                                },
+                                "shadowKey": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyS"
+                                },
+                                "shadowToggle": {
+                                    "type": "string",
+                                    "pattern": "^Key[A-Z]$",
+                                    "default": "KeyR"
+                                }
+                            }
                         }
                     }
                 }

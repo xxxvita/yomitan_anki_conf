@@ -81,6 +81,8 @@ const asChrome = (s) => ({allFrames: false, matchOriginAsFallback: false, persis
  */
 const fileInjections = (c) => c.scripting.executeScript.mock.calls.filter((/** @type {any[]} */ x) => 'files' in x[0]).length;
 
+const DEFAULT_HOTKEYS = {subtitleMode: 'KeyE', panel: 'KeyZ', abLoop: 'KeyA', lineLoop: 'KeyB', mute: 'KeyM', shadowKey: 'KeyS', shadowToggle: 'KeyR'};
+
 const on = (theme = 'site') => ({flibYoutube: {beta: true, theme}});
 const off = (theme = 'site') => ({flibYoutube: {beta: false, theme}});
 
@@ -265,7 +267,7 @@ describe('FlibYoutubeBeta', () => {
         expect(c.store['flibYt:flib:dusk-variant']).toBe('indigo');
         expect(c.tabs.sendMessage).toHaveBeenCalledWith(11, {action: 'flibYoutubeRemount'});
         expect(c.tabs.sendMessage).toHaveBeenCalledWith(12, {action: 'flibYoutubeRemount'});
-        expect(b.getState()).toEqual({beta: true, panelVisible: false, theme: 'indigo'});
+        expect(b.getState()).toEqual({beta: true, panelVisible: false, theme: 'indigo', hotkeys: DEFAULT_HOTKEYS});
     });
 
     test('unknown theme falls back to site', async () => {
@@ -424,6 +426,50 @@ describe('FlibYoutubeBeta', () => {
         await b.applyOptions(on());
         await expect(b.setPanelVisible(true)).resolves.toBeUndefined();
         await expect(b.applyOptions(off())).resolves.toBeUndefined();
+    });
+
+    test('hotkeys: getState gives the stored map, checked (bad or duplicate values -> the action\'s default)', async () => {
+        const c = makeChrome();
+        const b = new FlibYoutubeBeta(c);
+        expect(b.getState().hotkeys).toEqual(DEFAULT_HOTKEYS);
+        await b.applyOptions({flibYoutube: {beta: true, theme: 'site', hotkeys: {...DEFAULT_HOTKEYS, abLoop: 'KeyB', lineLoop: 'KeyQ'}}});
+        expect(b.getState().hotkeys).toEqual({...DEFAULT_HOTKEYS, abLoop: 'KeyB', lineLoop: 'KeyQ'});
+        await b.applyOptions({flibYoutube: {beta: true, theme: 'site', hotkeys: {...DEFAULT_HOTKEYS, mute: 'KeyK', shadowToggle: 'KeyE', panel: 5}}});
+        expect(b.getState().hotkeys).toEqual(DEFAULT_HOTKEYS);
+        await b.applyOptions({flibYoutube: {beta: true, theme: 'site', hotkeys: 'garbage'}});
+        expect(b.getState().hotkeys).toEqual(DEFAULT_HOTKEYS);
+        // The answer is a copy: the caller cannot change the background's map.
+        b.getState().hotkeys.panel = 'KeyQ';
+        expect(b.getState().hotkeys.panel).toBe('KeyZ');
+    });
+
+    test('hotkeys changed while the beta is on: the tabs get flibYoutubeHotkeys (live, no remount); unchanged or beta off: nothing', async () => {
+        const c = makeChrome();
+        const b = new FlibYoutubeBeta(c);
+        const hotkeyMessages = () => c.tabs.sendMessage.mock.calls.filter((/** @type {any[]} */ x) => x[1].action === 'flibYoutubeHotkeys');
+        const remounts = () => c.tabs.sendMessage.mock.calls.filter((/** @type {any[]} */ x) => x[1].action === 'flibYoutubeRemount').length;
+        await b.applyOptions(on());
+        expect(hotkeyMessages()).toEqual([]);
+        const remapped = {...DEFAULT_HOTKEYS, lineLoop: 'KeyQ'};
+        await b.applyOptions({flibYoutube: {beta: true, theme: 'site', hotkeys: remapped}});
+        expect(hotkeyMessages()).toEqual([[11, {action: 'flibYoutubeHotkeys', params: {hotkeys: remapped}}], [12, {action: 'flibYoutubeHotkeys', params: {hotkeys: remapped}}]]);
+        expect(remounts()).toBe(0);
+        // The same map again (another setting changed): no message.
+        await b.applyOptions({flibYoutube: {beta: true, theme: 'site', hotkeys: {...remapped}}});
+        expect(hotkeyMessages()).toHaveLength(2);
+        // A bad value that normalizes to the same map: no message either.
+        await b.applyOptions({flibYoutube: {beta: true, theme: 'site', hotkeys: {...remapped, mute: 'KeyF'}}});
+        expect(hotkeyMessages()).toHaveLength(2);
+        // Beta off: the layer is stopped, nothing to tell.
+        await b.applyOptions({flibYoutube: {beta: false, theme: 'site', hotkeys: DEFAULT_HOTKEYS}});
+        expect(hotkeyMessages()).toHaveLength(2);
+    });
+
+    test('hotkeys: the first read after the worker wakes is not a change', async () => {
+        const c = makeChrome({registered: [], tabs: [11]});
+        const b = new FlibYoutubeBeta(c);
+        await b.applyOptions({flibYoutube: {beta: true, theme: 'site', hotkeys: {...DEFAULT_HOTKEYS, lineLoop: 'KeyQ'}}});
+        expect(c.tabs.sendMessage.mock.calls.filter((/** @type {any[]} */ x) => x[1].action === 'flibYoutubeHotkeys')).toEqual([]);
     });
 });
 

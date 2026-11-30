@@ -23,6 +23,7 @@ import {describe, expect, test, vi} from 'vitest';
 import {parseJson} from '../ext/js/core/json.js';
 import {blankFlibServiceInOptions, carryFlibKeyIntoOptions} from '../ext/js/data/flib-secret-store.js';
 import {blankFlibServiceOnImport, redactFlibSecrets} from '../ext/js/data/flib-secrets.js';
+import {FLIB_YOUTUBE_DEFAULT_HOTKEYS} from '../ext/js/data/flib-youtube-hotkeys.js';
 import {OptionsUtil} from '../ext/js/data/options-util.js';
 import {TemplatePatcher} from '../ext/js/templates/template-patcher.js';
 import {chrome, fetch} from './mocks/common.js';
@@ -722,13 +723,17 @@ function createOptionsUpdatedTestData1() {
             },
         ],
         profileCurrent: 0,
-        version: 85,
+        version: 86,
         global: {
             database: {
                 prefixWildcardsSupported: false,
             },
             dataTransmissionConsentShown: false,
-            flibYoutube: {beta: false, theme: 'site'},
+            flibYoutube: {
+                beta: false,
+                theme: 'site',
+                hotkeys: {subtitleMode: 'KeyE', panel: 'KeyZ', abLoop: 'KeyA', lineLoop: 'KeyB', mute: 'KeyM', shadowKey: 'KeyS', shadowToggle: 'KeyR'},
+            },
         },
     };
 }
@@ -806,7 +811,29 @@ describe('OptionsUtil', () => {
         delete (/** @type {Partial<import('settings').GlobalOptions>} */ (options.global)).flibYoutube;
         const updated = await optionsUtil.update(options, 85);
         expect(updated.version).toBe(85);
-        expect(updated.global.flibYoutube).toEqual({beta: false, theme: 'site'});
+        // toMatchObject: hotkeys come from version 86 (the schema fills its default here).
+        expect(updated.global.flibYoutube).toMatchObject({beta: false, theme: 'site'});
+    });
+
+    test('миграция 86: горячие клавиши панели YouTube по умолчанию, бета и тема не тронуты', async () => {
+        const optionsUtil = new OptionsUtil();
+        await optionsUtil.prepare();
+        const options = await optionsUtil.update(createOptionsTestData1(), 85);
+        options.global.flibYoutube = /** @type {import('settings').GlobalFlibYoutubeOptions} */ (/** @type {unknown} */ ({beta: true, theme: 'mono'}));
+        const updated = await optionsUtil.update(options, 86);
+        expect(updated.version).toBe(86);
+        expect(updated.global.flibYoutube).toStrictEqual({
+            beta: true,
+            theme: 'mono',
+            hotkeys: {subtitleMode: 'KeyE', panel: 'KeyZ', abLoop: 'KeyA', lineLoop: 'KeyB', mute: 'KeyM', shadowKey: 'KeyS', shadowToggle: 'KeyR'},
+        });
+    });
+
+    test('миграция 86 даёт то же, что flib-youtube-hotkeys.js по умолчанию', async () => {
+        const optionsUtil = new OptionsUtil();
+        await optionsUtil.prepare();
+        const updated = await optionsUtil.update(createOptionsTestData1());
+        expect(updated.global.flibYoutube.hotkeys).toStrictEqual({...FLIB_YOUTUBE_DEFAULT_HOTKEYS});
     });
 
     test('import path with the real schema: update → blankFlibServiceOnImport → validate keeps enrichCards:false', async () => {

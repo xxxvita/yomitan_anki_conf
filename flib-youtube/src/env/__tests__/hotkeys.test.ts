@@ -28,7 +28,7 @@ import type {Command, Snapshot} from '../../bridge/protocol';
 import type {FlibYoutubeHandle} from '../../entry';
 import type {StorageBackend} from '../storage';
 import type {BridgeClient, BridgeClientEvent} from '../yt-fake';
-import {claimEscape, installHotkeyArbiter, installKeyGate, isPanelKey, uninstallKeyGate} from '../hotkeys';
+import {DEFAULT_HOTKEYS, claimEscape, claimLayerHotkey, getHotkeyMap, installHotkeyArbiter, installKeyGate, isPanelKey, remapCode, setHotkeyMap, subscribeHotkeyMap, uninstallKeyGate, type HotkeyMap} from '../hotkeys';
 
 // The page world's methods: what the nodes have before the layer exists (for `window` under vitest's
 // jsdom, its own bound functions; in a browser, EventTarget.prototype's).
@@ -89,6 +89,7 @@ afterEach(() => {
     controller = new AbortController();
     for (const l of pageListeners.splice(0)) { pageRemove(l.target).call(l.target, l.type, l.fn, l.capture); }
     uninstallKeyGate(window);
+    setHotkeyMap(DEFAULT_HOTKEYS);
     document.body.innerHTML = '';
     vi.restoreAllMocks();
 });
@@ -113,6 +114,231 @@ describe('isPanelKey (the copy\'s own guards, useHotkeys.ts / useTrackSelection.
         [{key: 'ArrowUp', code: 'ArrowUp'}, false], [{key: 'Enter', code: 'Enter'}, false], [{key: '1', code: 'Digit1'}, false],
     ] as Array<[KeyboardEventInit, boolean]>)('%o -> %s', (init, expected) => {
         expect(isPanelKey(key('keydown', init))).toBe(expected);
+    });
+});
+
+// A bound to KeyB, B (line loop) bound to KeyQ (the brief's example).
+const REMAPPED: HotkeyMap = {...DEFAULT_HOTKEYS, abLoop: 'KeyB', lineLoop: 'KeyQ'};
+
+describe('remapCode: a pressed code -> the code the copy must see', () => {
+    it('defaults: every default code is itself; other keys are themselves', () => {
+        for (const code of Object.values(DEFAULT_HOTKEYS)) { expect(remapCode(code, DEFAULT_HOTKEYS)).toBe(code); }
+        for (const code of ['KeyQ', 'KeyG', 'KeyF', 'Space', 'ArrowLeft', 'Escape', 'Digit1']) { expect(remapCode(code, DEFAULT_HOTKEYS)).toBe(code); }
+    });
+
+    it('A bound to KeyB, B to KeyQ: B -> A-B, Q -> the line loop, A -> not a panel key', () => {
+        expect(remapCode('KeyB', REMAPPED)).toBe('KeyA');
+        expect(remapCode('KeyQ', REMAPPED)).toBe('KeyB');
+        expect(remapCode('KeyA', REMAPPED)).toBeNull();
+        expect(remapCode('KeyZ', REMAPPED)).toBe('KeyZ');
+    });
+
+    it('a default code bound to no action is not a panel key', () => {
+        const map = {...DEFAULT_HOTKEYS, subtitleMode: 'KeyX'};
+        expect(remapCode('KeyE', map)).toBeNull();
+        expect(remapCode('KeyX', map)).toBe('KeyE');
+        expect(isPanelKey(key('keydown', letter('e')), map)).toBe(false);
+        expect(isPanelKey(key('keydown', letter('x')), map)).toBe(true);
+    });
+
+    it('isPanelKey applies the guards of the bound action: B as A-B is plain only, Q as the line loop takes Shift', () => {
+        expect(isPanelKey(key('keydown', letter('b')), REMAPPED)).toBe(true);
+        expect(isPanelKey(key('keydown', letter('B', {shiftKey: true})), REMAPPED)).toBe(false);
+        expect(isPanelKey(key('keydown', letter('Q', {shiftKey: true})), REMAPPED)).toBe(true);
+        expect(isPanelKey(key('keydown', letter('q', {ctrlKey: true})), REMAPPED)).toBe(false);
+        expect(isPanelKey(key('keydown', letter('a')), REMAPPED)).toBe(false);
+        // E: the subtitle mode, plain only; any layout (code KeyE, key «у»).
+        expect(isPanelKey(key('keydown', letter('e')))).toBe(true);
+        expect(isPanelKey(key('keydown', {key: 'у', code: 'KeyE'}))).toBe(true);
+        expect(isPanelKey(key('keydown', letter('E', {shiftKey: true})))).toBe(false);
+        expect(isPanelKey(key('keydown', letter('e', {altKey: true})))).toBe(false);
+    });
+});
+
+describe('the layout store', () => {
+    it('setHotkeyMap checks the map again, notifies on a change only', () => {
+        const heard = vi.fn();
+        const unsubscribe = subscribeHotkeyMap(heard);
+        try {
+            expect(getHotkeyMap()).toEqual(DEFAULT_HOTKEYS);
+            setHotkeyMap(REMAPPED);
+            expect(getHotkeyMap()).toEqual(REMAPPED);
+            expect(heard).toHaveBeenCalledTimes(1);
+            setHotkeyMap({...REMAPPED});
+            expect(heard).toHaveBeenCalledTimes(1);
+            // A bad value (F, a duplicate) falls back per action.
+            setHotkeyMap({...REMAPPED, mute: 'KeyF', shadowToggle: 'KeyQ'});
+            expect(getHotkeyMap()).toEqual(REMAPPED);
+            setHotkeyMap('garbage');
+            expect(getHotkeyMap()).toEqual(DEFAULT_HOTKEYS);
+            expect(heard).toHaveBeenCalledTimes(2);
+        } finally {
+            unsubscribe();
+        }
+        setHotkeyMap(REMAPPED);
+        expect(heard).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('arbiter with a remapped layout', () => {
+    function setup(map: HotkeyMap = REMAPPED) {
+        installKeyGate(window);
+        const youtube = youtubeListeners();
+        const box = document.createElement('div');
+        const button = document.createElement('button');
+        box.append(button);
+        document.body.append(box);
+        installHotkeyArbiter(window, () => true).track(box);
+        setHotkeyMap(map);
+        // The copy's useHotkeys (added while the panel is mounted): what code and key it sees.
+        const copy: string[] = [];
+        document.addEventListener('keydown', (e) => { copy.push(`${e.code}:${e.key}`); }, {signal: signal()});
+        return {youtube, button, copy};
+    }
+
+    it('Q (bound to the line loop) reaches the copy as B; B (bound to A-B) as A; YouTube gets neither', () => {
+        const {youtube, button, copy} = setup();
+        let seen: KeyboardEvent | null = null;
+        document.addEventListener('keydown', (e) => { seen = e as KeyboardEvent; }, {signal: signal()});
+        const q = key('keydown', letter('q'));
+        button.dispatchEvent(q);
+        expect(copy).toEqual(['KeyB:b']);
+        // The copy got the real event (its target), and the shadowing is gone after the replay.
+        expect(seen).toBe(q);
+        expect(q.code).toBe('KeyQ');
+        expect(q.key).toBe('q');
+        expect(Object.getOwnPropertyNames(q)).not.toContain('code');
+        button.dispatchEvent(key('keydown', letter('Q', {shiftKey: true})));
+        button.dispatchEvent(key('keydown', letter('b')));
+        expect(copy).toEqual(['KeyB:b', 'KeyB:B', 'KeyA:a']);
+        expect(youtube.keydowns()).toEqual([]);
+    });
+
+    it('the copy\'s preventDefault acts on the real event', () => {
+        const {button} = setup();
+        document.addEventListener('keydown', (e) => { if (e.code === 'KeyB') { e.preventDefault(); } }, {signal: signal()});
+        const q = key('keydown', letter('q'));
+        button.dispatchEvent(q);
+        expect(q.defaultPrevented).toBe(true);
+    });
+
+    it('A (a default bound to nothing now) is not a panel key: YouTube gets it, the copy does not, Shift+A neither', () => {
+        const {youtube, button, copy} = setup();
+        button.dispatchEvent(key('keydown', letter('a')));
+        button.dispatchEvent(key('keydown', letter('A', {shiftKey: true})));
+        expect(youtube.keydowns().length).toBe(8);
+        expect(copy).toEqual([]);
+    });
+
+    it('a remapped key typed into a field the copy sees: not intercepted, the field\'s listeners get it as it is', () => {
+        const {youtube, copy} = setup();
+        const field = document.createElement('input');
+        document.body.append(field);
+        field.focus();
+        field.dispatchEvent(key('keydown', letter('q')));
+        field.dispatchEvent(key('keydown', letter('a')));
+        expect(youtube.keydowns().length).toBe(8);
+        // The copy's useHotkeys skips typing itself (it reads document.activeElement); it sees the keys unchanged.
+        expect(copy).toEqual(['KeyQ:q', 'KeyA:a']);
+    });
+
+    it('a layout change applies to the next key at once (no reinstall)', () => {
+        const {button, copy} = setup(DEFAULT_HOTKEYS);
+        button.dispatchEvent(key('keydown', letter('b')));
+        setHotkeyMap(REMAPPED);
+        button.dispatchEvent(key('keydown', letter('b')));
+        setHotkeyMap(DEFAULT_HOTKEYS);
+        button.dispatchEvent(key('keydown', letter('q')));
+        // Q is no panel key under the defaults: it passes natively, unchanged (the copy has no Q).
+        expect(copy).toEqual(['KeyB:b', 'KeyA:a', 'KeyQ:q']);
+    });
+});
+
+describe('the layer\'s subtitle-mode key (claimLayerHotkey)', () => {
+    function setup() {
+        installKeyGate(window);
+        const youtube = youtubeListeners();
+        const button = document.createElement('button');
+        document.body.append(button);
+        let active = true;
+        installHotkeyArbiter(window, () => active);
+        const copy: string[] = [];
+        document.addEventListener('keydown', (e) => { copy.push(e.code); }, {signal: signal()});
+        const run = vi.fn();
+        const release = claimLayerHotkey('subtitleMode', run);
+        return {youtube, button, copy, run, release, setActive: (v: boolean) => { active = v; }};
+    }
+
+    it('E runs the claimed action once per press (keydown, not on auto-repeat); neither YouTube nor the copy gets it', () => {
+        const {youtube, button, copy, run, release} = setup();
+        try {
+            const notPrevented = press(letter('e'), button);
+            expect(notPrevented).toBe(false);
+            expect(run).toHaveBeenCalledTimes(1);
+            button.dispatchEvent(key('keydown', letter('e', {repeat: true})));
+            expect(run).toHaveBeenCalledTimes(1);
+            expect(youtube.calls).toEqual([]);
+            expect(copy).toEqual([]);
+        } finally {
+            release();
+        }
+    });
+
+    it('any keyboard layout: key «у» on code KeyE cycles', () => {
+        const {button, run, release} = setup();
+        try {
+            press({key: 'у', code: 'KeyE'}, button);
+            expect(run).toHaveBeenCalledTimes(1);
+        } finally {
+            release();
+        }
+    });
+
+    it('not taken: in a text field, with modifiers, panel hidden, nothing claimed', () => {
+        const {youtube, button, copy, run, release, setActive} = setup();
+        const field = document.createElement('input');
+        document.body.append(field);
+        field.focus();
+        field.dispatchEvent(key('keydown', letter('e')));
+        field.blur();
+        for (const mod of [{shiftKey: true}, {ctrlKey: true}, {altKey: true}, {metaKey: true}]) { button.dispatchEvent(key('keydown', letter('e', mod))); }
+        setActive(false);
+        button.dispatchEvent(key('keydown', letter('e')));
+        setActive(true);
+        expect(run).not.toHaveBeenCalled();
+        expect(youtube.keydowns().length).toBe(4 * 6);
+        release();
+        button.dispatchEvent(key('keydown', letter('e')));
+        expect(run).not.toHaveBeenCalled();
+        expect(youtube.keydowns().length).toBe(4 * 7);
+        // The copy has no E of its own; it saw the unclaimed keys natively.
+        expect(copy.every((c) => c === 'KeyE')).toBe(true);
+    });
+
+    it('rebound: X runs it, E is YouTube\'s; a stale release keeps a newer claim', () => {
+        const {youtube, button, run, release} = setup();
+        setHotkeyMap({...DEFAULT_HOTKEYS, subtitleMode: 'KeyX'});
+        press(letter('x'), button);
+        expect(run).toHaveBeenCalledTimes(1);
+        button.dispatchEvent(key('keydown', letter('e')));
+        expect(run).toHaveBeenCalledTimes(1);
+        expect(youtube.keydowns().length).toBe(4);
+        const newer = vi.fn();
+        const releaseNewer = claimLayerHotkey('subtitleMode', newer);
+        release();
+        press(letter('x'), button);
+        expect(newer).toHaveBeenCalledTimes(1);
+        releaseNewer();
+    });
+
+    it('bound to a copy default (B, the line loop moved to Q): B cycles and never reaches the copy, even unclaimed', () => {
+        const {button, copy, run, release} = setup();
+        setHotkeyMap({...DEFAULT_HOTKEYS, subtitleMode: 'KeyB', lineLoop: 'KeyQ'});
+        press(letter('b'), button);
+        expect(run).toHaveBeenCalledTimes(1);
+        release();
+        button.dispatchEvent(key('keydown', letter('b')));
+        expect(copy).toEqual([]);
     });
 });
 
@@ -648,6 +874,30 @@ describe('with the copied PlayerPage', () => {
         expect(youtube.calls).toEqual([]);
         // The copy's TranslateMenu stopped Esc at document capture: a document-bubble listener does not get it, as on the site.
         expect(extension).toEqual(['b', 'm', 'Delete', 'g', 'z', 'z']);
+    });
+
+    it('a remapped layout: Q loops the line as B did, B (bound to nothing) is YouTube\'s and the copy ignores it', async () => {
+        const {youtube} = await panel({currentTime: 1});
+        // The layer's own module instance (startLayer reset the modules).
+        const layer = await import('../hotkeys');
+        layer.setHotkeyMap({...layer.DEFAULT_HOTKEYS, lineLoop: 'KeyQ'});
+        try {
+            await vi.waitFor(() => { expect(plateText()).toContain('Hello brave world'); });
+            const loop = () => $('#flib-yt-root [data-tour="player-loop"]')?.getAttribute('data-loop-active');
+            expect(loop()).not.toBe('true');
+            press(letter('b'));
+            await sleep(50);
+            expect(loop()).not.toBe('true');
+            expect(youtube.keydowns().length).toBe(4);
+            youtube.calls.length = 0;
+            expect(press(letter('q'))).toBe(false); // the copy's preventDefault, on the real event
+            await vi.waitFor(() => { expect(loop()).toBe('true'); });
+            await sleep(30);
+            expect(loop()).toBe('true');
+            expect(youtube.calls).toEqual([]);
+        } finally {
+            layer.setHotkeyMap(layer.DEFAULT_HOTKEYS);
+        }
     });
 
     it('react-dom\'s root and portal containers are on the replayed path (the copy\'s onKeyDown props)', async () => {

@@ -24,13 +24,16 @@ export type MenuLocale = 'ru' | 'en';
 const RU = {
     menu: 'Меню плеера',
     logo: 'FLIBOOSTER — все функции',
-    panelKey: 'Z — спрятать или показать панель',
+    /** {key}: the letter bound to the panel's hide/show (Z by default). */
+    panelKey: '{key} — спрятать или показать панель',
     more: 'Все функции',
     close: 'Закрыть',
     pin: 'Вынести в меню под плеером',
     unpin: 'Убрать из меню под плеером',
     pinLimit: 'В меню под плеером 7 мест — сначала уберите одну функцию',
     subs: 'Субтитры',
+    /** The subtitle mode's tooltip ({mode}: EN, EN+RU or the copy's «Скрыть»); the bound key follows after « · ». */
+    subsMode: 'Субтитры: {mode}',
     fit: 'Fit',
     route: 'Мой маршрут',
     chat: 'Чат: Видео',
@@ -63,13 +66,14 @@ export type MenuText = typeof RU;
 const EN: MenuText = {
     menu: 'Player menu',
     logo: 'FLIBOOSTER — all functions',
-    panelKey: 'Z — hide or show the panel',
+    panelKey: '{key} — hide or show the panel',
     more: 'All functions',
     close: 'Close',
     pin: 'Add to the menu under the player',
     unpin: 'Remove from the menu under the player',
     pinLimit: 'The menu under the player holds 7 — remove one first',
     subs: 'Subtitles',
+    subsMode: 'Subtitles: {mode}',
     fit: 'Fit',
     route: 'My route',
     chat: 'Chat: Video',

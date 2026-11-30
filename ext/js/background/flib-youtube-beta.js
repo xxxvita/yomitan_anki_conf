@@ -17,6 +17,7 @@
  */
 
 import {log} from '../core/log.js';
+import {FLIB_YOUTUBE_DEFAULT_HOTKEYS, normalizeFlibYoutubeHotkeys, sameFlibYoutubeHotkeys} from '../data/flib-youtube-hotkeys.js';
 import {pickStorageChanges} from './flib-youtube-storage.js';
 
 /*
@@ -24,7 +25,9 @@ import {pickStorageChanges} from './flib-youtube-storage.js';
  * регистрирует три сценария и внедряет их в уже открытые вкладки.
  *
  * Состояние (D2), всё перечислено:
- * - настройки global.flibYoutube {beta, theme} — источник истины, читаются через applyOptions();
+ * - настройки global.flibYoutube {beta, theme, hotkeys} — источник истины, читаются через applyOptions();
+ *   hotkeys проверяются здесь (normalizeFlibYoutubeHotkeys: негодное или повторное значение — клавиша действия
+ *   по умолчанию) и уходят слою в getState() и, при смене, сообщением flibYoutubeHotkeys во вкладки (без перезагрузки);
  * - зарегистрированные сценарии браузера (persistAcrossSessions по умолчанию true: переживают
  *   перезапуск браузера и service worker) — сверяются с настройкой при каждом applyOptions()
  *   через getRegisteredContentScripts: недостающие регистрируются, лишние снимаются, дубликата id нет;
@@ -35,7 +38,8 @@ import {pickStorageChanges} from './flib-youtube-storage.js';
  *   ключи с префиксом `flibYt:`; код сайта читает `flib:dusk-variant`), пишет только этот класс;
  * - память: `_beta` (применённое значение), `_betaRequested` (последнее из applyOptions, сразу; его
  *   отдают getState() и isEnabled()), `_applied` (applyOptions уже был), `_reregisterAll` (было
- *   обновление, M2), `_theme`, `_panelVisible`, `_writtenTheme` (что уже записано),
+ *   обновление, M2), `_theme`, `_panelVisible`, `_writtenTheme` (что уже записано), `_hotkeys` (проверенная
+ *   раскладка из последнего applyOptions, сразу), `_hotkeysKnown` (она уже читалась: смену есть с чем сравнить),
  *   `_queue` (applyOptions выполняются строго по очереди: два одновременных вызова не дадут
  *   двойной регистрации). Память теряется при засыпании service worker'а — всё восстановимо:
  *   prepare() читает panelVisible, applyOptions() — остальное.
@@ -153,6 +157,10 @@ export class FlibYoutubeBeta {
         this._applied = false;
         /** @type {boolean} Расширение обновилось: при включённой бете перерегистрировать все сценарии (M2). */
         this._reregisterAll = false;
+        /** @type {import('settings').GlobalFlibYoutubeHotkeys} Проверенная раскладка из последнего applyOptions. */
+        this._hotkeys = {...FLIB_YOUTUBE_DEFAULT_HOTKEYS};
+        /** @type {boolean} Раскладка уже читалась (первое чтение после пробуждения — не смена). */
+        this._hotkeysKnown = false;
     }
 
     /** Читает запомненную видимость панели. */
@@ -167,16 +175,26 @@ export class FlibYoutubeBeta {
 
     /**
      * Сводит браузер с настройкой. Не бросает; вызовы идут по очереди.
-     * @param {?{flibYoutube?: {beta?: unknown, theme?: unknown}}} globalOptions
+     * @param {?{flibYoutube?: {beta?: unknown, theme?: unknown, hotkeys?: unknown}}} globalOptions
      * @returns {Promise<void>}
      */
     applyOptions(globalOptions) {
         const block = globalOptions?.flibYoutube;
         const beta = block?.beta === true;
         const theme = (typeof block?.theme === 'string' && THEMES.has(block.theme)) ? block.theme : DEFAULT_THEME;
+        const hotkeys = normalizeFlibYoutubeHotkeys(block?.hotkeys);
+        const hotkeysChanged = this._hotkeysKnown && !sameFlibYoutubeHotkeys(this._hotkeys, hotkeys);
         this._betaRequested = beta;
         this._applied = true;
-        return this._enqueue(() => this._apply(beta, theme));
+        this._hotkeys = hotkeys;
+        this._hotkeysKnown = true;
+        return this._enqueue(async () => {
+            await this._apply(beta, theme);
+            // Живое обновление: открытая панель берёт раскладку сразу, без перемонтирования (воспроизведение не трогается).
+            if (hotkeysChanged && this._beta) {
+                await this._sendToTabs({action: 'flibYoutubeHotkeys', params: {hotkeys: {...hotkeys}}});
+            }
+        });
     }
 
     /**
@@ -237,9 +255,9 @@ export class FlibYoutubeBeta {
         return this._betaRequested;
     }
 
-    /** @returns {{beta: boolean, panelVisible: boolean, theme: string}} */
+    /** @returns {{beta: boolean, panelVisible: boolean, theme: string, hotkeys: import('settings').GlobalFlibYoutubeHotkeys}} */
     getState() {
-        return {beta: this._betaRequested, panelVisible: this._panelVisible, theme: this._theme};
+        return {beta: this._betaRequested, panelVisible: this._panelVisible, theme: this._theme, hotkeys: {...this._hotkeys}};
     }
 
     // Private

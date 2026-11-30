@@ -591,6 +591,7 @@ type ApiSurface = {
             beta: boolean;
             panelVisible: boolean;
             theme: string;
+            hotkeys: import('settings').GlobalFlibYoutubeHotkeys;
         };
     };
     flibYoutubeSetPanelVisible: {

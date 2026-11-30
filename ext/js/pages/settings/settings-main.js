@@ -32,6 +32,7 @@ import {DictionaryImportController} from './dictionary-import-controller.js';
 import {ExtensionKeyboardShortcutController} from './extension-keyboard-shortcuts-controller.js';
 import {FlibKeyAccessController} from './flib-key-access-controller.js';
 import {FlibServiceController} from './flib-service-controller.js';
+import {FlibYoutubeHotkeysController} from './flib-youtube-hotkeys-controller.js';
 import {GenericSettingController} from './generic-setting-controller.js';
 import {KeyboardShortcutController} from './keyboard-shortcuts-controller.js';
 import {LanguagesController} from './languages-controller.js';
@@ -196,6 +197,9 @@ await Application.main(true, async (application) => {
 
     const flibKeyAccessController = new FlibKeyAccessController(settingsController);
     flibKeyAccessController.prepare();
+
+    const flibYoutubeHotkeysController = new FlibYoutubeHotkeysController(settingsController);
+    preparePromises.push(flibYoutubeHotkeysController.prepare());
 
     await Promise.all(preparePromises);
 

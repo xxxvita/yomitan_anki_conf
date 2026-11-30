@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {describe, expect, it} from 'vitest';
-import {DEFAULT_PINS, LOGO_ACTION, MAX_PINS, MENU_GROUPS, MENU_IDS, MENU_KIND, nextValue, parsePins, togglePin, type MenuId} from '../menu-model';
+import {DEFAULT_PINS, LOGO_ACTION, MAX_PINS, MENU_GROUPS, MENU_IDS, MENU_KIND, nextSubtitleMode, nextValue, parsePins, togglePin, type MenuId} from '../menu-model';
 
 describe('menu model', () => {
     it('has the spec\'s eight functions in four groups (no site row: the link is in the sheet\'s header), and their kinds', () => {
@@ -96,5 +96,26 @@ describe('menu model', () => {
         expect(nextValue(modes, undefined)).toBe('l2');
         expect(nextValue(modes, 'other')).toBe('l2');
         expect(nextValue([], 'l2')).toBeUndefined();
+    });
+
+    it('nextSubtitleMode (the key E): EN -> EN+RU -> hidden -> EN over the available modes', () => {
+        const all = ['l2', 'l2l1', 'hidden'] as const;
+        expect(nextSubtitleMode(all, 'l2')).toBe('l2l1');
+        expect(nextSubtitleMode(all, 'l2l1')).toBe('hidden');
+        expect(nextSubtitleMode(all, 'hidden')).toBe('l2');
+        // The order is the cycle's, whatever order the modes come in.
+        expect(nextSubtitleMode(['hidden', 'l2l1', 'l2'], 'l2')).toBe('l2l1');
+        expect(nextSubtitleMode(['hidden', 'l2l1', 'l2'], 'hidden')).toBe('l2');
+    });
+
+    it('nextSubtitleMode without EN+RU skips it; from hidden goes to EN; an unknown or unavailable current goes to the first', () => {
+        const noRu = ['l2', 'hidden'] as const;
+        expect(nextSubtitleMode(noRu, 'l2')).toBe('hidden');
+        expect(nextSubtitleMode(noRu, 'hidden')).toBe('l2');
+        expect(nextSubtitleMode(noRu, 'l2l1')).toBe('l2');
+        expect(nextSubtitleMode(noRu, undefined)).toBe('l2');
+        expect(nextSubtitleMode(['l2l1', 'hidden'], 'hidden')).toBe('l2l1');
+        expect(nextSubtitleMode(['hidden'], 'hidden')).toBe('hidden');
+        expect(nextSubtitleMode([], 'l2')).toBeUndefined();
     });
 });
