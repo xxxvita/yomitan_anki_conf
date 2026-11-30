@@ -393,12 +393,39 @@ describe('FlibYoutubeContribute marker bounds', () => {
         expect(/** @type {Array<Array<unknown>>} */ (post.mock.calls)[0][1]).toEqual([{seg_index: 0, from_ms: 0, to_ms: 10, ru: 'x'}]);
     });
 
-    test('a marker of an unknown version is ignored', async () => {
+    test.each([
+        ['an unknown version', {v: 3, videos: [[VIDEO, ['0:10']]]}],
+        ['no version', {videos: [[VIDEO, ['0:10']]]}],
+        ['videos not an array', {v: 2, videos: {x: 1}}],
+        ['not an object', 'v2:0:10'],
+        ['a number', 7],
+    ])('a stored marker with %s is never overwritten; marks stay in memory for this worker', async (_name, value) => {
         const storage = makeStorage();
-        storage.data[FLIB_YT_CONTRIBUTED_KEY] = {v: 3, videos: [[VIDEO, ['0:10']]]};
+        storage.data[FLIB_YT_CONTRIBUTED_KEY] = structuredClone(value);
         const post = vi.fn(async () => {});
-        await new FlibYoutubeContribute({post, storage, log: {log: vi.fn()}}).contribute(VIDEO, [{seg_index: 0, from_ms: 0, to_ms: 10, ru: 'x'}], {persist: true});
-        expect(post).toHaveBeenCalledTimes(1);
+        const log = vi.fn();
+        const c = new FlibYoutubeContribute({post, storage, log: {log}});
+        const cue = {seg_index: 0, from_ms: 0, to_ms: 10, ru: 'x'};
+        await c.contribute(VIDEO, [cue], {persist: true});
+        await c.contribute(VIDEO, [cue], {persist: true});
+        await c.contribute(VIDEO, [{...cue, from_ms: 20, to_ms: 30}], {persist: true});
+        await settle();
+        expect(post).toHaveBeenCalledTimes(2);
+        expect(storage.set).not.toHaveBeenCalled();
+        expect(storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual(value);
+        expect(storage.get).toHaveBeenCalledTimes(1);
+        expect(log.mock.calls).toEqual([['[flib-youtube] contribute:', 'storage_unreadable']]);
+    });
+
+    test('nothing stored (undefined or null) is a readable empty marker: written after a contribution', async () => {
+        for (const value of [void 0, null]) {
+            const storage = makeStorage();
+            storage.data[FLIB_YT_CONTRIBUTED_KEY] = value;
+            const c = new FlibYoutubeContribute({post: vi.fn(async () => {}), storage, log: {log: vi.fn()}});
+            await c.contribute(VIDEO, [{seg_index: 0, from_ms: 0, to_ms: 10, ru: 'x'}], {persist: true});
+            await settle();
+            expect(storage.data[FLIB_YT_CONTRIBUTED_KEY]).toEqual({v: 2, videos: [[VIDEO, ['0:10']]]});
+        }
     });
 
     test('a v1 marker (from_ms numbers, the first format) is read: its lines are not sent again; the write is v2 and keeps them', async () => {

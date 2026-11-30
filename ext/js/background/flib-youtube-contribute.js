@@ -41,9 +41,11 @@ import {getFlibErrorCode} from '../comm/flib-gateway-client.js';
  *   с этим from_ms (так она и писалась); пишется всегда v2.
  *   Потолок FLIB_YT_CONTRIBUTED_MAX_VIDEOS видео (вытесняется то, куда дольше всего не вносили) и
  *   FLIB_YT_CONTRIBUTED_MAX_MARKS отметок на видео (вытесняются самые старые). Хранилище читается один раз за
- *   жизнь service worker'а; сбой чтения — повторить при следующем вкладе, а отметки этого — в память;
+ *   жизнь service worker'а; сбой чтения — повторить при следующем вкладе, а отметки этого — в память.
+ *   Сохранённое значение неизвестной версии или сломанного вида (не объект, `videos` не массив) не читается
+ *   и не перезаписывается никогда: до конца жизни service worker'а отметки только в памяти;
  * - `_memoryOnly`: то же, только в памяти — вклады из инкогнито (как кэш предложений, mayUseSentenceCache) и
- *   вклады, когда хранилище не прочиталось. В хранилище не пишется никогда; те же потолки;
+ *   вклады, когда хранилище не прочиталось или его значение не читается. В хранилище не пишется никогда; те же потолки;
  * - `_inFlight`: `videoId:from_ms:to_ms` строк, чей запрос идёт;
  * - `_stopped`: был 403/404.
  * Проверка «уже вносили» смотрит обе карты.
@@ -89,15 +91,19 @@ function readMark(value, version) {
  */
 
 /**
+ * The stored marker. One rule for an unknown version (a newer build, then a rollback; a shared profile) and a broken
+ * container (not an object, `videos` not an array): null — unreadable, never to be overwritten. Inside a readable
+ * container, entries and marks that do not parse are dropped (and not written back).
  * @param {unknown} value
- * @returns {Marks}
+ * @returns {?Marks} Empty when nothing is stored; null when what is stored cannot be read.
  */
 function parseStored(value) {
     /** @type {Marks} */
     const marks = new Map();
-    if (typeof value !== 'object' || value === null) { return marks; }
+    if (typeof value === 'undefined' || value === null) { return marks; }
+    if (typeof value !== 'object') { return null; }
     const {v, videos} = /** @type {{v?: unknown, videos?: unknown}} */ (value);
-    if ((v !== 1 && v !== STORED_VERSION) || !Array.isArray(videos)) { return marks; }
+    if ((v !== 1 && v !== STORED_VERSION) || !Array.isArray(videos)) { return null; }
     for (const entry of videos.slice(-FLIB_YT_CONTRIBUTED_MAX_VIDEOS)) {
         if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !STORED_VIDEO_ID.test(entry[0]) || !Array.isArray(entry[1])) { continue; }
         /** @type {string[]} */
@@ -232,6 +238,11 @@ export class FlibYoutubeContribute {
                 try {
                     const items = await this._storage.get(FLIB_YT_CONTRIBUTED_KEY);
                     const stored = parseStored(items?.[FLIB_YT_CONTRIBUTED_KEY]);
+                    if (stored === null) {
+                        // Kept as false for this worker's life: the marks go to memory and the key is never written.
+                        this._log.log('[flib-youtube] contribute:', 'storage_unreadable');
+                        return false;
+                    }
                     for (const [videoId, set] of stored) { addMarks(this._persisted, videoId, [...set]); }
                     return true;
                 } catch (_) {
