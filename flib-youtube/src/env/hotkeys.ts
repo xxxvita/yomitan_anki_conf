@@ -56,7 +56,8 @@
 // event object itself for the replay (an own property over the prototype getter, removed right after) - the copy
 // gets the real event (target, modifiers, preventDefault) under its own code. If the browser does not let the event be
 // shadowed (the code still reads the pressed one), the arbiter says so in the page console ([flib-youtube] hotkeys,
-// codes only) and replays it as it is. A default code bound to no action is not a panel key: YouTube gets it in native
+// codes only) and swallows the key (it is already stopped): replayed under the pressed code, the copy would run the
+// action that code has by default, not the bound one. A default code bound to no action is not a panel key: YouTube gets it in native
 // dispatch. hideFromPanel keeps it (without Ctrl/Alt/Meta) only from the listeners registered while the panel was
 // mounted - the copy's, and any Yomitan adds meanwhile - unless the focus is in a field the copy sees (it skips the key
 // itself there); listeners registered before the mount (Yomitan's own hotkeys of the page) still get it unchanged.
@@ -462,11 +463,15 @@ function isShadowTyping(doc: Document, e: Event): boolean {
     return deep === shallow && shallow !== null && shallow.tagName.includes('-') && shallow.shadowRoot === null && !seesClosedRoots(shallow);
 }
 
-/** The bound key could not be handed to the copy under its default code (once per page: never silent, never a flood). */
-let unshadowedReported = false;
+/**
+ * The bound key could not be handed to the copy under its default code: said once per page for each pressed / expected
+ * pair (never silent, never a flood).
+ */
+const unshadowedReported = new Set<string>();
 function reportUnshadowed(pressed: string, expected: string): void {
-    if (unshadowedReported) { return; }
-    unshadowedReported = true;
+    const pair = `${pressed}>${expected}`;
+    if (unshadowedReported.has(pair)) { return; }
+    unshadowedReported.add(pair);
     console.error(`[flib-youtube] hotkeys: the event kept code ${pressed}, the copy expects ${expected}`);
 }
 
@@ -545,7 +550,12 @@ export function installHotkeyArbiter(win: Window, isPanelActive: () => boolean):
             } catch {
                 // Checked below: the code still reads the pressed one.
             }
-            if (e.code !== code) { reportUnshadowed(e.code, code); }
+            // Not shadowed: the copy would read the pressed code and run another action (A-B on B, the line loop on Q:
+            // B unshadowed is the copy's line loop). The event is already stopped, so the key is swallowed.
+            if (e.code !== code) {
+                reportUnshadowed(e.code, code);
+                return;
+            }
             gate.replay(e);
         } finally {
             // Whatever was set goes; deleteProperty never throws (a non-configurable property stays, as it was).

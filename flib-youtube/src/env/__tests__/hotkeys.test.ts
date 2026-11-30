@@ -214,26 +214,40 @@ describe('arbiter with a remapped layout', () => {
         expect(youtube.keydowns()).toEqual([]);
     });
 
-    it('an event the browser does not let shadow: reported in the console once (codes only), replayed as it is, nothing left behind', () => {
-        const {copy} = setup();
+    it('an event the browser does not let shadow: swallowed (neither the copy nor YouTube gets it), said in the console once per pair (codes only), nothing left behind', () => {
+        const {youtube, copy} = setup();
         const error = vi.spyOn(console, 'error').mockImplementation(() => { /* asserted */ });
-        const stubborn = () => {
-            const e = key('keydown', letter('q'));
-            Object.defineProperty(e, 'code', {configurable: false, value: 'KeyQ'});
+        const stubborn = (c: string) => {
+            const e = key('keydown', letter(c));
+            Object.defineProperty(e, 'code', {configurable: false, value: `Key${c.toUpperCase()}`});
             return e;
         };
-        document.body.dispatchEvent(stubborn());
+        document.body.dispatchEvent(stubborn('q'));
         expect(error).toHaveBeenCalledTimes(1);
         expect(error).toHaveBeenCalledWith('[flib-youtube] hotkeys: the event kept code KeyQ, the copy expects KeyB');
-        expect(copy).toEqual(['KeyQ:q']);
-        document.body.dispatchEvent(stubborn());
+        expect(copy).toEqual([]);
+        document.body.dispatchEvent(stubborn('q'));
         expect(error).toHaveBeenCalledTimes(1);
+        expect(copy).toEqual([]);
+        expect(youtube.keydowns()).toEqual([]);
         // A normal event right after is shadowed as usual.
         const q = key('keydown', letter('q'));
         document.body.dispatchEvent(q);
-        expect(copy).toEqual(['KeyQ:q', 'KeyQ:q', 'KeyB:b']);
+        expect(copy).toEqual(['KeyB:b']);
         expect(Object.getOwnPropertyNames(q)).not.toContain('code');
         expect(Object.getOwnPropertyNames(q)).not.toContain('key');
+    });
+
+    it('B bound to A-B (the line loop on Q) and not shadowed: the copy never sees KeyB (its line loop), one console line', () => {
+        const {youtube, copy} = setup();
+        const error = vi.spyOn(console, 'error').mockImplementation(() => { /* asserted */ });
+        const b = key('keydown', letter('b'));
+        Object.defineProperty(b, 'code', {configurable: false, value: 'KeyB'});
+        document.body.dispatchEvent(b);
+        expect(copy).toEqual([]);
+        expect(youtube.keydowns()).toEqual([]);
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(error).toHaveBeenCalledWith('[flib-youtube] hotkeys: the event kept code KeyB, the copy expects KeyA');
     });
 
     it('the copy\'s preventDefault acts on the real event', () => {
