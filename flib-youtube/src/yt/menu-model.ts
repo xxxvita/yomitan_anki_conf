@@ -17,20 +17,14 @@
 // The functions of the panel's menu (spec «Нижняя строка кнопок уходит в меню» item 3, the designer's variant A):
 // what there is, how it is grouped in the sheet «Все функции», which are pinned to the quick panel by default and
 // how the pins are kept. No React here: YtRail.tsx renders it.
-// Since spec «Тесное окно: FB открывает шторку, шкалы времени нет» (owner 2026-11-30) the quick panel's logo cell
-// toggles the sheet like «⋯», and the site link it was moves into the sheet as a row of its own (not a function:
-// not pinnable).
+// Since spec «Тесное окно: FB открывает шторку, шкалы времени нет» and the owner's correction of the same day («одна
+// шторка», 2026-11-30) the quick panel's logo cell is the sheet's only opener (no «⋯» cell), the site link it was is
+// in the sheet's header, and the freed cell is a seventh pin.
 
 /** The menu's functions, only real ones: each can be pinned to the quick panel. */
 export type MenuId = 'subs' | 'translate' | 'ab' | 'shadow' | 'fit' | 'route' | 'chat' | 'settings';
 
-/** The sheet's link to the site (the logo's former link): an action row with no switch and no pin. */
-export type SheetLinkId = 'site';
-
-/** Every row of the sheet. */
-export type SheetId = MenuId | SheetLinkId;
-
-/** What the quick panel's logo cell does: it opens and closes the sheet «Все функции», exactly as «⋯». */
+/** What the quick panel's logo cell does: it opens and closes the sheet «Все функции» (its only opener). */
 export const LOGO_ACTION = 'sheet' as const;
 
 /** choice: a value of several (the subtitle mode); toggle: on/off; action: runs once. */
@@ -49,33 +43,24 @@ export const MENU_KIND: Readonly<Record<MenuId, MenuKind>> = {
 
 export type MenuGroupId = 'subs' | 'playback' | 'practice' | 'other';
 
-/**
- * The sheet's groups (columns) and their rows, in order (builder's decision, spec item 3); the site link is the last
- * row of «Прочее» (spec «Тесное окно» item 1).
- */
-export const MENU_GROUPS: ReadonlyArray<{id: MenuGroupId, items: readonly SheetId[]}> = [
+/** The sheet's groups (columns) and their functions, in order (builder's decision, spec item 3). */
+export const MENU_GROUPS: ReadonlyArray<{id: MenuGroupId, items: readonly MenuId[]}> = [
     {id: 'subs', items: ['subs', 'translate']},
     {id: 'playback', items: ['ab', 'fit']},
     {id: 'practice', items: ['shadow', 'chat']},
-    {id: 'other', items: ['route', 'settings', 'site']},
+    {id: 'other', items: ['route', 'settings']},
 ];
 
+export const MENU_IDS: readonly MenuId[] = MENU_GROUPS.flatMap((g) => g.items);
+
+/** The quick panel has 8 cells: the logo and up to seven pinned functions (owner's correction: no «⋯» cell). */
+export const MAX_PINS = 7;
+
 /**
- * Whether a row of the sheet is a function that can be pinned (the site link cannot).
- * @param id
+ * Pinned by default, in this order (builder's decision, spec item 3; «Настройки субтитров» took the freed seventh
+ * place). A set stored before (six) stays as it is.
  */
-export function isPinnable(id: SheetId): id is MenuId {
-    return id !== 'site';
-}
-
-/** The functions, in the sheet's order (every row but the site link). */
-export const MENU_IDS: readonly MenuId[] = MENU_GROUPS.flatMap((g) => g.items).filter(isPinnable);
-
-/** The quick panel has 8 cells: the logo, up to six pinned functions and «⋯». */
-export const MAX_PINS = 6;
-
-/** Pinned by default, in this order (builder's decision, spec item 3). */
-export const DEFAULT_PINS: readonly MenuId[] = ['route', 'subs', 'translate', 'ab', 'shadow', 'fit'];
+export const DEFAULT_PINS: readonly MenuId[] = ['route', 'subs', 'translate', 'ab', 'shadow', 'fit', 'settings'];
 
 /** The layer's storage key (beside `yt:railCollapsed` of the previous menu). */
 export const PINS_KEY = 'yt:quickPins';
@@ -83,8 +68,8 @@ export const PINS_KEY = 'yt:quickPins';
 const isMenuId = (x: unknown): x is MenuId => typeof x === 'string' && (MENU_IDS as readonly string[]).includes(x);
 
 /**
- * The pins kept in storage: a JSON array of ids. Unknown ids (the site link among them: it is no function), repeats
- * are dropped, at most MAX_PINS are kept.
+ * The pins kept in storage: a JSON array of ids. Unknown ids (a "site" pin among them: the site link is no function)
+ * and repeats are dropped, at most MAX_PINS are kept.
  * Nothing stored, or not an array: the defaults. An empty array is a choice (everything unpinned) and stays.
  * @param raw
  */
@@ -105,7 +90,7 @@ export function parsePins(raw: string | null): MenuId[] {
 }
 
 /**
- * Pins or unpins `id`. A seventh pin is refused (the pins stay as they are).
+ * Pins or unpins `id`. An eighth pin is refused (the pins stay as they are).
  * @param pins
  * @param id
  */

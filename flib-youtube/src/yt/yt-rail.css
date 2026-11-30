@@ -78,7 +78,7 @@
   outline-offset: -2px;
 }
 
-/* Quick panel: 4 columns x 2 rows in the panel's height; the last cell is «⋯». */
+/* Quick panel: 4 columns x 2 rows in the panel's height: the logo (it opens the sheet) and up to seven pins. */
 .yt-menu-quick {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -142,14 +142,8 @@
   color: var(--ym-accent);
 }
 
-.yt-menu-more {
-  grid-column: 4;
-  grid-row: 2;
-}
-
-.yt-menu-more[aria-expanded='true'] {
+.yt-menu-logo[aria-expanded='true'] {
   background: var(--ym-surface-2);
-  color: var(--ym-fg);
 }
 
 /*
@@ -204,6 +198,25 @@
   color: var(--ym-fg);
   font-size: 14px;
   font-weight: 700;
+}
+
+.yt-menu-sheet-title-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+/* The site, next to the title (the owner's correction «одна шторка»): the logo's former link, in a new tab. */
+.yt-menu a.yt-menu-site {
+  color: var(--ym-accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.yt-menu a.yt-menu-site:hover {
+  text-decoration: underline;
 }
 
 .yt-menu-sheet-hint {
@@ -274,13 +287,6 @@
   gap: 10px;
   min-height: 34px;
   text-align: left;
-}
-
-/* The site link (spec «Тесное окно» item 1): a link that looks like an action row. */
-.yt-menu a.yt-menu-row-main {
-  color: inherit;
-  text-decoration: none;
-  cursor: pointer;
 }
 
 .yt-menu-row-main:disabled {
@@ -457,11 +463,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: repeat(4, minmax(0, 1fr));
   }
-
-  .yt-menu-more {
-    grid-column: 2;
-    grid-row: 4;
-  }
 }
 
 @container flib-yt-shell (max-width: 419.98px) {
@@ -475,10 +476,5 @@
     grid-auto-rows: 40px;
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-
-  .yt-menu-more {
-    grid-column: 1;
-    grid-row: auto;
   }
 }

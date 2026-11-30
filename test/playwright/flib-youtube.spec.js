@@ -491,7 +491,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root')).toHaveCount(0);
     });
 
-    test('normal mode: no top bar or progress strip; the menu: quick panel (logo, six pins, «⋯»), the sheet «Все функции», pins kept, modes, chat, settings', async ({stand}) => {
+    test('normal mode: no top bar or progress strip; the menu: quick panel (logo, seven pins), the sheet «Все функции», pins kept, modes, chat, settings', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
@@ -502,7 +502,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root .video-topbar')).toBeHidden();
         await expect(page.locator('#flib-yt-root .controls-bar')).toBeHidden();
         const quickIds = async () => await page.locator('#flib-yt-root [data-testid="menu-quick"] > *').evaluateAll((els) => els.map((el) => /** @type {HTMLElement} */ (el).dataset.testid));
-        const DEFAULT_QUICK = ['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-fit', 'quick-more'];
+        const DEFAULT_QUICK = ['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-fit', 'quick-settings'];
         expect(await quickIds()).toEqual(DEFAULT_QUICK);
         // A fixed 240 px block as tall as the panel; the eight cells in a 4 x 2 grid inside it.
         const grid = await page.evaluate(() => {
@@ -526,7 +526,8 @@ test.describe('flib-youtube offline stand', () => {
         // Tooltips: the label (or the copy's title); the subtitle cell shows its value.
         await expect(page.locator('#flib-yt-root [data-testid="quick-route"]')).toHaveAttribute('title', 'Мой маршрут');
         await expect(page.locator('#flib-yt-root [data-testid="quick-route"]')).toBeEnabled();
-        await expect(page.locator('#flib-yt-root [data-testid="quick-more"]')).toHaveAttribute('title', 'Все функции');
+        await expect(page.locator('#flib-yt-root [data-testid="quick-more"]'), 'no «⋯» cell').toHaveCount(0);
+        await expect(page.locator('#flib-yt-root [data-testid="quick-settings"]')).toHaveAttribute('title', 'Настройки субтитров');
         await shot(page, 't3-rail.png');
 
         // The subtitle cell cycles EN -> EN+RU -> Скрыть -> EN (the copy's default is EN+RU).
@@ -545,7 +546,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect(subs).toHaveText('EN+RU');
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(1);
 
-        // The sheet: four groups of the eight functions and the site link, over the video above the panel; focus inside.
+        // The sheet: four groups of the eight functions, over the video above the panel; focus inside.
         const sheet = page.locator('#flib-yt-root [data-testid="menu-sheet"]');
         await expect(sheet).toBeHidden();
         await openMenuSheet(page);
@@ -553,7 +554,7 @@ test.describe('flib-youtube offline stand', () => {
             ['Субтитры', ['sheet-row-subs', 'sheet-row-translate']],
             ['Воспроизведение', ['sheet-row-ab', 'sheet-row-fit']],
             ['Практика', ['sheet-row-shadow', 'sheet-row-chat']],
-            ['Прочее', ['sheet-row-route', 'sheet-row-settings', 'sheet-row-site']],
+            ['Прочее', ['sheet-row-route', 'sheet-row-settings']],
         ]);
         expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null), 'focus moves into the sheet').toBe('menu-sheet');
         const placed = await page.evaluate(() => {
@@ -582,13 +583,13 @@ test.describe('flib-youtube offline stand', () => {
         await sheet.locator('[data-testid="rail-settings"]').click();
         await expect(page.locator('#flib-yt-root .settings-drawer')).not.toHaveClass(/open/);
 
-        // Esc closes it; neither YouTube nor the copy gets the key; focus goes back to «⋯».
+        // Esc closes it; neither YouTube nor the copy gets the key; focus goes back to FB.
         const keysBefore = await page.evaluate(() => window.standKeyLog.length);
         await page.keyboard.press('Escape');
         await expect(sheet).toHaveAttribute('data-open', 'false');
         await expect(sheet).toBeHidden();
         expect(await page.evaluate((n) => window.standKeyLog.slice(n).map((k) => k.key), keysBefore), 'Esc is the sheet\'s alone').toEqual([]);
-        expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null), 'focus back on «⋯»').toBe('quick-more');
+        expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null), 'focus back on FB').toBe('quick-logo');
         // A click outside closes it.
         await openMenuSheet(page);
         await page.locator('#below h1').click();
@@ -597,14 +598,14 @@ test.describe('flib-youtube offline stand', () => {
         await openMenuSheet(page);
         await closeMenuSheet(page);
 
-        // Pins: a seventh is refused with a note; unpin Fit, pin the chat; kept over a remount of the panel.
+        // Pins: an eighth is refused with a note; unpin Fit, pin the chat; kept over a remount of the panel.
         await openMenuSheet(page);
         await sheet.locator('[data-testid="pin-chat"]').click();
-        await expect(page.locator('#flib-yt-root [data-testid="menu-toast"]')).toHaveText('Быстрых мест 6 — сначала открепите одно');
+        await expect(page.locator('#flib-yt-root [data-testid="menu-toast"]')).toHaveText('Быстрых мест 7 — сначала открепите одно');
         expect(await quickIds()).toEqual(DEFAULT_QUICK);
         await sheet.locator('[data-testid="pin-fit"]').click();
         await sheet.locator('[data-testid="pin-chat"]').click();
-        const PINNED = ['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-chat', 'quick-more'];
+        const PINNED = ['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-settings', 'quick-chat'];
         expect(await quickIds()).toEqual(PINNED);
         await closeMenuSheet(page);
         await page.locator('#flib-yt-root [data-testid="quick-chat"]').click();
@@ -612,7 +613,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root [data-testid="quick-chat"]')).toHaveAttribute('aria-pressed', 'true');
         await page.locator('#flib-yt-root [data-testid="quick-chat"]').click();
         await expect(page.locator('#flib-yt-root .video-chat-panel')).not.toHaveClass(/open/);
-        await expect.poll(() => stand.ext.evaluate(async () => (await chrome.storage.local.get('flibYt:yt:quickPins'))['flibYt:yt:quickPins'])).toBe(JSON.stringify(['route', 'subs', 'translate', 'ab', 'shadow', 'chat']));
+        await expect.poll(() => stand.ext.evaluate(async () => (await chrome.storage.local.get('flibYt:yt:quickPins'))['flibYt:yt:quickPins'])).toBe(JSON.stringify(['route', 'subs', 'translate', 'ab', 'shadow', 'settings', 'chat']));
         await backend(stand, 'flibYoutubeSetPanelVisible', {visible: false});
         await expect(page.locator('#flib-yt-root')).toHaveCount(0);
         await showPanel(stand, page);
@@ -1207,7 +1208,7 @@ test.describe('flib-youtube offline stand', () => {
         await page.setViewportSize(VIEWPORT);
     });
 
-    test('the logo FB opens and closes the sheet «Все функции» as «⋯» does (focus in and back, Esc stays ours, a second press closes); the site is a row of the sheet that opens a new tab; at the fit floor only the top row shows and FB is in it', async ({stand}) => {
+    test('the logo FB is the only opener of the sheet «Все функции» (focus in and back, Esc stays ours while open and is the copy\'s again once closed, a second press closes); the site link in the sheet\'s header opens a new tab; at the fit floor only the top row shows and FB is in it', async ({stand}) => {
         await enableBeta(stand);
         // The site's front page in the new tab: answered here, never by a live host.
         await stand.context.route((url) => url.hostname === 'flib.club' && url.pathname === '/', async (route) => {
@@ -1231,7 +1232,8 @@ test.describe('flib-youtube offline stand', () => {
         await expect(logo).toHaveAttribute('aria-expanded', 'true');
         await expect.poll(focused, {message: 'focus moves into the sheet'}).toBe('menu-sheet');
         await page.waitForTimeout(350);
-        expect(await topAt(page, '#flib-yt-root [data-testid="sheet-row-site"]'), 'the sheet over the video').toBe('self');
+        expect(await topAt(page, '#flib-yt-root [data-testid="sheet-site"]'), 'the sheet over the video').toBe('self');
+        await expect(page.locator('#flib-yt-root [data-testid="quick-more"]'), 'no «⋯» cell').toHaveCount(0);
         // Esc closes it, focus back on FB, the key reaches neither YouTube nor the copy.
         const keysBefore = await page.evaluate(() => window.standKeyLog.length);
         await page.keyboard.press('Escape');
@@ -1247,21 +1249,31 @@ test.describe('flib-youtube offline stand', () => {
         await expect(sheet).toHaveAttribute('data-open', 'false');
         await expect(sheet).toBeHidden();
         expect(await focused()).toBe('quick-logo');
-        // «⋯» still opens it too.
-        await page.locator('#flib-yt-root [data-testid="quick-more"]').click();
-        await expect(sheet).toHaveAttribute('data-open', 'true');
-        await closeMenuSheet(page);
 
-        // The site row: last in «Прочее», no switch, no pin; a new tab to the site, this tab stays.
+        // The sheet closed, Esc is the copy's again (the sheet's claim was released): it closes the copy's RegionMenu.
+        await setupLoop(page, 3, 0);
+        await page.keyboard.press('m');
+        const region = page.locator('#flib-yt-root [data-testid="mute-region"]');
+        await expect(region).toHaveCount(1);
+        const regionBox = await region.boundingBox();
+        if (regionBox === null) { throw new Error('no mute region box'); }
+        await page.mouse.click(regionBox.x + regionBox.width / 2, regionBox.y + regionBox.height / 2, {button: 'right'});
+        const regionMenu = page.locator('[data-testid="region-menu"]');
+        await expect(regionMenu).toHaveCount(1);
+        await page.keyboard.press('Escape');
+        await expect(regionMenu, 'Esc reached the copy: its RegionMenu closed').toHaveCount(0);
+        await expect(sheet).toHaveAttribute('data-open', 'false');
+
+        // The site link: in the header next to the title, no site row; a new tab to the site, this tab stays.
         await logo.click();
         await expect(sheet).toHaveAttribute('data-open', 'true');
-        const other = sheet.locator('[data-testid="sheet-group-other"] [data-testid^="sheet-row-"]');
-        expect(await other.evaluateAll((els) => els.map((el) => /** @type {HTMLElement} */ (el).dataset.testid))).toEqual(['sheet-row-route', 'sheet-row-settings', 'sheet-row-site']);
-        const row = sheet.locator('[data-testid="sheet-row-site"]');
-        await expect(row).toHaveText('Сайт Flib-club');
-        await expect(row.locator('.yt-menu-pin, [role="switch"], kbd')).toHaveCount(0);
+        await expect(sheet.locator('[data-testid="sheet-row-site"]')).toHaveCount(0);
+        const siteLink = sheet.locator('.yt-menu-sheet-head [data-testid="sheet-site"]');
+        await expect(siteLink).toHaveText('Сайт Flib-club ↗');
+        await expect(siteLink).toBeVisible();
+        expect(await siteLink.evaluate((el) => el.previousElementSibling?.textContent ?? null), 'next to the title').toBe('Все функции');
         const opened = stand.context.waitForEvent('page');
-        await row.locator('[data-testid="rail-site"]').click();
+        await siteLink.click();
         const site = await opened;
         await site.waitForURL('https://flib.club/');
         await expect(site.locator('h1')).toHaveText('flib.club');
@@ -1269,8 +1281,8 @@ test.describe('flib-youtube offline stand', () => {
         await expect(sheet).toHaveAttribute('data-open', 'false');
         await site.close();
 
-        // The owner's window: the panel at the fit floor shows only the grid's top row («⋯» is cut off); FB is in it and
-        // opens the sheet.
+        // The owner's window: the panel at the fit floor shows only the grid's top row (the bottom row is cut off); FB is
+        // in it and opens the sheet.
         await page.setViewportSize({width: VIEWPORT.width, height: 680});
         await expect.poll(() => page.evaluate(() => Number(document.getElementById('flib-yt-root')?.style.getPropertyValue('--flib-yt-fit'))), {message: 'at the floor'}).toBe(0.5);
         await page.evaluate(() => { window.scrollTo(0, 0); });
@@ -1281,7 +1293,7 @@ test.describe('flib-youtube offline stand', () => {
         }));
         console.log(`FB-FLOOR ${JSON.stringify(cells)}`);
         expect(cells.find((c) => c.id === 'quick-logo')?.shown, 'FB in the visible top row').toBe(true);
-        expect(cells.find((c) => c.id === 'quick-more')?.shown, '«⋯» cut off, as in the owner\'s window').toBe(false);
+        expect(cells.filter((c) => c.shown).length, 'only the top row, as in the owner\'s window').toBe(4);
         await logo.click();
         await expect(sheet).toHaveAttribute('data-open', 'true');
         await expect(sheet).toBeVisible();
@@ -1384,17 +1396,63 @@ test.describe('flib-youtube offline stand', () => {
         }
         await shot(page, 'normal-roomy.png');
 
-        // Drag A to the left: the range starts earlier.
+        /**
+         * The copy's drag tooltip (the time while dragging) and the timeline's box; null: no tooltip.
+         * @returns {Promise<{text: string, top: number, bottom: number, left: number, right: number, lift: {top: number, bottom: number, left: number, right: number}, shown: boolean}|null>}
+         */
+        const dragTip = async () => await page.evaluate(() => {
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const lift = /** @type {HTMLElement} */ (root.querySelector('.workspace-lift')).getBoundingClientRect();
+            const tip = [...root.querySelectorAll('[data-workspace-bar] div')].find((d) => {
+                const st = /** @type {HTMLElement} */ (d).style;
+                return st.fontFamily === 'monospace' && st.zIndex === '10' && st.pointerEvents === 'none' && /^\d+:\d\d/.test(d.textContent ?? '');
+            });
+            if (typeof tip === 'undefined') { return null; }
+            const b = tip.getBoundingClientRect();
+            const cs = getComputedStyle(tip);
+            // (pointer-events: none: elementFromPoint never finds it; its z-index 10 is the highest in the bar.)
+            return {text: tip.textContent ?? '', top: b.top, bottom: b.bottom, left: b.left, right: b.right, lift: {top: lift.top, bottom: lift.bottom, left: lift.left, right: lift.right}, shown: b.width > 0 && b.height > 0 && cs.visibility === 'visible' && Number(cs.opacity) === 1};
+        });
+        /**
+         * Drags the handle `which` by `dx` px; checks the drag tooltip mid-drag: shown, inside the timeline.
+         * @param {'left' | 'pos'} which
+         * @param {number} dx
+         * @param {string} where
+         */
+        const dragWithTip = async (which, dx, where) => {
+            const h = await page.locator(`#flib-yt-root [data-workspace-bar] [data-handle="${which}"]`).first().boundingBox();
+            if (h === null) { throw new Error(`no handle ${which}`); }
+            const y = which === 'left' ? h.y + h.height / 2 : h.y + Math.min(h.height / 2, 30);
+            await page.mouse.move(h.x + h.width / 2, y);
+            await page.mouse.down();
+            await page.mouse.move(h.x + h.width / 2 + dx / 2, y, {steps: 5});
+            await page.mouse.move(h.x + h.width / 2 + dx, y, {steps: 5});
+            const tip = await dragTip();
+            await shot(page, `drag-tip-${where}-${which}.png`);
+            await page.mouse.up();
+            console.log(`DRAG-TIP ${where} ${which} ${JSON.stringify(tip)}`);
+            expect(tip, `${where}, drag ${which}: the time tooltip is shown`).not.toBeNull();
+            if (tip === null) { return; }
+            expect(tip.top, `${where}, drag ${which}: tooltip inside the panel (top)`).toBeGreaterThanOrEqual(tip.lift.top - 0.5);
+            expect(tip.bottom, `${where}, drag ${which}: tooltip inside the panel (bottom)`).toBeLessThanOrEqual(tip.lift.bottom + 0.5);
+            expect(tip.left, `${where}, drag ${which}: tooltip inside the panel (left)`).toBeGreaterThanOrEqual(tip.lift.left - 0.5);
+            expect(tip.right, `${where}, drag ${which}: tooltip inside the panel (right)`).toBeLessThanOrEqual(tip.lift.right + 0.5);
+            expect(tip.shown, `${where}, drag ${which}: the tooltip is visible`).toBe(true);
+        };
+
+        // Drag A to the left: the range starts earlier; the time tooltip is inside the panel, not over the video.
         const bar = page.locator('#flib-yt-root [data-workspace-bar]');
         const startBefore = Number(await bar.getAttribute('data-ab-start'));
-        const a = await page.locator('#flib-yt-root [data-handle="left"]').boundingBox();
-        if (a === null) { throw new Error('no handle A'); }
-        await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(a.x + a.width / 2 - 20, a.y + a.height / 2, {steps: 5});
-        await page.mouse.move(a.x + a.width / 2 - 40, a.y + a.height / 2, {steps: 5});
-        await page.mouse.up();
+        await dragWithTip('left', -40, 'roomy');
         await expect.poll(async () => Number(await bar.getAttribute('data-ab-start')), {message: 'drag A: the range starts earlier'}).toBeLessThan(startBefore);
+        await expect.poll(dragTip, {message: 'the tooltip goes with the drag'}).toBeNull();
+
+        // The playhead (A-B off, so it is not held in the range): dragging it moves the video's time; tooltip inside.
+        await menuControl(page, 'ab').click();
+        await expect(page.locator('#flib-yt-root [data-loop-active]')).toHaveAttribute('data-loop-active', 'false');
+        const tBefore = (await video(page)).t;
+        await dragWithTip('pos', 80, 'roomy');
+        await expect.poll(async () => (await video(page)).t, {message: 'drag the playhead: the time moves on'}).toBeGreaterThan(tBefore + 2);
 
         // Tight window (760 px): the fit's scale is larger than before at the same window.
         await page.setViewportSize({width: VIEWPORT.width, height: 760});
@@ -1417,6 +1475,7 @@ test.describe('flib-youtube offline stand', () => {
             expect(h.inPanel, `tight, ${h.id}: inside the panel`).toBe(true);
             expect(h.onTop, `tight, ${h.id}: not covered`).toBe(true);
         }
+        await dragWithTip('left', -20, 'tight');
         await page.waitForTimeout(1000);
         await shot(page, 'normal-tight.png');
 
@@ -2793,8 +2852,8 @@ test.describe('flib-youtube offline stand', () => {
             const e = expected(n.shell);
             expect({menu: n.menu, cols: n.cols, rows: n.rows}, `window ${width}`).toEqual(e);
             expect(n.main, `window ${width}: the timeline keeps the rest`).toBeCloseTo(n.shell - n.menu, 0);
-            await page.locator('#flib-yt-root [data-testid="quick-more"]').scrollIntoViewIfNeeded();
-            await expect(page.locator('#flib-yt-root [data-testid="quick-more"]')).toBeVisible();
+            await page.locator('#flib-yt-root [data-testid="quick-settings"]').scrollIntoViewIfNeeded();
+            await expect(page.locator('#flib-yt-root [data-testid="quick-settings"]')).toBeVisible();
             await shot(page, `fix-narrow-rail-${width}.png`);
         }
         await seekYoutube(page, 16.5);

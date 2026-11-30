@@ -24,7 +24,7 @@ import {describe, expect, it} from 'vitest';
 import {buildDuskPlayerTheme, type DuskVariant} from 'flib-site/player/workspace/theme/dusk';
 import {applyPatches} from '../../../../dev/flib-youtube-patches.js';
 import {patches} from '../../../patches/index.mjs';
-import {AUD_LANE_PX, CUE_ROW_GAP_PX, barBoxHeight, cueHitBand, cueLaneOffset, cueRows, cueRowShift, cueRowsTheme, laneBands, noTimeTheme, showsTimeRow, subOnlyTheme} from '../lanes';
+import {AUD_LANE_PX, CUE_ROW_GAP_PX, barBoxHeight, cueHitBand, dragTooltipTop, cueLaneOffset, cueRows, cueRowShift, cueRowsTheme, laneBands, noTimeTheme, showsTimeRow, subOnlyTheme} from '../lanes';
 
 const VARIANTS: DuskVariant[] = ['site', 'refined', 'indigo', 'mono', 'original'];
 
@@ -317,6 +317,24 @@ describe('noTimeTheme (spec «Тесное окно»: no time ruler in normal m
         expect(showsTimeRow(rows)).toBe(true);
     });
 
+    it.each(VARIANTS)('%s: the drag tooltip stands in the gap between the pill rows in normal mode, at the copy\'s place in full screen', (variant) => {
+        const normal = noTimeTheme(panelTheme(variant, false), false);
+        const rows = cueRows(12, 80);
+        if (rows === null) { throw new Error('no rows'); }
+        expect(normal.ytCueRows).toEqual(rows);
+        const top = dragTooltipTop(normal);
+        expect(top).toBe(51.5);
+        // Its centre between the first row's bottom and the second row's top: inside the bar.
+        expect(top).toBeGreaterThan(rows.tops[0] + rows.height);
+        expect(top).toBeLessThan(rows.tops[1]);
+        expect(dragTooltipTop(noTimeTheme(panelTheme(variant, true), true))).toBeNull();
+    });
+
+    it('the drag tooltip without pill rows: the middle of the SUB lane', () => {
+        const sub = subOnlyTheme(buildDuskPlayerTheme('site'));
+        expect(dragTooltipTop(noTimeTheme(sub, false))).toBe(sub.tracks.subtitles.y + sub.cueBlocks.height / 2);
+    });
+
     it('keeps other playhead shapes, and a theme without a ruler gets none', () => {
         const rows = panelTheme('site', false);
         const ribbon = {...rows, playhead: {...rows.playhead, shape: 'ribbon' as const}, timeRuler: undefined};
@@ -336,10 +354,13 @@ describe('noTimeTheme (spec «Тесное окно»: no time ruler in normal m
         const site = patched(themed, 'parity');
         expect(site).toContain('{th.bar.height > 30 && !th.timeRuler?.visible && (');
         expect(site).not.toContain('ytShowsTimeRow');
+        expect(patched(themed, 'panel')).toContain("position: 'absolute', top: ytDragTooltipTop(th) ?? -28,");
+        expect(site).toContain("position: 'absolute', top: -28,");
+        expect(site).not.toContain('ytDragTooltipTop');
         expect(patched('player/workspace/WorkspacePanel.tsx', 'parity')).not.toContain('ytNoTimeTheme');
         // Every patch of this change is panel-only, says why and names what it requires.
         const own = patches.filter((p) => /no time ruler in normal mode/.test(p.why));
-        expect(own).toHaveLength(4);
+        expect(own).toHaveLength(5);
         for (const p of own) {
             expect(p.builds, p.why).toEqual(['panel']);
             expect(Array.isArray(p.requires), p.why).toBe(true);

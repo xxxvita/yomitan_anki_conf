@@ -16,7 +16,7 @@
  */
 // The menu's icons (the designer's set for variant A: 24 viewBox, stroke 1.7, round caps), in one place.
 import type {ReactNode} from 'react';
-import type {SheetId} from './menu-model';
+import type {MenuId} from './menu-model';
 
 function Svg({children}: {children: ReactNode}) {
     return (
@@ -26,7 +26,7 @@ function Svg({children}: {children: ReactNode}) {
     );
 }
 
-export const MenuIcon: Readonly<Record<SheetId | 'more' | 'pin' | 'close', () => ReactNode>> = {
+export const MenuIcon: Readonly<Record<MenuId | 'pin' | 'close', () => ReactNode>> = {
     subs: () => <Svg><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 11h3M12.5 11h4.5M7 15h6M15 15h2" /></Svg>,
     translate: () => <Svg><path d="M4 5h8M8 3v2M10 5c-.8 4-3 6.8-6 8M6.5 8.5c1.2 2 3 3.6 5.5 4.5" /><path d="M13 21l4-9 4 9M14.4 18h5.2" /></Svg>,
     ab: () => <Svg><path d="M17 2l3 3-3 3" /><path d="M4 11V9a4 4 0 0 1 4-4h12" /><path d="M7 22l-3-3 3-3" /><path d="M20 13v2a4 4 0 0 1-4 4H4" /></Svg>,
@@ -40,8 +40,6 @@ export const MenuIcon: Readonly<Record<SheetId | 'more' | 'pin' | 'close', () =>
             <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
         </Svg>
     ),
-    site: () => <Svg><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></Svg>,
-    more: () => <Svg><circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none" /></Svg>,
     pin: () => <Svg><path d="M12 16.5V22M8.5 3h7l-1 6 3.5 3.5V15H6v-2.5L9.5 9l-1-6z" /></Svg>,
     close: () => <Svg><path d="M6 6l12 12M18 6L6 18" /></Svg>,
 };

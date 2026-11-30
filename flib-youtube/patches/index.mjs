@@ -366,11 +366,19 @@ export const patches = [
     },
     {
         file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: "            position: 'absolute', top: -28,\n            left: `${tooltip.pct}%`, transform: 'translateX(-50%)',",
+        replace: "            position: 'absolute', top: ytDragTooltipTop(th) ?? -28,\n            left: `${tooltip.pct}%`, transform: ytDragTooltipTop(th) === null ? 'translateX(-50%)' : 'translate(-50%, -50%)',",
+        requires: ['tooltip', 'th'],
+        builds: ['panel'],
+        why: 'no time ruler in normal mode: the drag tooltip (the time while A, Б or the playhead is dragged) stood 28 px above the bar, over the ruler\'s band; with the band gone it would stand over the video and YouTube\'s controls, so in normal mode it is centred inside the bar, in the gap between the two rows of pills (dragTooltipTop); full screen keeps the copy\'s place',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
         find: "import { cueHitBand as ytCueHitBand, cueLaneOffset as ytCueLaneOffset } from '../../../../../../flib-youtube/src/yt/lanes';\n",
-        replace: "import { cueHitBand as ytCueHitBand, cueLaneOffset as ytCueLaneOffset } from '../../../../../../flib-youtube/src/yt/lanes';\nimport { showsTimeRow as ytShowsTimeRow } from '../../../../../../flib-youtube/src/yt/lanes';\n",
+        replace: "import { cueHitBand as ytCueHitBand, cueLaneOffset as ytCueLaneOffset } from '../../../../../../flib-youtube/src/yt/lanes';\nimport { dragTooltipTop as ytDragTooltipTop, showsTimeRow as ytShowsTimeRow } from '../../../../../../flib-youtube/src/yt/lanes';\n",
         requires: [], // the import line only
         builds: ['panel'],
-        why: 'no time ruler in normal mode: import of the time row\'s check',
+        why: 'no time ruler in normal mode: import of the time row\'s check and the drag tooltip\'s place',
     },
     {
         file: 'pages/PlayerPage.tsx',

@@ -454,7 +454,7 @@ export function bffTranslateRequests(stand) {
  */
 export async function openMenuSheet(page, scope = '#flib-yt-root') {
     const sheet = page.locator(`${scope} [data-testid="menu-sheet"]`);
-    if ((await sheet.getAttribute('data-open')) !== 'true') { await page.locator(`${scope} [data-testid="quick-more"]`).click(); }
+    if ((await sheet.getAttribute('data-open')) !== 'true') { await page.locator(`${scope} [data-testid="quick-logo"]`).click(); }
     await expect(sheet).toHaveAttribute('data-open', 'true');
     await expect(sheet).toBeVisible();
     // The sheet rises in 0.28 s.

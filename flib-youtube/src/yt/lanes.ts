@@ -299,3 +299,17 @@ export function noTimeTheme<T extends NoTimeTheme>(theme: T, fullscreen: boolean
 export function showsTimeRow(theme: NoTimeTheme): boolean {
     return theme.ytNoTime !== true;
 }
+
+/**
+ * Where the copy's drag tooltip (the time while A, Б or the playhead is dragged) stands, px of the bar, centred on
+ * that height; null: the copy's own place, 28 px above the bar (full screen). In normal mode that place is over the
+ * video (the ruler's band is gone, as with the needle's head), so the tooltip stands inside the bar: in the gap
+ * between the two rows of pills, else in the middle of the SUB lane (owner's correction, item 4: «внутри панели»).
+ * @param theme
+ */
+export function dragTooltipTop(theme: NoTimeTheme & CueRowsTheme): number | null {
+    if (theme.ytNoTime !== true) { return null; }
+    const rows = theme.ytCueRows;
+    if (typeof rows !== 'undefined') { return (rows.tops[0] + rows.height + rows.tops[1]) / 2; }
+    return theme.tracks.subtitles.y + theme.cueBlocks.height / 2;
+}
