@@ -601,7 +601,7 @@ test.describe('flib-youtube offline stand', () => {
         // Pins: an eighth is refused with a note; unpin Fit, pin the chat; kept over a remount of the panel.
         await openMenuSheet(page);
         await sheet.locator('[data-testid="pin-chat"]').click();
-        await expect(page.locator('#flib-yt-root [data-testid="menu-toast"]')).toHaveText('Быстрых мест 7 — сначала открепите одно');
+        await expect(page.locator('#flib-yt-root [data-testid="menu-toast"]')).toHaveText('В меню под плеером 7 мест — сначала уберите одну функцию');
         expect(await quickIds()).toEqual(DEFAULT_QUICK);
         await sheet.locator('[data-testid="pin-fit"]').click();
         await sheet.locator('[data-testid="pin-chat"]').click();
@@ -776,7 +776,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect(page.locator('#flib-yt-root [data-testid="left-rail"]')).toBeVisible();
         expect(await page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-collapsed'))).toBe(false);
         await openMenuSheet(page);
-        await expect(page.locator('#flib-yt-root [data-testid="sheet-hint"]')).toContainText('Z — спрятать/показать панель');
+        await expect(page.locator('#flib-yt-root [data-testid="sheet-hint"]')).toContainText('Z — спрятать или показать панель');
         await cdp.detach();
     });
 
@@ -1221,7 +1221,7 @@ test.describe('flib-youtube offline stand', () => {
         const logo = page.locator('#flib-yt-root [data-testid="quick-logo"]');
         const sheet = page.locator('#flib-yt-root [data-testid="menu-sheet"]');
         const focused = async () => await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null);
-        await expect(logo).toHaveAttribute('title', 'FLIBOOSTER — все функции · Z — спрятать/показать панель');
+        await expect(logo).toHaveAttribute('title', 'FLIBOOSTER — все функции · Z — спрятать или показать панель');
         await expect(logo).toHaveAttribute('aria-expanded', 'false');
         expect(await logo.evaluate((el) => [el.tagName, el.getAttribute('href')]), 'a button, no longer a link').toEqual(['BUTTON', null]);
 

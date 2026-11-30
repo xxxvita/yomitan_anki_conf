@@ -153,7 +153,7 @@ describe('YtRail', () => {
                 ['sheet-row-shadow', 'sheet-row-chat'],
                 ['sheet-row-route', 'sheet-row-settings'],
             ]);
-            expect(r.getByTestId('menu-sheet').textContent).toContain('Закрепите до 7 штук в быстрой панели');
+            expect(r.getByTestId('menu-sheet').textContent).not.toContain('быстр');
             await waitFor(() => { expect(document.activeElement).toBe(r.getByTestId('menu-sheet')); });
             fireEvent.click(r.getByTestId('sheet-close'));
             expect(sheetOpen(r)).toBe(false);
@@ -223,9 +223,9 @@ describe('YtRail', () => {
             root.id = 'flib-yt-root';
             document.body.append(root);
             const r = render(element(handlers()), {container: root});
-            expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER — все функции · Z — спрятать/показать панель');
+            expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER — все функции · Z — спрятать или показать панель');
             // The sheet's header says it too (the logo goes with the panel).
-            expect(r.getByTestId('sheet-hint').textContent).toBe('Закрепите до 7 штук в быстрой панели · Z — спрятать/показать панель');
+            expect(r.getByTestId('sheet-hint').textContent).toBe('Z — спрятать или показать панель');
             fireEvent.click(r.getByTestId('quick-logo'));
             expect(sheetOpen(r)).toBe(true);
             root.dataset.ytCollapsed = '';
@@ -259,7 +259,7 @@ describe('YtRail', () => {
             const r = mount(handlers());
             fireEvent.click(r.getByTestId('quick-logo'));
             fireEvent.click(r.getByTestId('pin-chat'));
-            expect(r.getByTestId('menu-toast').textContent).toBe('Быстрых мест 7 — сначала открепите одно');
+            expect(r.getByTestId('menu-toast').textContent).toBe('В меню под плеером 7 мест — сначала уберите одну функцию');
             expect(r.queryByTestId('quick-chat')).toBeNull();
             fireEvent.click(r.getByTestId('pin-fit'));
             expect(r.queryByTestId('quick-fit')).toBeNull();
@@ -267,8 +267,8 @@ describe('YtRail', () => {
             fireEvent.click(r.getByTestId('pin-chat'));
             expect(quickIds(r)).toEqual(['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-settings', 'quick-chat']);
             expect(JSON.parse(storage.getItem('yt:quickPins') ?? 'null')).toEqual(['route', 'subs', 'translate', 'ab', 'shadow', 'settings', 'chat']);
-            expect(r.getByTestId('pin-chat').title).toBe('Убрать из быстрых');
-            expect(r.getByTestId('pin-fit').title).toBe('Закрепить в быстрых');
+            expect(r.getByTestId('pin-chat').title).toBe('Убрать из меню под плеером');
+            expect(r.getByTestId('pin-fit').title).toBe('Вынести в меню под плеером');
             r.unmount();
             const again = mount(handlers());
             expect(quickIds(again)).toEqual(['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-settings', 'quick-chat']);
@@ -356,9 +356,9 @@ describe('YtRail', () => {
             expect(r.getByTestId('menu-sheet').getAttribute('aria-label')).toBe('All functions');
             expect(r.getByTestId('quick-translate').getAttribute('aria-label')).toBe('Translate');
             expect(r.getByTestId('quick-route').title).toBe('My route');
-            expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER — all functions · Z — hide/show the panel');
+            expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER — all functions · Z — hide or show the panel');
             expect(r.getByTestId('sheet-site').textContent).toBe('Flib-club site ↗');
-            expect(r.getByTestId('sheet-hint').textContent).toBe('Pin up to 7 to the quick panel · Z — hide/show the panel');
+            expect(r.getByTestId('sheet-hint').textContent).toBe('Z — hide or show the panel');
         } finally {
             act(() => { i18n.setLocale('ru'); });
         }
