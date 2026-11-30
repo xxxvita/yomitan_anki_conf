@@ -795,7 +795,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect(l1).toHaveText(/Я бы сейчас не отказался от чашки кофе/);
         await page.keyboard.press('e');
         await expect(subs).toHaveText('Скрыть');
-        await expect(subs).toHaveAttribute('title', 'Субтитры: Скрыть · E');
+        await expect(subs).toHaveAttribute('title', 'Субтитры: скрыты · E');
         await expect(l2).toHaveCount(0);
         await page.keyboard.press('e');
         await expect(subs).toHaveText('EN');
@@ -901,6 +901,57 @@ test.describe('flib-youtube offline stand', () => {
         await page.keyboard.press('a');
         await expect(loop).toHaveAttribute('data-loop-active', 'true');
         await expect(page.locator('#flib-yt-root')).toHaveAttribute('data-stand-mark', 'first');
+    });
+
+    test('A-B on B and the line loop on Q: B toggles A-B over the set range exactly once (the line loop does not run), Q loops the current line', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await setGlobalSetting(stand, 'global.flibYoutube.hotkeys', {subtitleMode: 'KeyE', panel: 'KeyZ', abLoop: 'KeyB', lineLoop: 'KeyQ', mute: 'KeyM', shadowKey: 'KeyS', shadowToggle: 'KeyR'});
+        const loop = page.locator('#flib-yt-root [data-loop-active]');
+        const bar = page.locator('#flib-yt-root [data-workspace-bar]');
+        await expect(menuControl(page, 'ab')).toHaveAttribute('title', /· B$/);
+        const cues = /** @type {{cues: Array<{start: number, end: number, text_en: string}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues;
+        // The range: cue 3 (a box click); the playhead then plays into cue 6 (the copy's current line follows the
+        // playback), so the current line is not the range.
+        await page.locator('#flib-yt-root [data-cue]').nth(3).click();
+        await expect(bar).toHaveAttribute('data-ab-start', String(cues[3].start));
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        const toCue6 = async () => {
+            // Playing first (the copy follows the playhead from the player's snapshots), then the seek.
+            await page.evaluate(() => { window.stand.player.playVideo(); });
+            const playing = await page.evaluate(() => window.stand.video.currentTime);
+            await expect.poll(() => page.evaluate(() => window.stand.video.currentTime)).toBeGreaterThan(playing + 0.2);
+            await seekYoutube(page, cues[6].start + 0.3);
+            await expect.poll(() => plateEn(page), {message: 'the current line is cue 6'}).toBe(cues[6].text_en);
+            await page.evaluate(() => { window.stand.player.pauseVideo(); });
+            await expect(bar).toHaveAttribute('data-ab-start', String(cues[3].start));
+        };
+        await toCue6();
+        await page.locator('#below h1').click();
+
+        // B: the A-B toggle over cue 3, once (twice would be off again; the line loop would move the range to cue 6).
+        await page.keyboard.press('b');
+        await expect(loop).toHaveAttribute('data-loop-active', 'true');
+        await page.waitForTimeout(400);
+        await expect(loop).toHaveAttribute('data-loop-active', 'true');
+        await expect(bar).toHaveAttribute('data-ab-start', String(cues[3].start));
+        await expect(bar).toHaveAttribute('data-ab-end', String(cues[3].end));
+        await page.keyboard.press('b');
+        await expect(loop).toHaveAttribute('data-loop-active', 'false');
+        await expect(bar).toHaveAttribute('data-ab-start', String(cues[3].start));
+
+        // Q: the line loop, on the line under the playhead (cue 6).
+        await toCue6();
+        await page.locator('#below h1').click();
+        await page.keyboard.press('q');
+        await expect(loop).toHaveAttribute('data-loop-active', 'true');
+        await expect(bar).toHaveAttribute('data-ab-start', String(cues[6].start));
+        await expect(bar).toHaveAttribute('data-ab-end', String(cues[6].end));
+        // YouTube got neither key.
+        expect(await page.evaluate(() => window.standKeyLog.filter((k) => k.code === 'KeyB' || k.code === 'KeyQ').length)).toBe(0);
     });
 
     test('settings: the section «Горячие клавиши панели YouTube» under the theme rebinds a key (Нажмите клавишу…, refusals explained, По умолчанию); the open panel takes it live', async ({stand}) => {

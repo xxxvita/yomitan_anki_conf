@@ -366,6 +366,9 @@ describe('YtRail', () => {
             expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER — all functions · Z — hide or show the panel');
             expect(r.getByTestId('sheet-site').textContent).toBe('Flib-club site ↗');
             expect(r.getByTestId('sheet-hint').textContent).toBe('Z — hide or show the panel');
+            expect(r.getByTestId('quick-subs').title).toBe('Subtitles: EN · E');
+            r.rerender(element({...handlers(), mode: 'hidden'}));
+            expect(r.getByTestId('quick-subs').title).toBe('Subtitles: hidden · E');
         } finally {
             act(() => { i18n.setLocale('ru'); });
         }
@@ -384,7 +387,7 @@ describe('YtRail', () => {
             fireEvent.click(r.getByTestId('quick-logo'));
             expect(r.getByTestId('sheet-row-subs').title).toBe('Субтитры: EN+RU · E');
             r.rerender(element({...h, mode: 'hidden'}));
-            expect(r.getByTestId('quick-subs').title).toBe('Субтитры: Скрыть · E');
+            expect(r.getByTestId('quick-subs').title).toBe('Субтитры: скрыты · E');
             r.rerender(element({...h, mode: 'l2'}));
             expect(r.getByTestId('quick-subs').title).toBe('Субтитры: EN · E');
             // Without the mode handler there is no key to name.

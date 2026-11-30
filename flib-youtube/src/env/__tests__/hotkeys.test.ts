@@ -214,6 +214,28 @@ describe('arbiter with a remapped layout', () => {
         expect(youtube.keydowns()).toEqual([]);
     });
 
+    it('an event the browser does not let shadow: reported in the console once (codes only), replayed as it is, nothing left behind', () => {
+        const {copy} = setup();
+        const error = vi.spyOn(console, 'error').mockImplementation(() => { /* asserted */ });
+        const stubborn = () => {
+            const e = key('keydown', letter('q'));
+            Object.defineProperty(e, 'code', {configurable: false, value: 'KeyQ'});
+            return e;
+        };
+        document.body.dispatchEvent(stubborn());
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(error).toHaveBeenCalledWith('[flib-youtube] hotkeys: the event kept code KeyQ, the copy expects KeyB');
+        expect(copy).toEqual(['KeyQ:q']);
+        document.body.dispatchEvent(stubborn());
+        expect(error).toHaveBeenCalledTimes(1);
+        // A normal event right after is shadowed as usual.
+        const q = key('keydown', letter('q'));
+        document.body.dispatchEvent(q);
+        expect(copy).toEqual(['KeyQ:q', 'KeyQ:q', 'KeyB:b']);
+        expect(Object.getOwnPropertyNames(q)).not.toContain('code');
+        expect(Object.getOwnPropertyNames(q)).not.toContain('key');
+    });
+
     it('the copy\'s preventDefault acts on the real event', () => {
         const {button} = setup();
         document.addEventListener('keydown', (e) => { if (e.code === 'KeyB') { e.preventDefault(); } }, {signal: signal()});

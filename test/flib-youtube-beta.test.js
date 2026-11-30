@@ -465,6 +465,24 @@ describe('FlibYoutubeBeta', () => {
         expect(hotkeyMessages()).toHaveLength(2);
     });
 
+    test('hotkeys changed and the reconciliation of the scripts throws: the tabs still get flibYoutubeHotkeys; the error is logged, not thrown', async () => {
+        const c = makeChrome();
+        const b = new FlibYoutubeBeta(c);
+        await b.applyOptions(on());
+        const apply = vi.spyOn(/** @type {any} */ (b), '_apply').mockRejectedValue(new Error('scripting gone'));
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const remapped = {...DEFAULT_HOTKEYS, lineLoop: 'KeyQ'};
+        await expect(b.applyOptions({flibYoutube: {beta: true, theme: 'site', hotkeys: remapped}})).resolves.toBeUndefined();
+        expect(apply).toHaveBeenCalledTimes(1);
+        expect(c.tabs.sendMessage.mock.calls.filter((/** @type {any[]} */ x) => x[1].action === 'flibYoutubeHotkeys')).toEqual([
+            [11, {action: 'flibYoutubeHotkeys', params: {hotkeys: remapped}}],
+            [12, {action: 'flibYoutubeHotkeys', params: {hotkeys: remapped}}],
+        ]);
+        expect(b.getState().hotkeys).toEqual(remapped);
+        error.mockRestore();
+        apply.mockRestore();
+    });
+
     test('hotkeys: the first read after the worker wakes is not a change', async () => {
         const c = makeChrome({registered: [], tabs: [11]});
         const b = new FlibYoutubeBeta(c);

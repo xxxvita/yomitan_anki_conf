@@ -189,10 +189,14 @@ export class FlibYoutubeBeta {
         this._hotkeys = hotkeys;
         this._hotkeysKnown = true;
         return this._enqueue(async () => {
-            await this._apply(beta, theme);
-            // Живое обновление: открытая панель берёт раскладку сразу, без перемонтирования (воспроизведение не трогается).
-            if (hotkeysChanged && this._beta) {
-                await this._sendToTabs({action: 'flibYoutubeHotkeys', params: {hotkeys: {...hotkeys}}});
+            try {
+                await this._apply(beta, theme);
+            } finally {
+                // Живое обновление: открытая панель берёт раскладку сразу, без перемонтирования (воспроизведение не
+                // трогается) — и тогда, когда сверка сценариев упала: вкладки со слоем от этого не пропали.
+                if (hotkeysChanged && beta) {
+                    await this._sendToTabs({action: 'flibYoutubeHotkeys', params: {hotkeys: {...hotkeys}}});
+                }
             }
         });
     }

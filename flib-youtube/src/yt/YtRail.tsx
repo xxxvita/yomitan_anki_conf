@@ -222,7 +222,7 @@ export function YtRail({
     const items: Record<MenuId, Item> = {
         subs: {
             id: 'subs', kind: MENU_KIND.subs, label: tx.subs,
-            title: tx.subsMode.replace('{mode}', mode !== undefined ? modeShort(mode) : '—'),
+            title: tx.subsMode.replace('{mode}', mode === undefined ? '—' : (mode === 'hidden' ? tx.subsHidden : modeShort(mode))),
             hotkey: canCycle ? keyOf.subs : null, icon: <MenuIcon.subs />, on: false,
             disabled: !canCycle, run: cycleMode,
             testId: 'rail-subs',

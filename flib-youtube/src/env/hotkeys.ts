@@ -54,10 +54,17 @@
 // comes from the background (setHotkeyMap). The copy is not changed and still matches its default codes, so a bound
 // key is replayed to it with the default code (and key) of its action: the arbiter shadows `code` / `key` on the
 // event object itself for the replay (an own property over the prototype getter, removed right after) - the copy
-// gets the real event (target, modifiers, preventDefault) under its own code. A default code bound to no action is not
-// a panel key: YouTube gets it, and the copy's listeners skip it (hideFromPanel), unless the focus is in a field the
-// copy sees (it skips the key itself there). The subtitle mode (E by default) is the layer's own action: the menu
-// (yt/YtRail.tsx) claims it (claimLayerHotkey); the arbiter calls it and the copy never sees the key.
+// gets the real event (target, modifiers, preventDefault) under its own code. If the browser does not let the event be
+// shadowed (the code still reads the pressed one), the arbiter says so in the page console ([flib-youtube] hotkeys,
+// codes only) and replays it as it is. A default code bound to no action is not a panel key: YouTube gets it in native
+// dispatch. hideFromPanel keeps it (without Ctrl/Alt/Meta) only from the listeners registered while the panel was
+// mounted - the copy's, and any Yomitan adds meanwhile - unless the focus is in a field the copy sees (it skips the key
+// itself there); listeners registered before the mount (Yomitan's own hotkeys of the page) still get it unchanged.
+// Yomitan's listeners are in the gate's registry too, so a bound key replayed to the copy reaches them under the
+// action's default code as well: a bare-letter Yomitan hotkey on that default letter would fire on the bound key (the
+// default bindings use modifiers; a user's bare-letter binding is the case). The subtitle mode (E by default) is the
+// layer's own action: the menu (yt/YtRail.tsx) claims it (claimLayerHotkey); the arbiter calls it and the copy never
+// sees the key.
 //
 // Limitation: without keys.js (the panel injected into a tab that was open before the beta was
 // switched on), the panel installs the gate itself, late; a YouTube window-capture listener
@@ -455,6 +462,14 @@ function isShadowTyping(doc: Document, e: Event): boolean {
     return deep === shallow && shallow !== null && shallow.tagName.includes('-') && shallow.shadowRoot === null && !seesClosedRoots(shallow);
 }
 
+/** The bound key could not be handed to the copy under its default code (once per page: never silent, never a flood). */
+let unshadowedReported = false;
+function reportUnshadowed(pressed: string, expected: string): void {
+    if (unshadowedReported) { return; }
+    unshadowedReported = true;
+    console.error(`[flib-youtube] hotkeys: the event kept code ${pressed}, the copy expects ${expected}`);
+}
+
 /** The layer's own hotkey actions (the menu's subtitle mode, yt/YtRail.tsx). */
 const layerHotkeys = new Map<HotkeyAction, () => void>();
 
@@ -522,15 +537,20 @@ export function installHotkeyArbiter(win: Window, isPanelActive: () => boolean):
             return;
         }
         // A bound key: the copy gets the event under its action's default code (see the header).
-        const own = e as unknown as Record<string, unknown>;
         const shadow = (name: string, value: string) => { Object.defineProperty(e, name, {configurable: true, enumerable: true, writable: false, value}); };
-        shadow('code', code);
-        shadow('key', keyOfCode(code, e.shiftKey));
         try {
+            try {
+                shadow('code', code);
+                shadow('key', keyOfCode(code, e.shiftKey));
+            } catch {
+                // Checked below: the code still reads the pressed one.
+            }
+            if (e.code !== code) { reportUnshadowed(e.code, code); }
             gate.replay(e);
         } finally {
-            delete own.code;
-            delete own.key;
+            // Whatever was set goes; deleteProperty never throws (a non-configurable property stays, as it was).
+            Reflect.deleteProperty(e, 'code');
+            Reflect.deleteProperty(e, 'key');
         }
     };
     // F belongs to YouTube (spec §3.10): it is not intercepted, and the copy's own listeners - the

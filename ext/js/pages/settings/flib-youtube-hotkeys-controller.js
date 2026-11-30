@@ -40,15 +40,16 @@ const REFUSAL_MESSAGE = {
     taken: 'settings.flibYoutubeHotkeyRefusedTaken',
 };
 
+/** Short names of the rows for «{key} уже занята: {action}». */
 /** @type {Record<import('settings').FlibYoutubeHotkeyAction, string>} */
-const ROW_LABEL = {
-    subtitleMode: 'settings.flibYoutubeHotkeySubtitleMode',
-    panel: 'settings.flibYoutubeHotkeyPanel',
-    abLoop: 'settings.flibYoutubeHotkeyAbLoop',
-    lineLoop: 'settings.flibYoutubeHotkeyLineLoop',
-    mute: 'settings.flibYoutubeHotkeyMute',
-    shadowKey: 'settings.flibYoutubeHotkeyShadowKey',
-    shadowToggle: 'settings.flibYoutubeHotkeyShadowToggle',
+const SHORT_NAME = {
+    subtitleMode: 'settings.flibYoutubeHotkeyShortSubtitleMode',
+    panel: 'settings.flibYoutubeHotkeyShortPanel',
+    abLoop: 'settings.flibYoutubeHotkeyShortAbLoop',
+    lineLoop: 'settings.flibYoutubeHotkeyShortLineLoop',
+    mute: 'settings.flibYoutubeHotkeyShortMute',
+    shadowKey: 'settings.flibYoutubeHotkeyShortShadowKey',
+    shadowToggle: 'settings.flibYoutubeHotkeyShortShadowToggle',
 };
 
 /**
@@ -71,8 +72,10 @@ const ROW_LABEL = {
  * Раздел «Горячие клавиши панели YouTube» (спека 2026-11-28, раздел «Горячие клавиши панели: E и раздел
  * переназначения», пункты 3–5): семь строк действие → буква.
  *
- * Состояние (D2): `_map` — раскладка, как её знают настройки (читается при подготовке и при optionsChanged, после
- * своей удачной записи берётся записанное); `_capturing` — строка, ждущая клавишу (одна за раз); `_notes` — пояснение
+ * Состояние (D2): `_map` — раскладка: читается из настроек при подготовке и при optionsChanged (если своих записей
+ * в пути нет), своё изменение входит в неё сразу, до записи (следующее переназначение проверяется уже по нему; при
+ * неудаче записи строка возвращается к прежней клавише и раскладка перечитывается); `_writes` / `_pendingWrites` —
+ * записи идут строго по очереди, каждая со всей раскладкой на момент своей очереди; `_capturing` — строка, ждущая клавишу (одна за раз); `_notes` — пояснение
  * у строки (отказ или ошибка записи), чтобы перевести его при смене языка. Источник истины — настройки:
  * пишется вся раскладка разом через SettingsController (global.flibYoutube.hotkeys), фон проверяет её ещё раз и
  * отдаёт вкладкам YouTube.
@@ -96,6 +99,10 @@ export class FlibYoutubeHotkeysController {
         this._notes = new Map();
         /** @type {Row[]} */
         this._rows = [];
+        /** @type {Promise<void>} The writes of the map, one after another. */
+        this._writes = Promise.resolve();
+        /** @type {number} Writes not finished yet: a read of the settings meanwhile is older than the map in memory. */
+        this._pendingWrites = 0;
         /** @type {?string} The code whose keyup still belongs to the capture (Space would click the focused button). */
         this._swallowKeyUp = null;
         /** @type {(e: KeyboardEvent) => void} */
@@ -136,7 +143,8 @@ export class FlibYoutubeHotkeysController {
     async _load() {
         try {
             const [response] = await this._settingsController.getGlobalSettings([{path: SETTING_PATH}]);
-            if (typeof response?.error === 'undefined') { this._map = normalizeFlibYoutubeHotkeys(response?.result); }
+            // A write of this page still on its way is newer than what was read.
+            if (typeof response?.error === 'undefined' && this._pendingWrites === 0) { this._map = normalizeFlibYoutubeHotkeys(response?.result); }
         } catch (_) {
             // The defaults stay shown; a later options change reads again.
         }
@@ -228,15 +236,43 @@ export class FlibYoutubeHotkeysController {
             this._render();
             return;
         }
-        const next = {...this._map, [action]: code};
-        try {
-            const [response] = await this._settingsController.setGlobalSetting(SETTING_PATH, next);
-            if (typeof response?.error !== 'undefined') { throw ExtensionError.deserialize(response.error); }
-            this._map = next;
-        } catch (e) {
-            this._notes.set(action, {kind: 'error', reason: toError(e).message});
-        }
+        // The map in memory takes the change at once: the next rebind is checked against it, even while this write is
+        // still on its way. Writes go one after another, each with the whole map as it is when its turn comes.
+        const previous = this._map[action];
+        this._map = {...this._map, [action]: code};
         this._render();
+        ++this._pendingWrites;
+        const run = this._writes.then(async () => { await this._write(action, code, previous); });
+        this._writes = run;
+        await run;
+    }
+
+    /**
+     * Never throws.
+     * @param {import('settings').FlibYoutubeHotkeyAction} action
+     * @param {string} code What this write was for.
+     * @param {string} previous The row's key before it.
+     */
+    async _write(action, code, previous) {
+        let failed = false;
+        try {
+            const [response] = await this._settingsController.setGlobalSetting(SETTING_PATH, {...this._map});
+            if (typeof response?.error !== 'undefined') { throw ExtensionError.deserialize(response.error); }
+        } catch (e) {
+            failed = true;
+            this._notes.set(action, {kind: 'error', reason: toError(e).message});
+            // Back to the old key, unless the row changed again or another row took the old key meanwhile.
+            const heldByOther = FLIB_YOUTUBE_HOTKEY_ACTIONS.some((other) => other !== action && this._map[other] === previous);
+            if (this._map[action] === code && !heldByOther) { this._map = {...this._map, [action]: previous}; }
+        } finally {
+            --this._pendingWrites;
+        }
+        // After a failure with nothing else on its way, show what the settings really hold.
+        if (failed && this._pendingWrites === 0) {
+            await this._load();
+        } else {
+            this._render();
+        }
     }
 
     /**
@@ -258,7 +294,7 @@ export class FlibYoutubeHotkeysController {
         const holder = FLIB_YOUTUBE_HOTKEY_ACTIONS.find((other) => this._map[other] === note.code);
         return translate(REFUSAL_MESSAGE[note.reason], {
             key: hotkeyLabel(note.code),
-            action: typeof holder === 'undefined' ? '' : translate(ROW_LABEL[holder]),
+            action: typeof holder === 'undefined' ? '' : translate(SHORT_NAME[holder]),
         });
     }
 

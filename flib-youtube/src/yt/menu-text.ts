@@ -34,6 +34,8 @@ const RU = {
     subs: 'Субтитры',
     /** The subtitle mode's tooltip ({mode}: EN, EN+RU or the copy's «Скрыть»); the bound key follows after « · ». */
     subsMode: 'Субтитры: {mode}',
+    /** {mode} of subsMode for the hidden mode (the cell itself shows the copy's «Скрыть»). */
+    subsHidden: 'скрыты',
     fit: 'Fit',
     route: 'Мой маршрут',
     chat: 'Чат: Видео',
@@ -74,6 +76,7 @@ const EN: MenuText = {
     pinLimit: 'The menu under the player holds 7 — remove one first',
     subs: 'Subtitles',
     subsMode: 'Subtitles: {mode}',
+    subsHidden: 'hidden',
     fit: 'Fit',
     route: 'My route',
     chat: 'Chat: Video',
