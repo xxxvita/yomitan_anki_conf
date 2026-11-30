@@ -23,7 +23,7 @@ export type MenuLocale = 'ru' | 'en';
 
 const RU = {
     menu: 'Меню плеера',
-    logo: 'FLIBOOSTER',
+    logo: 'FLIBOOSTER — все функции',
     panelKey: 'Z — спрятать/показать панель',
     more: 'Все функции',
     sheetHint: 'Закрепите до 6 штук в быстрой панели',
@@ -36,6 +36,7 @@ const RU = {
     route: 'Мой маршрут',
     chat: 'Чат: Видео',
     settings: 'Настройки субтитров',
+    site: 'Сайт Flib-club',
     groupSubs: 'Субтитры',
     groupPlayback: 'Воспроизведение',
     groupPractice: 'Практика',
@@ -62,7 +63,7 @@ export type MenuText = typeof RU;
 
 const EN: MenuText = {
     menu: 'Player menu',
-    logo: 'FLIBOOSTER',
+    logo: 'FLIBOOSTER — all functions',
     panelKey: 'Z — hide/show the panel',
     more: 'All functions',
     sheetHint: 'Pin up to 6 to the quick panel',
@@ -75,6 +76,7 @@ const EN: MenuText = {
     route: 'My route',
     chat: 'Chat: Video',
     settings: 'Subtitle settings',
+    site: 'Flib-club site',
     groupSubs: 'Subtitles',
     groupPlayback: 'Playback',
     groupPractice: 'Practice',

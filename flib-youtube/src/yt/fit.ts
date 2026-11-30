@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 // The timeline fits under the player (spec «Дорожка помещается под плеером», owner 2026-11-29), normal mode
-// only. The copy's `.workspace-lift` (ruler, lanes with the cue boxes; the button row is hidden there) is scaled with CSS `zoom`
+// only. The copy's `.workspace-lift` (the lane with the cue boxes; no ruler, no time row and no button row there) is scaled with CSS `zoom`
 // so that the panel ends at the window's bottom edge when the page is at its top:
 //   free  = window height - the player's bottom in page coordinates (scrolling changes neither);
 //   fixed = what of the panel does not scale (the gap under the player, the route block, .player-page's

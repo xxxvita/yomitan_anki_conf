@@ -337,6 +337,41 @@ export const patches = [
         builds: ['panel'],
         why: 'SUB boxes in two rows: import of the pills\' lane offset and the click band',
     },
+    // No time in normal mode (spec «Тесное окно: FB открывает шторку, шкалы времени нет», owner 2026-11-30): no ruler,
+    // no time row, no time tag on the playhead; the bar comes up under the panel's top padding. Full screen keeps them.
+    // The theme is flib-youtube/src/yt/lanes.ts (noTimeTheme), the mode fs-store.ts (the two rows' patch reads it).
+    {
+        file: 'player/workspace/WorkspacePanel.tsx',
+        find: 'const theme = useMemo(() => ytCueRowsTheme(ytSubOnlyTheme(buildDuskPlayerTheme(variant)), ytFullscreen), [variant, ytFullscreen])',
+        replace: 'const theme = useMemo(() => ytNoTimeTheme(ytCueRowsTheme(ytSubOnlyTheme(buildDuskPlayerTheme(variant)), ytFullscreen), ytFullscreen), [variant, ytFullscreen])',
+        requires: ['useMemo', 'buildDuskPlayerTheme', 'variant'],
+        builds: ['panel'],
+        why: 'no time ruler in normal mode (owner 2026-11-30: «всё равно ничего не видно на ней — убрать время, поднять боксы»): the theme has timeRuler.visible false (the copy renders no ruler: its 18 px, its -2 margin and the 10 px gap under it leave the panel, so the bar sits right under the top padding and the fit\'s scale grows), ytNoTime (the time row patch) and a line playhead instead of the needle (no diamond, no time tag above the bar, where the ruler was); full screen (data-yt-fs through the layer\'s store) keeps the theme of the two rows\' patch',
+    },
+    {
+        file: 'player/workspace/WorkspacePanel.tsx',
+        find: "import { cueRowsTheme as ytCueRowsTheme } from '../../../../../../flib-youtube/src/yt/lanes'\n",
+        replace: "import { cueRowsTheme as ytCueRowsTheme } from '../../../../../../flib-youtube/src/yt/lanes'\nimport { noTimeTheme as ytNoTimeTheme } from '../../../../../../flib-youtube/src/yt/lanes'\n",
+        requires: [], // the import line only
+        builds: ['panel'],
+        why: 'no time ruler in normal mode: import of the theme without time',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: '      {th.bar.height > 30 && !th.timeRuler?.visible && (',
+        replace: '      {th.bar.height > 30 && !th.timeRuler?.visible && ytShowsTimeRow(th) && (',
+        requires: ['th'],
+        builds: ['panel'],
+        why: 'no time ruler in normal mode: the copy shows its time row (view start, current time, range length, zoom, view end) when the theme has no ruler; with the ruler off for the same reason (noTimeTheme\'s ytNoTime) the row stays hidden, so the freed height leaves the panel; full screen has the ruler and no row, as before',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: "import { cueHitBand as ytCueHitBand, cueLaneOffset as ytCueLaneOffset } from '../../../../../../flib-youtube/src/yt/lanes';\n",
+        replace: "import { cueHitBand as ytCueHitBand, cueLaneOffset as ytCueLaneOffset } from '../../../../../../flib-youtube/src/yt/lanes';\nimport { showsTimeRow as ytShowsTimeRow } from '../../../../../../flib-youtube/src/yt/lanes';\n",
+        requires: [], // the import line only
+        builds: ['panel'],
+        why: 'no time ruler in normal mode: import of the time row\'s check',
+    },
     {
         file: 'pages/PlayerPage.tsx',
         find: '  const [timelineCollapsed, setTimelineCollapsed] = useState(prefersCoarsePointer)',

@@ -15,18 +15,31 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {describe, expect, it} from 'vitest';
-import {DEFAULT_PINS, MAX_PINS, MENU_GROUPS, MENU_IDS, MENU_KIND, nextValue, parsePins, togglePin} from '../menu-model';
+import {DEFAULT_PINS, LOGO_ACTION, MAX_PINS, MENU_GROUPS, MENU_IDS, MENU_KIND, isPinnable, nextValue, parsePins, togglePin, type MenuId} from '../menu-model';
 
 describe('menu model', () => {
-    it('has the spec\'s eight functions in four groups, and their kinds', () => {
+    it('has the spec\'s eight functions in four groups, the site link last in «Прочее», and their kinds', () => {
         expect(MENU_GROUPS.map((g) => [g.id, [...g.items]])).toEqual([
             ['subs', ['subs', 'translate']],
             ['playback', ['ab', 'fit']],
             ['practice', ['shadow', 'chat']],
-            ['other', ['route', 'settings']],
+            ['other', ['route', 'settings', 'site']],
         ]);
-        expect(MENU_IDS).toHaveLength(8);
+        expect(MENU_IDS).toEqual(['subs', 'translate', 'ab', 'fit', 'shadow', 'chat', 'route', 'settings']);
         expect(MENU_KIND).toEqual({subs: 'choice', translate: 'action', ab: 'toggle', shadow: 'toggle', fit: 'action', route: 'action', chat: 'toggle', settings: 'toggle'});
+    });
+
+    it('the logo opens the sheet (spec «Тесное окно» item 1)', () => {
+        expect(LOGO_ACTION).toBe('sheet');
+    });
+
+    it('the site link is a row of the sheet, not a function: not pinnable', () => {
+        expect(isPinnable('site')).toBe(false);
+        for (const id of MENU_IDS) { expect(isPinnable(id), id).toBe(true); }
+        expect(MENU_IDS).not.toContain('site');
+        expect(DEFAULT_PINS).not.toContain('site');
+        // An untyped caller cannot pin it either.
+        expect(togglePin(['route'], 'site' as unknown as MenuId)).toEqual({pins: ['route'], refused: true});
     });
 
     it('pins six by default, in the spec\'s order', () => {
@@ -43,6 +56,11 @@ describe('menu model', () => {
 
         it('keeps known ids in their order; drops unknown ids, repeats and non-strings', () => {
             expect(parsePins('["chat","home",7,"chat","settings",null,"subs"]')).toEqual(['chat', 'settings', 'subs']);
+        });
+
+        it('drops a stored "site" pin (the site link is not pinnable)', () => {
+            expect(parsePins('["site","chat","site","route"]')).toEqual(['chat', 'route']);
+            expect(parsePins('["site"]')).toEqual([]);
         });
 
         it('keeps at most six', () => {

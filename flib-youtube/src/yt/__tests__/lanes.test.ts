@@ -24,7 +24,7 @@ import {describe, expect, it} from 'vitest';
 import {buildDuskPlayerTheme, type DuskVariant} from 'flib-site/player/workspace/theme/dusk';
 import {applyPatches} from '../../../../dev/flib-youtube-patches.js';
 import {patches} from '../../../patches/index.mjs';
-import {AUD_LANE_PX, CUE_ROW_GAP_PX, barBoxHeight, cueHitBand, cueLaneOffset, cueRows, cueRowShift, cueRowsTheme, laneBands, subOnlyTheme} from '../lanes';
+import {AUD_LANE_PX, CUE_ROW_GAP_PX, barBoxHeight, cueHitBand, cueLaneOffset, cueRows, cueRowShift, cueRowsTheme, laneBands, noTimeTheme, showsTimeRow, subOnlyTheme} from '../lanes';
 
 const VARIANTS: DuskVariant[] = ['site', 'refined', 'indigo', 'mono', 'original'];
 
@@ -286,7 +286,63 @@ describe('the panel patches of the two rows', () => {
         const file = 'player/workspace/WorkspacePanel.tsx';
         const panel = patched(file, 'panel');
         expect(panel).toMatch(/const ytFullscreen = ytUseFullscreen\(\)/);
-        expect(panel).toMatch(/useMemo\(\(\) => ytCueRowsTheme\(ytSubOnlyTheme\(buildDuskPlayerTheme\(variant\)\), ytFullscreen\), \[variant, ytFullscreen\]\)/);
+        // (noTimeTheme wraps it, below.)
+        expect(panel).toMatch(/useMemo\(\(\) => ytNoTimeTheme\(ytCueRowsTheme\(ytSubOnlyTheme\(buildDuskPlayerTheme\(variant\)\), ytFullscreen\), ytFullscreen\), \[variant, ytFullscreen\]\)/);
         expect(patched(file, 'parity')).toMatch(/const theme = useMemo\(\(\) => buildDuskPlayerTheme\(variant\), \[variant\]\)/);
+    });
+});
+
+describe('noTimeTheme (spec «Тесное окно»: no time ruler in normal mode)', () => {
+    const panelTheme = (variant: DuskVariant, fullscreen: boolean) => cueRowsTheme(subOnlyTheme(buildDuskPlayerTheme(variant)), fullscreen);
+
+    it.each(VARIANTS)('%s, normal mode: no ruler, no time row, a line playhead; the rest as the two rows\' theme', (variant) => {
+        const rows = panelTheme(variant, false);
+        const before = JSON.stringify(rows);
+        expect(rows.timeRuler?.visible, 'the copy has a ruler').toBe(true);
+        expect(rows.playhead.shape, 'the copy\'s needle (diamond and time tag above the bar)').toBe('needle');
+        expect(showsTimeRow(rows)).toBe(true);
+        const panel = noTimeTheme(rows, false);
+        expect(panel.timeRuler).toEqual({...rows.timeRuler, visible: false});
+        expect(panel.playhead).toEqual({...rows.playhead, shape: 'line'});
+        expect(panel.ytNoTime).toBe(true);
+        expect(showsTimeRow(panel)).toBe(false);
+        const {ytNoTime: _flag, ...rest} = panel;
+        expect({...rest, timeRuler: rows.timeRuler, playhead: rows.playhead}).toEqual(rows);
+        expect(JSON.stringify(rows), 'the given theme is not changed').toBe(before);
+    });
+
+    it.each(VARIANTS)('%s, full screen: the theme as it is (ruler, needle with its time tag)', (variant) => {
+        const rows = panelTheme(variant, true);
+        expect(noTimeTheme(rows, true)).toBe(rows);
+        expect(showsTimeRow(rows)).toBe(true);
+    });
+
+    it('keeps other playhead shapes, and a theme without a ruler gets none', () => {
+        const rows = panelTheme('site', false);
+        const ribbon = {...rows, playhead: {...rows.playhead, shape: 'ribbon' as const}, timeRuler: undefined};
+        const panel = noTimeTheme(ribbon, false);
+        expect(panel.playhead.shape).toBe('ribbon');
+        expect('timeRuler' in panel && typeof panel.timeRuler !== 'undefined').toBe(false);
+        expect(showsTimeRow(panel)).toBe(false);
+    });
+
+    it('the panel patches: the theme memo takes it by mode; the time row is gated by it; the site has neither', () => {
+        const siteSrc = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'vendor', 'flib-site', 'web', 'src');
+        const patched = (file: string, build: 'panel' | 'parity'): string => applyPatches(file, fs.readFileSync(path.join(siteSrc, file), 'utf8'), patches.filter((p) => p.file === file && (typeof p.builds === 'undefined' || p.builds.includes(build))));
+        const panel = patched('player/workspace/WorkspacePanel.tsx', 'panel');
+        expect(panel).toMatch(/useMemo\(\(\) => ytNoTimeTheme\(ytCueRowsTheme\(ytSubOnlyTheme\(buildDuskPlayerTheme\(variant\)\), ytFullscreen\), ytFullscreen\), \[variant, ytFullscreen\]\)/);
+        const themed = 'player/workspace/WorkspacePanelThemed.tsx';
+        expect(patched(themed, 'panel')).toContain('{th.bar.height > 30 && !th.timeRuler?.visible && ytShowsTimeRow(th) && (');
+        const site = patched(themed, 'parity');
+        expect(site).toContain('{th.bar.height > 30 && !th.timeRuler?.visible && (');
+        expect(site).not.toContain('ytShowsTimeRow');
+        expect(patched('player/workspace/WorkspacePanel.tsx', 'parity')).not.toContain('ytNoTimeTheme');
+        // Every patch of this change is panel-only, says why and names what it requires.
+        const own = patches.filter((p) => /no time ruler in normal mode/.test(p.why));
+        expect(own).toHaveLength(4);
+        for (const p of own) {
+            expect(p.builds, p.why).toEqual(['panel']);
+            expect(Array.isArray(p.requires), p.why).toBe(true);
+        }
     });
 });

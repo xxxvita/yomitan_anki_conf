@@ -65,8 +65,8 @@ declare module 'flib-site/player/theme/player-theme' {
     export function getPlayerTheme(variant: DuskVariant): {cssVars?: Record<string, string>};
 }
 
-// player/workspace/theme/dusk.ts: the timeline's theme, whose SUB lane the panel makes taller and whose SUB boxes
-// it puts in two rows (lanes.test.ts).
+// player/workspace/theme/dusk.ts: the timeline's theme, whose SUB lane the panel makes taller, whose SUB boxes
+// it puts in two rows and whose time it drops in normal mode (lanes.test.ts).
 declare module 'flib-site/player/workspace/theme/dusk' {
     export type DuskVariant = 'site' | 'refined' | 'indigo' | 'mono' | 'original';
     export function buildDuskPlayerTheme(variant?: DuskVariant): {
@@ -88,6 +88,9 @@ declare module 'flib-site/player/workspace/theme/dusk' {
             glossy: boolean;
         };
         tracks: {subtitles: {y: number, height: number, color: string, visible: boolean}};
+        playhead: {shape: 'line' | 'needle' | 'circle' | 'crosshair' | 'ribbon', width: number, color: string};
+        timeRuler?: {visible: boolean, height: number, minorTicks: number};
+        panel: {paddingTop: number, paddingBottom: number, gap: number};
         [field: string]: unknown;
     };
 }

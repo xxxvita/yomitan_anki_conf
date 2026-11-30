@@ -545,7 +545,7 @@ test.describe('flib-youtube offline stand', () => {
         await expect(subs).toHaveText('EN+RU');
         await expect(page.locator('#flib-yt-root .subtitle-l1')).toHaveCount(1);
 
-        // The sheet: four groups of the eight functions, over the video above the panel; focus inside.
+        // The sheet: four groups of the eight functions and the site link, over the video above the panel; focus inside.
         const sheet = page.locator('#flib-yt-root [data-testid="menu-sheet"]');
         await expect(sheet).toBeHidden();
         await openMenuSheet(page);
@@ -553,7 +553,7 @@ test.describe('flib-youtube offline stand', () => {
             ['Субтитры', ['sheet-row-subs', 'sheet-row-translate']],
             ['Воспроизведение', ['sheet-row-ab', 'sheet-row-fit']],
             ['Практика', ['sheet-row-shadow', 'sheet-row-chat']],
-            ['Прочее', ['sheet-row-route', 'sheet-row-settings']],
+            ['Прочее', ['sheet-row-route', 'sheet-row-settings', 'sheet-row-site']],
         ]);
         expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null), 'focus moves into the sheet').toBe('menu-sheet');
         const placed = await page.evaluate(() => {
@@ -1205,6 +1205,240 @@ test.describe('flib-youtube offline stand', () => {
         await page.waitForTimeout(300);
         expect(await page.evaluate(() => Number(document.getElementById('flib-yt-root')?.style.getPropertyValue('--flib-yt-fit')))).toBe(before.scale);
         await page.setViewportSize(VIEWPORT);
+    });
+
+    test('the logo FB opens and closes the sheet «Все функции» as «⋯» does (focus in and back, Esc stays ours, a second press closes); the site is a row of the sheet that opens a new tab; at the fit floor only the top row shows and FB is in it', async ({stand}) => {
+        await enableBeta(stand);
+        // The site's front page in the new tab: answered here, never by a live host.
+        await stand.context.route((url) => url.hostname === 'flib.club' && url.pathname === '/', async (route) => {
+            await route.fulfill({status: 200, contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html><title>flib.club</title><h1>flib.club</h1>'});
+        });
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        const logo = page.locator('#flib-yt-root [data-testid="quick-logo"]');
+        const sheet = page.locator('#flib-yt-root [data-testid="menu-sheet"]');
+        const focused = async () => await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null);
+        await expect(logo).toHaveAttribute('title', 'FLIBOOSTER — все функции · Z — спрятать/показать панель');
+        await expect(logo).toHaveAttribute('aria-expanded', 'false');
+        expect(await logo.evaluate((el) => [el.tagName, el.getAttribute('href')]), 'a button, no longer a link').toEqual(['BUTTON', null]);
+
+        // FB opens it, focus moves in.
+        await logo.click();
+        await expect(sheet).toHaveAttribute('data-open', 'true');
+        await expect(sheet).toBeVisible();
+        await expect(logo).toHaveAttribute('aria-expanded', 'true');
+        await expect.poll(focused, {message: 'focus moves into the sheet'}).toBe('menu-sheet');
+        await page.waitForTimeout(350);
+        expect(await topAt(page, '#flib-yt-root [data-testid="sheet-row-site"]'), 'the sheet over the video').toBe('self');
+        // Esc closes it, focus back on FB, the key reaches neither YouTube nor the copy.
+        const keysBefore = await page.evaluate(() => window.standKeyLog.length);
+        await page.keyboard.press('Escape');
+        await expect(sheet).toHaveAttribute('data-open', 'false');
+        await expect(sheet).toBeHidden();
+        expect(await page.evaluate((n) => window.standKeyLog.slice(n).map((k) => k.key), keysBefore), 'Esc is the sheet\'s alone').toEqual([]);
+        expect(await focused(), 'focus back on FB').toBe('quick-logo');
+        await expect(logo).toHaveAttribute('aria-expanded', 'false');
+        // FB again opens it, FB once more closes it.
+        await logo.click();
+        await expect(sheet).toHaveAttribute('data-open', 'true');
+        await logo.click();
+        await expect(sheet).toHaveAttribute('data-open', 'false');
+        await expect(sheet).toBeHidden();
+        expect(await focused()).toBe('quick-logo');
+        // «⋯» still opens it too.
+        await page.locator('#flib-yt-root [data-testid="quick-more"]').click();
+        await expect(sheet).toHaveAttribute('data-open', 'true');
+        await closeMenuSheet(page);
+
+        // The site row: last in «Прочее», no switch, no pin; a new tab to the site, this tab stays.
+        await logo.click();
+        await expect(sheet).toHaveAttribute('data-open', 'true');
+        const other = sheet.locator('[data-testid="sheet-group-other"] [data-testid^="sheet-row-"]');
+        expect(await other.evaluateAll((els) => els.map((el) => /** @type {HTMLElement} */ (el).dataset.testid))).toEqual(['sheet-row-route', 'sheet-row-settings', 'sheet-row-site']);
+        const row = sheet.locator('[data-testid="sheet-row-site"]');
+        await expect(row).toHaveText('Сайт Flib-club');
+        await expect(row.locator('.yt-menu-pin, [role="switch"], kbd')).toHaveCount(0);
+        const opened = stand.context.waitForEvent('page');
+        await row.locator('[data-testid="rail-site"]').click();
+        const site = await opened;
+        await site.waitForURL('https://flib.club/');
+        await expect(site.locator('h1')).toHaveText('flib.club');
+        expect(page.url()).toBe(WATCH_A);
+        await expect(sheet).toHaveAttribute('data-open', 'false');
+        await site.close();
+
+        // The owner's window: the panel at the fit floor shows only the grid's top row («⋯» is cut off); FB is in it and
+        // opens the sheet.
+        await page.setViewportSize({width: VIEWPORT.width, height: 680});
+        await expect.poll(() => page.evaluate(() => Number(document.getElementById('flib-yt-root')?.style.getPropertyValue('--flib-yt-fit'))), {message: 'at the floor'}).toBe(0.5);
+        await page.evaluate(() => { window.scrollTo(0, 0); });
+        await page.waitForTimeout(300);
+        const cells = await page.evaluate(() => [...document.querySelectorAll('#flib-yt-root [data-testid="menu-quick"] > *')].map((el) => {
+            const b = el.getBoundingClientRect();
+            return {id: /** @type {HTMLElement} */ (el).dataset.testid, shown: b.bottom <= window.innerHeight + 0.5};
+        }));
+        console.log(`FB-FLOOR ${JSON.stringify(cells)}`);
+        expect(cells.find((c) => c.id === 'quick-logo')?.shown, 'FB in the visible top row').toBe(true);
+        expect(cells.find((c) => c.id === 'quick-more')?.shown, '«⋯» cut off, as in the owner\'s window').toBe(false);
+        await logo.click();
+        await expect(sheet).toHaveAttribute('data-open', 'true');
+        await expect(sheet).toBeVisible();
+        await page.waitForTimeout(350);
+        await shot(page, 'tight-sheet-from-fb.png');
+        await page.keyboard.press('Escape');
+        await expect(sheet).toHaveAttribute('data-open', 'false');
+        expect(await focused()).toBe('quick-logo');
+        await page.setViewportSize(VIEWPORT);
+    });
+
+    test('normal mode: no time ruler, no time row, no time tag on the playhead; the bar right under the panel\'s top padding, the pills higher, the panel shorter, the fit larger; A and Б visible and draggable; full screen keeps the ruler and the tag', async ({stand}) => {
+        // Measured on the build before this change (HEAD 5a85c1aa, the stand, 1440 wide): the panel's natural height,
+        // the first even pill's top under the timeline's top (both in the timeline's own px) and the fit's scale in
+        // the tight window (760 px tall).
+        const BEFORE = {natural: 155, pillTop: 59, tightScale: 0.7782};
+        // What the ruler took from the timeline's column: its 18 px, its -2 px margin and the column's 10 px gap.
+        const RULER_ROOM = 18 - 2 + 10;
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        const cue = await setupLoop(page, 3, 0);
+        // The playhead in the middle of A-B, off both seals (its drag handle would cover a seal's centre).
+        const mid = Math.round(((cue.start + cue.end) / 2) * 10) / 10;
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await seekYoutube(page, mid);
+        await expect.poll(async () => (await video(page)).t).toBeCloseTo(mid, 1);
+        await page.waitForTimeout(300);
+        /** @typedef {{fs: boolean, scale: number, natural: number, padTop: number, borderTop: number, trackTop: number, trackInBar: number, pillTop: number, ruler: string[], timeRow: number, tags: string[], diamonds: number, handles: Array<{id: string, top: number, bottom: number, inPanel: boolean, onTop: boolean}>, posHandle: number, stem: number|null}} Geo */
+        /** @returns {Promise<Geo>} */
+        const geo = async () => await page.evaluate(() => {
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const lift = /** @type {HTMLElement} */ (root.querySelector('.workspace-lift'));
+            const bar = /** @type {HTMLElement} */ (root.querySelector('[data-workspace-bar]'));
+            const scale = Number(getComputedStyle(lift).zoom) || 1;
+            const liftBox = lift.getBoundingClientRect();
+            const own = (/** @type {number} */ y) => (y - liftBox.top) / scale;
+            const track = /** @type {HTMLElement} */ ([...bar.children].find((c) => c.querySelector('[data-cue]') !== null));
+            const before = [];
+            for (let el = track.previousElementSibling; el !== null; el = el.previousElementSibling) { before.push(el); }
+            const pill = /** @type {HTMLElement} */ (root.querySelector('[data-workspace-bar] [data-cue]'));
+            const handles = [...root.querySelectorAll('[data-handle="left"], [data-handle="right"]')].map((h) => {
+                const b = h.getBoundingClientRect();
+                const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+                return {
+                    id: /** @type {HTMLElement} */ (h).dataset.handle ?? '',
+                    top: own(b.top),
+                    bottom: own(b.bottom),
+                    inPanel: b.top >= liftBox.top - 0.5 && b.bottom <= liftBox.bottom + 0.5,
+                    onTop: hit !== null && h.contains(hit),
+                };
+            });
+            const stem = [...track.children].find((c) => /** @type {HTMLElement} */ (c).style.left === 'var(--php, 0%)' && /** @type {HTMLElement} */ (c).style.zIndex === '4');
+            return {
+                fs: typeof root.dataset.ytFs === 'string',
+                scale,
+                natural: lift.offsetHeight,
+                padTop: Number.parseFloat(getComputedStyle(bar).paddingTop),
+                borderTop: Number.parseFloat(getComputedStyle(bar).borderTopWidth),
+                trackTop: own(track.getBoundingClientRect().top),
+                trackInBar: (track.getBoundingClientRect().top - bar.getBoundingClientRect().top) / scale,
+                pillTop: own(pill.getBoundingClientRect().top),
+                // The ruler: what stands above the track in the column (its labels are m:ss).
+                ruler: before.map((el) => (el.textContent ?? '').trim()),
+                // The copy's time row: a row of the column under the track with the view's times.
+                timeRow: [...bar.children].filter((c) => /** @type {HTMLElement} */ (c).style.justifyContent === 'space-between').length,
+                // The playhead's time tag (mm:ss.mmm) and its diamond.
+                tags: [...track.querySelectorAll('div')].filter((d) => d.children.length === 0 && /^\d\d:\d\d\.\d{3}$/.test(d.textContent ?? '')).map((d) => d.textContent ?? ''),
+                diamonds: [...track.querySelectorAll('div')].filter((d) => d.style.transform.includes('rotate(45deg)')).length,
+                handles,
+                posHandle: root.querySelectorAll('[data-workspace-bar] [data-handle="pos"]').length,
+                stem: typeof stem === 'undefined' ? null : own(stem.getBoundingClientRect().top),
+            };
+        });
+
+        // Roomy window (scale 1).
+        await expect.poll(async () => (await geo()).scale).toBe(1);
+        await page.waitForTimeout(300);
+        const roomy = await geo();
+        console.log(`NOTIME-ROOMY ${JSON.stringify(roomy)}`);
+        expect(roomy.ruler, 'no ruler above the track').toEqual([]);
+        expect(roomy.timeRow, 'no time row').toBe(0);
+        expect(roomy.tags, 'no time tag on the playhead').toEqual([]);
+        expect(roomy.diamonds, 'no needle head').toBe(0);
+        expect(roomy.posHandle, 'the playhead\'s drag handle stays').toBe(1);
+        expect(roomy.stem, 'the playhead line runs over the bar from its top').toBe(roomy.trackTop);
+        expect(roomy.trackInBar, 'the track right under the top padding (and the panel\'s 1 px top border)').toBe(roomy.borderTop + roomy.padTop);
+        expect(roomy.trackTop, 'the timeline starts with the bar\'s column').toBe(roomy.trackInBar);
+        expect(roomy.padTop).toBe(12);
+        expect(Math.abs((BEFORE.pillTop - roomy.pillTop) - RULER_ROOM), `pills higher by the ruler's room (${RULER_ROOM} px)`).toBeLessThanOrEqual(2);
+        expect(Math.abs((BEFORE.natural - roomy.natural) - RULER_ROOM), 'the panel shorter by the ruler\'s room').toBeLessThanOrEqual(2);
+        // A and Б: fully inside the panel and on top, on the bar's top edge as before (centred on it).
+        expect(roomy.handles.map((h) => h.id)).toEqual(['left', 'right']);
+        for (const h of roomy.handles) {
+            expect(h.inPanel, `${h.id}: inside the panel`).toBe(true);
+            expect(h.onTop, `${h.id}: not covered`).toBe(true);
+            expect(Math.abs((h.top + h.bottom) / 2 - roomy.trackTop), `${h.id}: centred on the bar's top edge`).toBeLessThanOrEqual(1);
+        }
+        await shot(page, 'normal-roomy.png');
+
+        // Drag A to the left: the range starts earlier.
+        const bar = page.locator('#flib-yt-root [data-workspace-bar]');
+        const startBefore = Number(await bar.getAttribute('data-ab-start'));
+        const a = await page.locator('#flib-yt-root [data-handle="left"]').boundingBox();
+        if (a === null) { throw new Error('no handle A'); }
+        await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(a.x + a.width / 2 - 20, a.y + a.height / 2, {steps: 5});
+        await page.mouse.move(a.x + a.width / 2 - 40, a.y + a.height / 2, {steps: 5});
+        await page.mouse.up();
+        await expect.poll(async () => Number(await bar.getAttribute('data-ab-start')), {message: 'drag A: the range starts earlier'}).toBeLessThan(startBefore);
+
+        // Tight window (760 px): the fit's scale is larger than before at the same window.
+        await page.setViewportSize({width: VIEWPORT.width, height: 760});
+        await expect.poll(async () => (await geo()).scale, {message: 'tight: zoomed'}).toBeLessThan(1);
+        await page.waitForTimeout(500);
+        const tight = await geo();
+        const panel = await page.evaluate(() => {
+            window.scrollTo(0, 0);
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            return {scale: Number(root.style.getPropertyValue('--flib-yt-fit')), bottom: root.getBoundingClientRect().bottom, vh: window.innerHeight};
+        });
+        console.log(`NOTIME-TIGHT ${JSON.stringify({...tight, fit: panel, before: BEFORE})}`);
+        expect(tight.scale).toBeCloseTo(panel.scale, 3);
+        expect(panel.scale, `larger than before (${BEFORE.tightScale})`).toBeGreaterThan(BEFORE.tightScale + 0.05);
+        expect(Math.abs(panel.bottom - panel.vh), 'the panel ends at the window edge').toBeLessThanOrEqual(2);
+        expect(Math.abs(tight.natural - roomy.natural), 'the natural height does not depend on the zoom').toBeLessThanOrEqual(1);
+        expect(tight.ruler).toEqual([]);
+        expect(tight.tags).toEqual([]);
+        for (const h of tight.handles) {
+            expect(h.inPanel, `tight, ${h.id}: inside the panel`).toBe(true);
+            expect(h.onTop, `tight, ${h.id}: not covered`).toBe(true);
+        }
+        await page.waitForTimeout(1000);
+        await shot(page, 'normal-tight.png');
+
+        // Full screen: the ruler, the needle with its time tag, no time row, as before; the menu (FB) is hidden there.
+        await page.setViewportSize(VIEWPORT);
+        await page.locator('#below h1').click();
+        await page.locator('#movie_player .ytp-fullscreen-button').click();
+        await expect.poll(async () => (await geo()).fs).toBe(true);
+        await expect(page.locator('#flib-yt-root [data-testid="left-rail"]')).toBeHidden();
+        await expect.poll(async () => (await geo()).ruler.length, {message: 'full screen: the ruler'}).toBe(1);
+        const full = await geo();
+        console.log(`NOTIME-FS ${JSON.stringify(full)}`);
+        expect(full.ruler[0], 'the ruler\'s m:ss labels').toMatch(/\d:\d\d/);
+        expect(full.tags, 'the playhead\'s time tag').toHaveLength(1);
+        expect(full.diamonds, 'the needle\'s diamond').toBe(1);
+        expect(full.timeRow).toBe(0);
+        expect(full.trackInBar - full.borderTop - full.padTop, 'the ruler\'s room above the track').toBe(RULER_ROOM);
+        await page.waitForTimeout(500);
+        await shot(page, 'fullscreen.png');
+        await page.evaluate(() => document.exitFullscreen());
+        await expect.poll(async () => (await geo()).fs).toBe(false);
+        await expect.poll(async () => (await geo()).ruler, {message: 'normal mode again: no ruler'}).toEqual([]);
     });
 
     test('normal mode: the fit settles in the band where the button row used to wrap (window 800-840 px tall): no write after settling, the panel inside the window', async ({stand}) => {

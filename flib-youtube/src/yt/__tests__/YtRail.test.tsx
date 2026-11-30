@@ -146,13 +146,68 @@ describe('YtRail', () => {
                 ['sheet-row-subs', 'sheet-row-translate'],
                 ['sheet-row-ab', 'sheet-row-fit'],
                 ['sheet-row-shadow', 'sheet-row-chat'],
-                ['sheet-row-route', 'sheet-row-settings'],
+                ['sheet-row-route', 'sheet-row-settings', 'sheet-row-site'],
             ]);
             expect(r.getByTestId('menu-sheet').textContent).toContain('Закрепите до 6 штук в быстрой панели');
             await waitFor(() => { expect(document.activeElement).toBe(r.getByTestId('menu-sheet')); });
             fireEvent.click(r.getByTestId('sheet-close'));
             expect(sheetOpen(r)).toBe(false);
             expect(document.activeElement).toBe(more);
+        });
+
+        it('the logo opens and closes it as «⋯» does: aria-expanded, focus in and back to the logo, Esc not passed on, a click outside', async () => {
+            const r = mount(handlers());
+            const logo = r.getByTestId('quick-logo');
+            expect(logo.tagName).toBe('BUTTON');
+            expect(logo.getAttribute('href')).toBeNull();
+            expect(logo.getAttribute('aria-haspopup')).toBe('dialog');
+            expect(logo.getAttribute('aria-expanded')).toBe('false');
+            expect(logo.getAttribute('aria-label')).toBe('FLIBOOSTER — все функции');
+            fireEvent.click(logo);
+            expect(sheetOpen(r)).toBe(true);
+            expect(logo.getAttribute('aria-expanded')).toBe('true');
+            expect(r.getByTestId('quick-more').getAttribute('aria-expanded')).toBe('true');
+            await waitFor(() => { expect(document.activeElement).toBe(r.getByTestId('menu-sheet')); });
+            // Esc: closed, not passed on, focus back on the logo (the opener), not on «⋯».
+            const later = vi.fn();
+            document.addEventListener('keydown', later);
+            fireEvent.keyDown(r.getByTestId('menu-sheet'), {key: 'Escape'});
+            document.removeEventListener('keydown', later);
+            expect(sheetOpen(r)).toBe(false);
+            expect(later).not.toHaveBeenCalled();
+            expect(document.activeElement).toBe(logo);
+            // The logo again closes it; a press on the logo is no click outside (it would close, then reopen).
+            fireEvent.click(logo);
+            expect(sheetOpen(r)).toBe(true);
+            fireEvent.pointerDown(logo);
+            expect(sheetOpen(r)).toBe(true);
+            fireEvent.click(logo);
+            expect(sheetOpen(r)).toBe(false);
+            expect(document.activeElement).toBe(logo);
+            // A click outside closes it.
+            fireEvent.click(logo);
+            const outside = document.createElement('button');
+            document.body.append(outside);
+            fireEvent.pointerDown(outside);
+            expect(sheetOpen(r)).toBe(false);
+            outside.remove();
+        });
+
+        it('the site link is the last row of «Прочее»: a new tab to the site, no switch, no pin; the sheet closes', () => {
+            const r = mount(handlers());
+            fireEvent.click(r.getByTestId('quick-logo'));
+            const row = r.getByTestId('sheet-row-site');
+            expect(row.closest('section')?.getAttribute('data-testid')).toBe('sheet-group-other');
+            const link = r.getByTestId('rail-site') as HTMLAnchorElement;
+            expect(link.tagName).toBe('A');
+            expect(link.getAttribute('href')).toBe('https://flib.club');
+            expect(link.target).toBe('_blank');
+            expect(link.rel).toBe('noopener noreferrer');
+            expect(link.textContent).toBe('Сайт Flib-club');
+            expect(row.querySelector('.yt-menu-pin, [role="switch"], kbd')).toBeNull();
+            expect(r.queryByTestId('pin-site')).toBeNull();
+            fireEvent.click(link);
+            expect(sheetOpen(r)).toBe(false);
         });
 
         it('closes on Esc (not passed on) and on a click outside, not on a click inside', () => {
@@ -181,7 +236,7 @@ describe('YtRail', () => {
             root.id = 'flib-yt-root';
             document.body.append(root);
             const r = render(element(handlers()), {container: root});
-            expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER · Z — спрятать/показать панель');
+            expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER — все функции · Z — спрятать/показать панель');
             // The sheet's header says it too (the logo goes with the panel).
             expect(r.getByTestId('sheet-hint').textContent).toBe('Закрепите до 6 штук в быстрой панели · Z — спрятать/показать панель');
             fireEvent.click(r.getByTestId('quick-more'));
@@ -232,8 +287,8 @@ describe('YtRail', () => {
             expect(quickIds(again)).toEqual(['quick-logo', 'quick-route', 'quick-subs', 'quick-translate', 'quick-ab', 'quick-shadow', 'quick-chat', 'quick-more']);
         });
 
-        it('stored pins are validated: unknown ids dropped, at most six', () => {
-            storage.setItem('yt:quickPins', JSON.stringify(['settings', 'home', 'chat', 'chat']));
+        it('stored pins are validated: unknown ids and the site link dropped, at most six', () => {
+            storage.setItem('yt:quickPins', JSON.stringify(['settings', 'home', 'site', 'chat', 'chat']));
             expect(quickIds(mount(handlers()))).toEqual(['quick-logo', 'quick-settings', 'quick-chat', 'quick-more']);
         });
     });
@@ -309,6 +364,8 @@ describe('YtRail', () => {
             expect(r.getByTestId('quick-more').title).toBe('All functions');
             expect(r.getByTestId('quick-translate').getAttribute('aria-label')).toBe('Translate');
             expect(r.getByTestId('quick-route').title).toBe('My route');
+            expect(r.getByTestId('quick-logo').title).toBe('FLIBOOSTER — all functions · Z — hide/show the panel');
+            expect(r.getByTestId('rail-site').textContent).toBe('Flib-club site');
         } finally {
             act(() => { i18n.setLocale('ru'); });
         }

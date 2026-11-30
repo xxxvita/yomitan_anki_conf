@@ -276,6 +276,13 @@
   text-align: left;
 }
 
+/* The site link (spec «Тесное окно» item 1): a link that looks like an action row. */
+.yt-menu a.yt-menu-row-main {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
 .yt-menu-row-main:disabled {
   opacity: 0.45;
 }

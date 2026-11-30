@@ -30,8 +30,9 @@
  * on the site, #flib-yt-portals on youtube.com). Normalization, and nothing more: resource URLs ->
  * `<asset>`, `--php` rounded to 0.1 %, the `@keyframes` name prefix, and the timeline's lanes (the
  * extension has no AUD lane, its SUB lane is taller: spec «Дорожки AUD в расширении нет»; its SUB boxes are
- * pills in two rows: spec «Боксы реплик в две дорожки»; the panel-only patches: the site's side is turned into
- * the panel's lanes by the exact expected changes, see `toPanelLanes`).
+ * pills in two rows: spec «Боксы реплик в две дорожки»; it has no time ruler and no playhead time tag: spec «Тесное
+ * окно»; the panel-only patches: the site's side is turned into the panel's lanes by the exact expected changes,
+ * see `toPanelLanes`).
  *
  *   PW_DISABLE_TS_ESM=1 bwrap --dev-bind / / --unshare-net npx playwright test -c playwright.flib-youtube.config.js flib-youtube-parity
  *
@@ -196,6 +197,11 @@ async function settledSnapshot(side, extensionId) {
         //    each state has its own fill and border on both), so the values are replaced in place.
         //    .workspace-lift gets the fills' variables after the theme's own; the copy's thin midline across the bar
         //    (bar.trackColor) is transparent.
+        // 6. No time in normal mode (owner 2026-11-30, panel build only; lanes.ts noTimeTheme, the time row patch):
+        //    - the ruler (the column's child above the bar: 18 px tall, margin-bottom -2 px, m:ss labels) is removed;
+        //    - the copy's time row stays absent (the site has a ruler, so it has none either: checked);
+        //    - the needle playhead becomes a line: its diamond (rotate(45deg), top -22 px) and its time tag (top -44 px,
+        //      mm:ss.mmm) are removed, its stem (top -16 px) starts at the bar's top (0 px).
         const AUD = 6 + 30;
         const PILL_H = 22;
         const PILL_SHIFT = [8, 49];
@@ -262,6 +268,27 @@ async function settledSnapshot(side, extensionId) {
                 box.replaceWith(band, pill);
             }
         };
+        const toPanelTime = (/** @type {Element} */ page) => {
+            const column = page.querySelector('[data-workspace-bar]');
+            if (column === null) { return; }
+            const track = [...column.children].find((c) => c.querySelector('[data-cue]') !== null);
+            if (typeof track === 'undefined') { throw new Error('parity: no bar in the site\'s timeline'); }
+            const above = [...column.children].slice(0, [...column.children].indexOf(track));
+            const ruler = /** @type {HTMLElement|undefined} */ (above[0]);
+            if (above.length !== 1 || typeof ruler === 'undefined' || ruler.style.height !== '18px' || ruler.style.marginBottom !== '-2px' || !/\d\d:\d\d/.test(ruler.textContent ?? '')) {
+                throw new Error(`parity: the site's ruler is not where expected (${above.length} nodes above the bar)`);
+            }
+            ruler.remove();
+            if ([...column.children].some((c) => /** @type {HTMLElement} */ (c).style.justifyContent === 'space-between')) { throw new Error('parity: the site shows a time row next to its ruler'); }
+            const kids = /** @type {HTMLElement[]} */ ([...track.children]);
+            const diamond = kids.filter((d) => d.style.transform === 'translateX(-50%) rotate(45deg)' && d.style.top === '-22px');
+            const tag = kids.filter((d) => d.style.top === '-44px' && /^\d\d:\d\d\.\d{3}$/.test(d.textContent ?? ''));
+            const stem = kids.filter((d) => d.style.top === '-16px' && d.style.left === 'var(--php, 0%)');
+            if (diamond.length !== 1 || tag.length !== 1 || stem.length !== 1) { throw new Error(`parity: the site's needle playhead is not as expected (${diamond.length}/${tag.length}/${stem.length})`); }
+            diamond[0].remove();
+            tag[0].remove();
+            stem[0].style.top = '0px';
+        };
         const toPanelLanes = (/** @type {Element} */ page) => {
             const px = (/** @type {Element} */ el, /** @type {string} */ prop, /** @type {(v: number) => number} */ f) => {
                 const st = /** @type {HTMLElement} */ (el).style;
@@ -283,6 +310,7 @@ async function settledSnapshot(side, extensionId) {
                 px(el, 'height', () => 6);
             }
             toPanelRows(page);
+            toPanelTime(page);
             return page;
         };
         const read = () => {

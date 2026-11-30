@@ -16,9 +16,11 @@
  */
 // The left menu of the panel on youtube.com (replaces the copy's LeftRail, see patches/index.mjs), the designer's
 // variant A «Быстрые + шторка „Ещё“» (spec «Нижняя строка кнопок уходит в меню» item 3):
-// - the quick panel: a fixed-width 4 x 2 grid as tall as the panel: the logo, up to six pinned functions, «⋯»;
+// - the quick panel: a fixed-width 4 x 2 grid as tall as the panel: the logo, up to six pinned functions, «⋯»; the
+//   logo opens and closes the sheet exactly as «⋯» (spec «Тесное окно: FB открывает шторку», owner 2026-11-30: in a
+//   short window only the grid's top row is visible, «⋯» is in the bottom one);
 // - the sheet «Все функции»: rises from the panel's top edge over the video, every function by group, each with its
-//   control and a pin.
+//   control and a pin, and the link to the site (the logo's former link) as the last row of «Прочее».
 // The functions (menu-model.ts) are the copy's own: the subtitle mode, chat and settings of the hidden top bar and
 // Перевести, A-B, Шадоуинг, Fit of the hidden button row, with the handlers and state PlayerPage gives them there (the
 // patch of PlayerPage passes them), plus «Мой маршрут» (yt/my-route.ts). Each control does what the copy's button
@@ -33,7 +35,7 @@ import {getPlayerTheme, type DuskVariant} from 'flib-site/player/theme/player-th
 import {CONTAINER_ID} from '../constants';
 import {claimEscape} from '../env/hotkeys';
 import {MenuIcon} from './menu-icons';
-import {MENU_GROUPS, MENU_KIND, PINS_KEY, nextValue, parsePins, togglePin, type MenuGroupId, type MenuId, type MenuKind} from './menu-model';
+import {MENU_GROUPS, MENU_KIND, PINS_KEY, isPinnable, nextValue, parsePins, togglePin, type MenuGroupId, type MenuId, type MenuKind, type SheetId} from './menu-model';
 import {menuText, type MenuText} from './menu-text';
 import {getMyRoute, openMyRoute, type MyRouteResult} from './my-route';
 // The stylesheets the copy's LeftRail imports (the swapped module no longer does; .plv2-info under the video uses them).
@@ -152,17 +154,29 @@ export function YtRail({
         try { localStorage.setItem(PINS_KEY, JSON.stringify(next.pins)); } catch { /* storage unavailable: this page only */ }
     };
 
-    // The sheet.
+    // The sheet: the logo and «⋯» both open and close it (menu-model.ts LOGO_ACTION); focus goes back to the one that
+    // opened it.
     const [open, setOpen] = useState(false);
     const sheetRef = useRef<HTMLDivElement | null>(null);
+    const logoRef = useRef<HTMLButtonElement | null>(null);
     const moreRef = useRef<HTMLButtonElement | null>(null);
-    /** @param restore Focus goes back to «⋯» (Esc, ×); an outside click leaves it where the click put it. */
+    const openerRef = useRef<HTMLButtonElement | null>(null);
+    /** @param restore Focus goes back to the opener (Esc, ×, the opener again); an outside click leaves it where the click put it. */
     const close = useCallback((restore: boolean) => {
         setOpen(false);
         const sheet = sheetRef.current;
         const active = sheet?.ownerDocument.activeElement ?? null;
-        if (restore || (sheet !== null && active !== null && sheet.contains(active))) { moreRef.current?.focus({preventScroll: true}); }
+        if (restore || (sheet !== null && active !== null && sheet.contains(active))) { (openerRef.current ?? moreRef.current)?.focus({preventScroll: true}); }
     }, []);
+    const toggleFrom = (opener: HTMLButtonElement | null) => {
+        // Either way the button pressed is the one focus comes back to.
+        openerRef.current = opener;
+        if (open) {
+            close(true);
+            return;
+        }
+        setOpen(true);
+    };
     useEffect(() => {
         if (!open) { return; }
         const sheet = sheetRef.current;
@@ -172,7 +186,8 @@ export function YtRail({
         sheet.focus({preventScroll: true});
         const onDown = (e: Event) => {
             const target = e.target as Node | null;
-            if (target !== null && (sheet.contains(target) || moreRef.current?.contains(target) === true)) { return; }
+            // A press on either opener is its own click (it closes the sheet), not a click outside.
+            if (target !== null && (sheet.contains(target) || moreRef.current?.contains(target) === true || logoRef.current?.contains(target) === true)) { return; }
             close(false);
         };
         // Esc: the hotkey arbiter (env/hotkeys.ts) hands it to the sheet alone, before YouTube and the copy. The
@@ -259,6 +274,20 @@ export function YtRail({
         </button>
     );
 
+    /** The site link (the logo's former link): an action row in a new tab, no switch, no pin. */
+    const siteRow = () => (
+        <div key="site" data-testid="sheet-row-site" className="yt-menu-row is-link" title={tx.site}>
+            <a
+                className="yt-menu-row-main" data-testid="rail-site" href={FLIB_SITE_URL} target="_blank" rel="noopener noreferrer"
+                onClick={() => { close(false); }}
+            >
+                <span className="yt-menu-row-icon"><MenuIcon.site /></span>
+                <span className="yt-menu-row-label">{tx.site}</span>
+            </a>
+        </div>
+    );
+    const sheetRow = (id: SheetId) => (isPinnable(id) ? row(items[id]) : siteRow());
+
     const row = (item: Item) => {
         const pinned = pins.includes(item.id);
         let main: ReactNode;
@@ -324,14 +353,18 @@ export function YtRail({
     return (
         <div className="yt-menu" data-testid="left-rail" role="navigation" aria-label={tx.menu} style={themeVars}>
             <div className="yt-menu-quick" data-testid="menu-quick">
-                <a className="yt-menu-cell yt-menu-logo" data-testid="quick-logo" href={FLIB_SITE_URL} target="_blank" rel="noopener noreferrer" aria-label={tx.logo} title={`${tx.logo} · ${tx.panelKey}`}>
+                <button
+                    ref={logoRef} type="button" className="yt-menu-cell yt-menu-logo" data-testid="quick-logo"
+                    aria-label={tx.logo} title={`${tx.logo} · ${tx.panelKey}`} aria-haspopup="dialog" aria-expanded={open}
+                    onClick={() => { toggleFrom(logoRef.current); }}
+                >
                     <span>F<b>B</b></span>
-                </a>
+                </button>
                 {pins.map((id) => cell(items[id]))}
                 <button
                     ref={moreRef} type="button" className="yt-menu-cell yt-menu-more" data-testid="quick-more"
                     title={tx.more} aria-label={tx.more} aria-haspopup="dialog" aria-expanded={open}
-                    onClick={() => { if (open) { close(true); } else { setOpen(true); } }}
+                    onClick={() => { toggleFrom(moreRef.current); }}
                 >
                     <MenuIcon.more />
                 </button>
@@ -353,7 +386,7 @@ export function YtRail({
                     {MENU_GROUPS.map((g) => (
                         <section key={g.id} className="yt-menu-group" data-testid={`sheet-group-${g.id}`} aria-label={tx[GROUP_LABEL[g.id]]}>
                             <h3 className="yt-menu-group-title">{tx[GROUP_LABEL[g.id]]}</h3>
-                            {g.items.map((id) => row(items[id]))}
+                            {g.items.map(sheetRow)}
                         </section>
                     ))}
                 </div>

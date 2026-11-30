@@ -166,7 +166,7 @@
 
 /*
  * Normal mode, the timeline fitted under the player (yt/fit.ts sets data-yt-fit and --flib-yt-fit): the whole
- * .workspace-lift (ruler, lanes, button row) is zoomed; its width stays the panel's, its height and details
+ * .workspace-lift (the lane; no ruler and no button row in normal mode) is zoomed; its width stays the panel's, its height and details
  * shrink. The left menu no longer stretches the panel (yt-rail.css lays it out in --flib-yt-rail-h): the row
  * keeps each side at its own height, so the panel's height is measured without the menu.
  * Off in full screen.

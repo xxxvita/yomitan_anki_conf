@@ -252,3 +252,50 @@ export function cueLaneOffset(theme: CueRowsTheme, index: number): number {
     if (typeof rows === 'undefined') { return (index % 2) * (theme.cueBlocks.height + 2); }
     return theme.tracks.subtitles.y - (rows.laneTop + cueRowShift(index, rows));
 }
+
+// ── No time in normal mode (spec «Тесное окно: FB открывает шторку, шкалы времени нет», owner 2026-11-30) ──
+// Under the player the copy's time ruler is unreadable at the fitted scale and takes the cue rows' height: in normal
+// mode the timeline has no ruler (labels and ticks), no time row (the copy draws one under the bar when there is no
+// ruler) and no time tag on the playhead (YouTube's own player shows the time). The freed height leaves the panel:
+// the bar comes right under the panel's top padding, the natural height drops, the fit's scale grows. The playhead
+// line, the A/Б seals (on the bar's top edge, as before), their drags, the region menu and the clicks stay. Full
+// screen keeps everything as it is.
+
+/** The part of the copy's PlayerTheme the timeline without time changes (player/theme/player-theme.ts). */
+export type NoTimeTheme = {
+    playhead: {shape: string};
+    timeRuler?: {visible: boolean};
+    /** The timeline has no time (noTimeTheme in normal mode): the panel's patch of the time row reads it. */
+    ytNoTime?: boolean;
+};
+
+/**
+ * The theme of the timeline without time (normal mode) or as it is (`fullscreen`):
+ * - `timeRuler.visible` false: the copy renders no ruler (nor its ticks);
+ * - `ytNoTime`: the panel's patch of the copy's time row (shown when there is no ruler) keeps it hidden too;
+ * - a `needle` playhead becomes a `line`: the needle's head is the diamond and the time tag above the bar (-22 and
+ *   -44 px), which sat over the ruler's band and with it gone would stand over the video (over YouTube's own
+ *   controls); a line runs over the bar alone (top 0), with the same drag handle. Other shapes are kept.
+ * The theme given is not changed.
+ * @param theme
+ * @param fullscreen
+ */
+export function noTimeTheme<T extends NoTimeTheme>(theme: T, fullscreen: boolean): T {
+    if (fullscreen) { return theme; }
+    const next: NoTimeTheme = {
+        ...theme,
+        ytNoTime: true,
+        playhead: theme.playhead.shape === 'needle' ? {...theme.playhead, shape: 'line'} : theme.playhead,
+    };
+    if (typeof theme.timeRuler !== 'undefined') { next.timeRuler = {...theme.timeRuler, visible: false}; }
+    return next as T;
+}
+
+/**
+ * Whether the copy may show its time row under the bar (it does when the theme has no ruler): not when the timeline
+ * has no time (noTimeTheme in normal mode).
+ * @param theme
+ */
+export function showsTimeRow(theme: NoTimeTheme): boolean {
+    return theme.ytNoTime !== true;
+}
