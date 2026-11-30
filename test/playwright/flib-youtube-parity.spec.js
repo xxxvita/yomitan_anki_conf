@@ -29,9 +29,9 @@
  * Compared: the `.player-page` subtree, and the portal subtree (document.body's portaled children
  * on the site, #flib-yt-portals on youtube.com). Normalization, and nothing more: resource URLs ->
  * `<asset>`, `--php` rounded to 0.1 %, the `@keyframes` name prefix, and the timeline's lanes (the
- * extension has no AUD lane, its SUB lane is taller: spec «Дорожки AUD в расширении нет», the panel-only
- * patches: the site's side is turned into the panel's lanes by the exact expected deltas, see
- * `toPanelLanes`).
+ * extension has no AUD lane, its SUB lane is taller: spec «Дорожки AUD в расширении нет»; its SUB boxes are
+ * pills in two rows: spec «Боксы реплик в две дорожки»; the panel-only patches: the site's side is turned into
+ * the panel's lanes by the exact expected changes, see `toPanelLanes`).
  *
  *   PW_DISABLE_TS_ESM=1 bwrap --dev-bind / / --unshare-net npx playwright test -c playwright.flib-youtube.config.js flib-youtube-parity
  *
@@ -170,7 +170,7 @@ function firstDifference(a, b) {
  * @returns {Promise<{page: string, portals: string}>}
  */
 async function settledSnapshot(side, extensionId) {
-    const raw = await side.page.evaluate(async ({scope, portals}) => {
+    const raw = await side.page.evaluate(async ({scope, portals, cueTexts}) => {
         const portalNodes = () => (portals === null ?
             // The site: what the copy portaled into <body> (everything but #root and the bundle).
             [...document.body.children].filter((el) => el.id !== 'root' && el.tagName !== 'SCRIPT') :
@@ -185,7 +185,77 @@ async function settledSnapshot(side, extensionId) {
         //    - a mute region (site: trackBands' AUD band, bar.height + 6, 30 px tall) -> laneBands' strip
         //      (bar.height + AUD + 4 - 6, 6 px tall): top + 28, height 6.
         //    The Track 1 separator and everything else stay as the copy renders them.
+        // 5. The SUB boxes in two rows (owner 2026-11-30, panel build only; lanes.ts cueRowsTheme, the box patch):
+        //    each site box (its cue index from its text, its state from its fill) becomes the panel's pill:
+        //    - right before it the cue's click band: the whole lane (top 12, 80 px) at the box's left and width;
+        //    - attributes data-yt-cue-row (index % 2) and data-yt-cue-state (idle / range / on);
+        //    - top + the row's shift (cueRows(12, 80): rows of 39 px, the second at 12 + 39 + 2), height and
+        //      line height 39, radius 19.5, no text (font size 0, no padding), no gloss;
+        //    - the fill: the state's variable; the border's colour: none / the A-B colour at .9 / the accent.
+        //    The form of the style text is the copy's own (its updates happen at the same moments on both sides:
+        //    each state has its own fill and border on both), so the values are replaced in place.
+        //    .workspace-lift gets the fills' variables after the theme's own.
         const AUD = 6 + 30;
+        const ROW_H = 39;
+        const ROW_STEP = ROW_H + 2;
+        /** @type {(hex: string) => number[]} */
+        const rgbOf = (hex) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+        /** @type {(hex: string, a: number) => string} lanes.ts alpha(): the form the panel writes. */
+        const alpha = (hex, a) => `rgba(${rgbOf(hex).join(',')},${a})`;
+        /** @type {(css: string) => string} A colour as the browser serializes it in a style. */
+        const serialized = (css) => {
+            const probe = document.createElement('div');
+            probe.style.color = css;
+            return probe.style.color;
+        };
+        const toPanelRows = (/** @type {Element} */ page) => {
+            const lift = /** @type {HTMLElement|null} */ (page.querySelector('.workspace-lift'));
+            if (lift === null) { return; }
+            const accent = lift.style.getPropertyValue('--accent').trim();
+            const range = lift.style.getPropertyValue('--region-shadow').trim();
+            const vars = {
+                '--yt-cue-idle': alpha(accent, 0.45),
+                '--yt-cue-idle-odd': alpha(accent, 0.28),
+                '--yt-cue-range': alpha(range, 0.7),
+                '--yt-cue-range-odd': alpha(range, 0.5),
+                '--yt-cue-on': accent,
+                '--yt-cue-hover': accent,
+                '--yt-cue-glow': alpha(accent, 0.5),
+            };
+            lift.setAttribute('style', `${lift.getAttribute('style') ?? ''} ${Object.entries(vars).map(([k, v]) => `${k}: ${v};`).join(' ')}`);
+            const border = {idle: 'transparent', range: serialized(alpha(range, 0.9)), on: serialized(accent)};
+            for (const el of page.querySelectorAll('[data-workspace-bar] [data-cue]')) {
+                const box = /** @type {HTMLElement} */ (el);
+                const index = cueTexts.indexOf(box.textContent ?? '');
+                if (index < 0) { throw new Error(`parity: no cue index for the site's box «${box.textContent}»`); }
+                // The copy's fills (dusk.ts): idle accent .22 -> .10, in A-B .30 -> .16, current .55 -> .32.
+                const top = /rgba\([^)]*, ([\d.]+)\) 0%/.exec(box.style.background)?.[1];
+                /** @type {Record<string, 'idle' | 'range' | 'on'>} */
+                const states = {0.22: 'idle', 0.3: 'range', 0.55: 'on'};
+                const state = typeof top === 'string' ? states[top] : void 0;
+                if (typeof state === 'undefined') { throw new Error(`parity: unknown state of the site's box: ${box.style.background}`); }
+                const style = (box.getAttribute('style') ?? '')
+                    .replace(/(^|; )top: ([\d.]+)px/, (_, pre, v) => `${pre}top: ${Number(v) + (index % 2) * ROW_STEP}px`)
+                    .replace(/(^|; )height: [\d.]+px/, `$1height: ${ROW_H}px`)
+                    .replace(/line-height: [\d.]+px/, `line-height: ${ROW_H}px`)
+                    .replace(/background: linear-gradient\((?:[^()]|\([^()]*\))*\)/, `background: var(--yt-cue-${state})`)
+                    .replaceAll(/1px solid (?:rgba?\([^)]*\)|transparent)/g, `1px solid ${border[state]}`)
+                    .replace(/border-radius: 8px/, 'border-radius: 19.5px')
+                    .replace(/font-size: 11px/, 'font-size: 0px')
+                    .replace(/padding: 0px 4px/, 'padding: 0px')
+                    .replace(/ box-shadow: [^;]*;/, '');
+                const pill = document.createElement('div');
+                pill.dataset.cue = box.dataset.cue ?? '';
+                pill.dataset.ytCueRow = String(index % 2);
+                pill.dataset.ytCueState = state;
+                pill.setAttribute('style', style);
+                const band = document.createElement('div');
+                band.dataset.ytCueHit = '';
+                band.setAttribute('aria-hidden', 'true');
+                band.setAttribute('style', `position: absolute; top: 12px; height: ${80}px; left: ${box.style.left}; width: ${box.style.width}; pointer-events: auto; cursor: pointer;`);
+                box.replaceWith(band, pill);
+            }
+        };
         const toPanelLanes = (/** @type {Element} */ page) => {
             const px = (/** @type {Element} */ el, /** @type {string} */ prop, /** @type {(v: number) => number} */ f) => {
                 const st = /** @type {HTMLElement} */ (el).style;
@@ -206,6 +276,7 @@ async function settledSnapshot(side, extensionId) {
                 px(el, 'top', (v) => v + AUD - 2 - 6);
                 px(el, 'height', () => 6);
             }
+            toPanelRows(page);
             return page;
         };
         const read = () => {
@@ -232,7 +303,7 @@ async function settledSnapshot(side, extensionId) {
             }
         }
         throw new Error('the DOM did not settle in 15 s');
-    }, {scope: side.scope, portals: side.portals});
+    }, {scope: side.scope, portals: side.portals, cueTexts: CUE_TEXTS});
     return {page: normalize(raw.page, extensionId), portals: normalize(raw.portals, extensionId)};
 }
 
@@ -332,6 +403,8 @@ async function clickMode(side, suffix) {
 }
 
 const CUES = /** @type {{cues: Array<{start: number, end: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues;
+/** The text the copy prints in each SUB box (WorkspacePanelThemed: tags out, 80 characters): the site box's cue index. */
+const CUE_TEXTS = /** @type {{cues: Array<{text_en: string}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues.map((c) => c.text_en.replace(/<[^>]*>/g, ' ').trim().slice(0, 80));
 const BOX = 4; // the 5th SUB box
 const BOX_START = CUES[BOX].start;
 

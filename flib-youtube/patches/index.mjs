@@ -244,6 +244,99 @@ export const patches = [
         builds: ['panel'],
         why: 'no YOU lane either (owner 2026-11-30): the YOU lane is never shown in the extension, its room goes to the SUB boxes; this only hides the lane (the shadowing card keeps its mic, audio and attempt list): the one flag every YOU reader takes is off (the bar box height, «G»-drag hit testing via youVisible, the lane, its separator, its gutter label, its «◉ YOU» button), even with shadow attempts, recordings or the store\'s force-show',
     },
+    // The SUB boxes in two rows in normal mode (spec «Боксы реплик в две дорожки», owner 2026-11-30, designer's
+    // variant C): pills alternating between two rows of the SUB lane, no text, the whole lane height clickable; full
+    // screen keeps the copy's boxes. The geometry and the theme are flib-youtube/src/yt/lanes.ts (cueRowsTheme),
+    // the mode is fs-store.ts, the row tones, hover and glow layer.css.
+    {
+        file: 'player/workspace/WorkspacePanel.tsx',
+        find: '  const theme = useMemo(() => ytSubOnlyTheme(buildDuskPlayerTheme(variant)), [variant])',
+        replace: '  const ytFullscreen = ytUseFullscreen() // flib-youtube: the SUB boxes are in two rows in normal mode only\n  const theme = useMemo(() => ytCueRowsTheme(ytSubOnlyTheme(buildDuskPlayerTheme(variant)), ytFullscreen), [variant, ytFullscreen])',
+        requires: ['useMemo', 'buildDuskPlayerTheme', 'variant'],
+        builds: ['panel'],
+        why: 'SUB boxes in two rows (owner 2026-11-30): in normal mode the theme gives the boxes the row height, the pill radius, no text and offsetLevel 1 (the copy\'s alternation); in YouTube\'s full screen (data-yt-fs, read through the layer\'s store, so the panel re-renders when it changes, never remounts) the theme is the AUD patch\'s one, the boxes as before',
+    },
+    {
+        file: 'player/workspace/WorkspacePanel.tsx',
+        find: "import { subOnlyTheme as ytSubOnlyTheme } from '../../../../../../flib-youtube/src/yt/lanes'\n",
+        replace: "import { subOnlyTheme as ytSubOnlyTheme } from '../../../../../../flib-youtube/src/yt/lanes'\nimport { cueRowsTheme as ytCueRowsTheme } from '../../../../../../flib-youtube/src/yt/lanes'\nimport { useYtFullscreen as ytUseFullscreen } from '../../../../../../flib-youtube/src/yt/fs-store'\n",
+        builds: ['panel'],
+        why: 'SUB boxes in two rows: import of the theme of the rows and of the full-screen state',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: '          if (th.cueBlocks.offsetLevel === 1) laneOffset = (i % 2) * (th.cueBlocks.height + 2);',
+        replace: '          if (th.cueBlocks.offsetLevel === 1) laneOffset = -ytCueRowShift(i, th.cueBlocks.height); // flib-youtube: the second row below the first',
+        requires: ['laneOffset', 'th'],
+        builds: ['panel'],
+        why: 'SUB boxes in two rows: odd cues one row and the gap BELOW the even ones, inside the SUB lane (the design\'s order); the copy\'s alternation puts them above `tracks.subtitles.y`, over the exercise stripe and its separator, which are placed from that y',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: `          return (
+            <div
+              key={i}
+              data-cue
+              onClick={(e) => { e.stopPropagation(); onCueClick?.(i, e.shiftKey, xToTime(e.clientX), e.ctrlKey); }}
+              onContextMenu={onCueContextMenu ? (e) => { e.preventDefault(); e.stopPropagation(); onCueContextMenu(i, e.clientX, e.clientY); } : undefined}
+`,
+        replace: `          const ytHit = ytCueHitBand(th);
+          return (
+            <React.Fragment key={i}>
+            {ytHit !== null && (
+              <div
+                data-yt-cue-hit=""
+                aria-hidden
+                onClick={(e) => { e.stopPropagation(); onCueClick?.(i, e.shiftKey, xToTime(e.clientX), e.ctrlKey); }}
+                onContextMenu={onCueContextMenu ? (e) => { e.preventDefault(); e.stopPropagation(); onCueContextMenu(i, e.clientX, e.clientY); } : undefined}
+                style={{ position: 'absolute', top: ytHit.top, height: ytHit.height, left: \`\${clamped.left}%\`, width: \`\${clamped.width}%\`, pointerEvents: 'auto', cursor: 'pointer' }}
+              />
+            )}
+            <div
+              key={i}
+              data-cue
+              data-yt-cue-row={ytHit !== null ? i % 2 : undefined}
+              data-yt-cue-state={ytHit === null ? undefined : isActive ? 'on' : inRange ? 'range' : 'idle'}
+              onClick={(e) => { e.stopPropagation(); onCueClick?.(i, e.shiftKey, xToTime(e.clientX), e.ctrlKey); }}
+              onContextMenu={onCueContextMenu ? (e) => { e.preventDefault(); e.stopPropagation(); onCueContextMenu(i, e.clientX, e.clientY); } : undefined}
+`,
+        requires: ['React', 'onCueClick', 'onCueContextMenu', 'xToTime', 'clamped', 'isActive', 'inRange', 'th'],
+        builds: ['panel'],
+        why: 'SUB boxes in two rows (start of the box): right before each pill a transparent box over the whole SUB lane in the cue\'s time span (cueHitBand) with the pill\'s own click and right-click, so a click above or below the pill acts on the cue; the pills (z-index 1, layer.css) stay above every such box where cues overlap in time; the pill names its row and its state (idle, in A-B, current; always present, so its attributes keep their order) for layer.css (odd row tone, hover, glow). Full screen (no band): only the box, as before',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: `                : ''}
+            </div>
+          );
+        })}
+
+        {/* Rubber-band overlay */}`,
+        replace: `                : ''}
+            </div>
+            </React.Fragment>
+          );
+        })}
+
+        {/* Rubber-band overlay */}`,
+        requires: ['React'],
+        builds: ['panel'],
+        why: 'SUB boxes in two rows (end of the box and its click band)',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: "    if (tgt.closest('[data-cue]')) return;\n    // Shadow-exercise blocks (Track 1 top stripe) own their own click",
+        replace: "    if (tgt.closest('[data-cue], [data-yt-cue-hit]')) return;\n    // Shadow-exercise blocks (Track 1 top stripe) own their own click",
+        builds: ['panel'],
+        why: 'SUB boxes in two rows: a press on a cue\'s click band is a press on the cue, so the bar starts no rubber-band or Shift-seek there (the click then goes to the cue, as from the pill); «G»-drag still starts anywhere (its check comes first)',
+    },
+    {
+        file: 'player/workspace/WorkspacePanelThemed.tsx',
+        find: "import { barBoxHeight as ytBarBoxHeight, laneBands as ytLaneBands } from '../../../../../../flib-youtube/src/yt/lanes';\n",
+        replace: "import { barBoxHeight as ytBarBoxHeight, laneBands as ytLaneBands } from '../../../../../../flib-youtube/src/yt/lanes';\nimport { cueHitBand as ytCueHitBand, cueRowShift as ytCueRowShift } from '../../../../../../flib-youtube/src/yt/lanes';\n",
+        builds: ['panel'],
+        why: 'SUB boxes in two rows: import of the row shift and the click band',
+    },
     {
         file: 'pages/PlayerPage.tsx',
         find: '  const [timelineCollapsed, setTimelineCollapsed] = useState(prefersCoarsePointer)',

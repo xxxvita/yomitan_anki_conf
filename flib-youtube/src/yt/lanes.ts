@@ -86,3 +86,138 @@ export function laneBands(barHeight: number): {audTop: number, audH: number, you
 export function barBoxHeight(barHeight: number, youVisible: boolean): number {
     return barHeight + (youVisible ? YOU_GAP_PX + YOU_LANE_PX : 0) + BOTTOM_PX;
 }
+
+// ── The SUB boxes in two rows (spec «Боксы реплик в две дорожки», owner 2026-11-30; designer's variant C) ──
+// Normal mode only: consecutive cues alternate between two rows of pills inside the SUB lane, so two cues with no
+// pause between them never touch; no text, pill radius half the height; the odd row paler, the current cue solid
+// accent with a soft glow, the hovered one solid accent. Full screen keeps the copy's boxes (one row, text).
+// The copy already alternates rows with `cueBlocks.offsetLevel: 1`; the panel's patch of its `laneOffset` takes
+// `cueRowShift` (the second row BELOW the first, as in the design: the copy's own puts it above the lane, over the
+// exercise stripe and its separator, both placed from `tracks.subtitles.y`). Colours are the theme's (`--accent`,
+// `--region-shadow`), so every variant works; layer.css picks the row's tone, the hover and the glow
+// (`data-yt-cue-row`, `data-yt-cue-state`: the box patch). A transparent box over the whole lane height under each
+// pill (`cueHitBand`, the patch renders it right before the pill) makes a click anywhere in the lane within the
+// cue's time a click on the cue.
+
+/** The room between the two rows, px of the bar (1 visible px at the fit's floor 0.5). */
+export const CUE_ROW_GAP_PX = 2;
+
+/** The two rows of cue boxes in a SUB lane: the box height (border included), the pill radius, each row's top. */
+export type CueRows = {height: number, radius: number, tops: [number, number]};
+
+/**
+ * The rows of a SUB lane `laneHeight` px tall from `laneTop` (px of the bar; the fit zooms the whole bar, so the
+ * rows hold at every scale). Null when the lane is no room for two rows: a theme whose cues are underlines
+ * (height <= 2, the copy's `isUnderline`), or a lane under 8 px; such a theme keeps its cues as they are.
+ * @param laneTop
+ * @param laneHeight
+ */
+export function cueRows(laneTop: number, laneHeight: number): CueRows | null {
+    if (laneHeight <= 2) { return null; }
+    const height = Math.floor((laneHeight - CUE_ROW_GAP_PX) / 2);
+    if (height < 3) { return null; }
+    return {height, radius: height / 2, tops: [laneTop, laneTop + height + CUE_ROW_GAP_PX]};
+}
+
+/**
+ * How far below the first row the box of cue `index` is: 0 for even cues, a row and the gap for odd ones.
+ * @param index
+ * @param rowHeight
+ */
+export function cueRowShift(index: number, rowHeight: number): number {
+    return (index % 2) * (rowHeight + CUE_ROW_GAP_PX);
+}
+
+/** The part of the copy's PlayerTheme the rows change (player/workspace/theme/player-theme.ts, `cueBlocks`). */
+export type CueRowsTheme = {
+    cssVars?: Record<string, string>;
+    cueBlocks: {
+        height: number;
+        bgIdle: string;
+        bgInRange: string;
+        bgActive: string;
+        borderIdle: string;
+        borderInRange: string;
+        borderActive: string;
+        borderStyleIdle: 'solid' | 'dashed' | 'none';
+        borderRadius: number;
+        fontSize: number;
+        offsetLevel: 0 | 1 | 2;
+        glossy: boolean;
+    };
+    tracks: {subtitles: {y: number, color: string}};
+};
+
+/**
+ * `color` at `a` opacity: rgba() for #rrggbb (the palettes of dusk.ts), color-mix() for anything else.
+ * @param color
+ * @param a
+ */
+function alpha(color: string, a: number): string {
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+    if (m === null) { return `color-mix(in srgb, ${color} ${Math.round(a * 100)}%, transparent)`; }
+    return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})`;
+}
+
+/**
+ * The theme with the SUB boxes in two rows (normal mode) or as it is (`fullscreen`; a lane with no room for two
+ * rows). Takes subOnlyTheme's theme: the SUB lane is `tracks.subtitles.y` .. + `cueBlocks.height`.
+ * - `cueBlocks`: the row height, the pill radius, no text (fontSize 0), offsetLevel 1, no gloss; the fills name CSS
+ *   variables, so layer.css can change them per row and on hover (the inline style keeps them); the borders are
+ *   plain colours (none idle, a ring of the A-B colour .9 in A-B, accent when current). Each state has its own fill
+ *   and its own border, as in the copy's theme, so the copy's inline style changes at the same moments on the panel
+ *   and on the site (the DOM parity check relies on it).
+ * - `cssVars` (on .workspace-lift, the copy spreads them there): the fills' values from the theme's accent and A-B
+ *   colour. Idle: accent .45, the odd row .28 (the design); in A-B: the A-B colour .70 / .50; current: solid accent
+ *   with a glow of accent .5; hover: solid accent.
+ * The theme given is not changed.
+ * @param theme
+ * @param fullscreen
+ */
+export function cueRowsTheme<T extends CueRowsTheme>(theme: T, fullscreen: boolean): T {
+    if (fullscreen) { return theme; }
+    const rows = cueRows(theme.tracks.subtitles.y, theme.cueBlocks.height);
+    if (rows === null) { return theme; }
+    const vars = theme.cssVars ?? {};
+    const accent = vars['--accent'] ?? theme.tracks.subtitles.color;
+    const range = vars['--region-shadow'] ?? accent;
+    return {
+        ...theme,
+        cssVars: {
+            ...vars,
+            '--yt-cue-idle': alpha(accent, 0.45),
+            '--yt-cue-idle-odd': alpha(accent, 0.28),
+            '--yt-cue-range': alpha(range, 0.7),
+            '--yt-cue-range-odd': alpha(range, 0.5),
+            '--yt-cue-on': accent,
+            '--yt-cue-hover': accent,
+            '--yt-cue-glow': alpha(accent, 0.5),
+        },
+        cueBlocks: {
+            ...theme.cueBlocks,
+            height: rows.height,
+            borderRadius: rows.radius,
+            fontSize: 0,
+            offsetLevel: 1,
+            glossy: false,
+            bgIdle: 'var(--yt-cue-idle)',
+            bgInRange: 'var(--yt-cue-range)',
+            bgActive: 'var(--yt-cue-on)',
+            borderIdle: 'transparent',
+            borderInRange: alpha(range, 0.9),
+            borderActive: accent,
+            borderStyleIdle: 'solid',
+        },
+    };
+}
+
+/**
+ * The band of the bar a click hits a cue in when its boxes are in two rows (cueRowsTheme's theme: offsetLevel 1):
+ * the whole SUB lane, both rows and the gap. Null otherwise (full screen: the box is the lane already).
+ * @param theme
+ */
+export function cueHitBand(theme: CueRowsTheme): {top: number, height: number} | null {
+    const h = theme.cueBlocks.height;
+    if (theme.cueBlocks.offsetLevel !== 1 || h <= 2) { return null; }
+    return {top: theme.tracks.subtitles.y, height: cueRowShift(1, h) + h};
+}

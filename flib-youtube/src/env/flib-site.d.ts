@@ -65,13 +65,29 @@ declare module 'flib-site/player/theme/player-theme' {
     export function getPlayerTheme(variant: DuskVariant): {cssVars?: Record<string, string>};
 }
 
-// player/workspace/theme/dusk.ts: the timeline's theme, whose SUB lane the panel makes taller (lanes.test.ts).
+// player/workspace/theme/dusk.ts: the timeline's theme, whose SUB lane the panel makes taller and whose SUB boxes
+// it puts in two rows (lanes.test.ts).
 declare module 'flib-site/player/workspace/theme/dusk' {
     export type DuskVariant = 'site' | 'refined' | 'indigo' | 'mono' | 'original';
     export function buildDuskPlayerTheme(variant?: DuskVariant): {
         bar: {height: number};
-        cueBlocks: {height: number};
-        tracks: {subtitles: {y: number, height: number}};
+        cssVars?: Record<string, string>;
+        cueBlocks: {
+            height: number;
+            bottom: number;
+            bgIdle: string;
+            bgInRange: string;
+            bgActive: string;
+            borderIdle: string;
+            borderInRange: string;
+            borderActive: string;
+            borderStyleIdle: 'solid' | 'dashed' | 'none';
+            borderRadius: number;
+            fontSize: number;
+            offsetLevel: 0 | 1 | 2;
+            glossy: boolean;
+        };
+        tracks: {subtitles: {y: number, height: number, color: string, visible: boolean}};
         [field: string]: unknown;
     };
 }

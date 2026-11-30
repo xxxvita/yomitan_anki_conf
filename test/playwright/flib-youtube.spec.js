@@ -1259,7 +1259,7 @@ test.describe('flib-youtube offline stand', () => {
         await page.setViewportSize(VIEWPORT);
     });
 
-    test('one lane, SUB (no AUD, no YOU even with shadow attempts), in normal mode and in full screen: the SUB boxes take AUD\'s height; a box click activates its cue; M marks a mute region under the boxes; «G»-drag selects nothing', async ({stand}) => {
+    test('one lane, SUB (no AUD, no YOU even with shadow attempts), in normal mode and in full screen: the SUB boxes take AUD\'s height (normal mode: their two rows); a box click activates its cue; M marks a mute region under the boxes; «G»-drag selects nothing', async ({stand}) => {
         await enableBeta(stand);
         // Shadow attempts of this clip in the copy's storage (useShadowAttempts: `flib:shadow:<videoId>`): on the site
         // they are the content that shows the YOU lane; the panel never shows it.
@@ -1276,7 +1276,9 @@ test.describe('flib-youtube offline stand', () => {
         const SITE_BOX = 44;
         const AUD = 6 + 30;
         /**
-         * The lanes as a viewer sees them, in the bar's own px (viewport px / the fit's zoom).
+         * The lanes as a viewer sees them, in the bar's own px (viewport px / the fit's zoom). `boxH` is the height the
+         * SUB boxes fill: from the top of the first two boxes to the bottom of the lower one (normal mode: the two rows
+         * of the test «normal mode: the SUB boxes are pills in two rows …»; full screen: one box).
          * @returns {Promise<{labels: string[], audBox: number, audLabel: number, you: number, scale: number, boxH: number, boxBottom: number, barBottom: number, natural: number}>}
          */
         const lanes = async () => await page.evaluate(() => {
@@ -1285,9 +1287,9 @@ test.describe('flib-youtube offline stand', () => {
             const lift = /** @type {HTMLElement} */ (root.querySelector('.workspace-lift'));
             const scale = Number(getComputedStyle(lift).zoom) || 1;
             const gutter = /** @type {HTMLElement} */ (root.querySelector('[data-testid="track-label-gutter"]'));
-            const cue = /** @type {HTMLElement} */ (root.querySelector('[data-workspace-bar] [data-cue]'));
-            const box = cue.getBoundingClientRect();
-            const barBox = /** @type {HTMLElement} */ (cue.parentElement).getBoundingClientRect();
+            const [first, second] = /** @type {HTMLElement[]} */ ([...root.querySelectorAll('[data-workspace-bar] [data-cue]')]).map((el) => el.getBoundingClientRect());
+            const box = {top: Math.min(first.top, second.top), bottom: Math.max(first.bottom, second.bottom), height: Math.max(first.bottom, second.bottom) - Math.min(first.top, second.top)};
+            const barBox = /** @type {HTMLElement} */ (/** @type {HTMLElement} */ (root.querySelector('[data-workspace-bar] [data-cue]')).parentElement).getBoundingClientRect();
             return {
                 labels: [...gutter.querySelectorAll('*')].filter((el) => el.children.length === 0 && /^[A-Z]{3}$/.test(el.textContent?.trim() ?? '')).map((el) => el.textContent?.trim() ?? ''),
                 audBox: root.querySelectorAll('[data-workspace-bar] div[title^="Original audio"]').length,
@@ -1409,6 +1411,290 @@ test.describe('flib-youtube offline stand', () => {
         await shot(page, 'aud-fullscreen.png');
         await page.evaluate(() => document.exitFullscreen());
         await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs'))).toBe(false);
+    });
+
+    test('normal mode: the SUB boxes are pills in two rows (designer\'s variant C): rows alternate inside the lane above the mute strip, no text, half-height radius; zero-gap cues apart; odd row paler, current glows, hover brighter, A-B distinct; the whole lane height clicks its cue, a gap seeks; at the fit\'s 0.5 too; full screen as before; four themes', async ({stand}) => {
+        await enableBeta(stand);
+        // The stand's clip with cues 3 and 4 touching (no pause between them): the copy's subtitles for VIDEO_A,
+        // cue 4 starting where cue 3 ends. Answered before the stand's own route (Playwright: the last route first).
+        const bundle = /** @type {{cues: Array<{start: number, end: number}>}} */ (fixture(`subtitles-${VIDEO_A}.json`));
+        bundle.cues[4].start = bundle.cues[3].end;
+        const cues = bundle.cues;
+        await stand.context.route((url) => url.hostname === 'flib.club' && url.pathname === '/api/youtube/subtitles' && url.searchParams.get('v') === VIDEO_A, async (route) => {
+            await route.fulfill({status: 200, headers: {'Content-Type': 'application/json', 'X-Subtitle-Source': 'composite'}, body: JSON.stringify(bundle)});
+        });
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await waitPanelReady(page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        // Cue 1 (odd row) is the current one.
+        await seekYoutube(page, 5.5);
+        const bar = page.locator('#flib-yt-root [data-workspace-bar]');
+        // The SUB lane of the panel's theme (lanes.ts): from tracks.subtitles.y 12 for the site's 44 px box + AUD's
+        // 6 + 30; the mute-region strip at 94 (laneBands: the bar 96 + 4 - 6); the bar box 100.
+        const LANE_TOP = 12;
+        const LANE_BOTTOM = 12 + 44 + 36;
+        const STRIP_TOP = 94;
+
+        /**
+         * @typedef {{top: number, bottom: number, left: number, right: number, height: number, radius: number, font: string, text: string, bg: string, border: string, shadow: string, row: string|null, on: boolean, attrs: string}} CueBox
+         */
+        /**
+         * Every SUB box in the bar's own px (viewport px / the fit's zoom) with its computed look; how many click bands.
+         * @returns {Promise<{scale: number, boxes: CueBox[], bands: number}>}
+         */
+        const geometry = async () => await page.evaluate(() => {
+            window.scrollTo(0, 0);
+            const root = /** @type {HTMLElement} */ (document.getElementById('flib-yt-root'));
+            const scale = Number(getComputedStyle(/** @type {HTMLElement} */ (root.querySelector('.workspace-lift'))).zoom) || 1;
+            const els = /** @type {HTMLElement[]} */ ([...root.querySelectorAll('[data-workspace-bar] [data-cue]')]);
+            const barBox = /** @type {HTMLElement} */ (els[0].parentElement).getBoundingClientRect();
+            const boxes = els.map((el) => {
+                const b = el.getBoundingClientRect();
+                const cs = getComputedStyle(el);
+                return {
+                    top: (b.top - barBox.top) / scale,
+                    bottom: (b.bottom - barBox.top) / scale,
+                    left: b.left,
+                    right: b.right,
+                    height: b.height / scale,
+                    radius: Number.parseFloat(cs.borderTopLeftRadius),
+                    font: cs.fontSize,
+                    text: el.textContent ?? '',
+                    bg: cs.backgroundImage !== 'none' ? cs.backgroundImage : cs.backgroundColor,
+                    border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
+                    shadow: cs.boxShadow,
+                    row: el.dataset.ytCueRow ?? null,
+                    on: el.dataset.ytCueState === 'on',
+                    attrs: el.getAttributeNames().join(','),
+                };
+            });
+            return {scale, boxes, bands: root.querySelectorAll('[data-workspace-bar] [data-yt-cue-hit]').length};
+        });
+        /**
+         * @param {string} c
+         * @returns {number} The alpha of an rgb()/rgba() colour.
+         */
+        const alphaOf = (c) => {
+            const m = /rgba?\(([^)]+)\)/.exec(c);
+            const parts = m === null ? [] : m[1].split(',').map(Number);
+            return parts.length === 4 ? parts[3] : 1;
+        };
+        /**
+         * Two rows in the lane: alternating tops 1 row + 2 px apart, both rows inside the lane above the mute strip,
+         * no text, pill radius.
+         * @param {string} where
+         * @returns {Promise<{scale: number, boxes: CueBox[], bands: number}>}
+         */
+        const expectTwoRows = async (where) => {
+            const g = await geometry();
+            const b = g.boxes;
+            const h = b[0].height;
+            console.log(`LANES-C ${where} scale ${g.scale} height ${h.toFixed(2)} tops ${b.slice(0, 4).map((x) => x.top.toFixed(2)).join(' ')} bottoms ${b.slice(0, 2).map((x) => x.bottom.toFixed(2)).join(' ')}`);
+            expect(b).toHaveLength(14);
+            expect(g.bands, `${where}: one click band per cue`).toBe(14);
+            for (let i = 0; i < b.length; i++) {
+                expect(b[i].row, `${where}: cue ${i} names its row`).toBe(String(i % 2));
+                expect(Math.abs(b[i].height - h), `${where}: cue ${i} as tall as the others`).toBeLessThanOrEqual(0.6);
+                expect(b[i].top, `${where}: cue ${i} below the lane top`).toBeGreaterThanOrEqual(LANE_TOP - 0.6);
+                expect(b[i].bottom, `${where}: cue ${i} inside the lane`).toBeLessThanOrEqual(LANE_BOTTOM + 0.6);
+                expect(b[i].bottom, `${where}: cue ${i} above the mute strip`).toBeLessThanOrEqual(STRIP_TOP);
+                expect(b[i].text, `${where}: no text in cue ${i}`).toBe('');
+                expect(b[i].font).toBe('0px');
+                expect(Math.abs(b[i].radius - b[i].height / 2), `${where}: cue ${i} radius half its height`).toBeLessThanOrEqual(0.6);
+                if (i > 0) { expect(Math.abs(Math.abs(b[i].top - b[i - 1].top) - (h + 2)), `${where}: cues ${i - 1}, ${i} in the other row, 2 px apart`).toBeLessThanOrEqual(1); }
+            }
+            expect(Math.abs(b[0].top - LANE_TOP), `${where}: the first row at the lane top`).toBeLessThanOrEqual(0.6);
+            expect(b[1].top, `${where}: the second row below the first`).toBeGreaterThan(b[0].top);
+            // Cues 3 and 4 touch in time: side by side on the x axis, in different rows, not overlapping.
+            expect(Math.abs(b[4].left - b[3].right), `${where}: cues 3 and 4 touch in time`).toBeLessThanOrEqual(1.5);
+            expect(b[4].bottom <= b[3].top || b[3].bottom <= b[4].top, `${where}: cues 3 and 4 apart (different rows)`).toBe(true);
+            return g;
+        };
+        /**
+         * A click at (x, y) acts on cue `index` as a click on its box does: A-B on the cue, the video at its start.
+         * @param {number} x
+         * @param {number} y
+         * @param {number} index
+         * @param {string} where
+         */
+        const expectClickActivates = async (x, y, index, where) => {
+            const hit = await page.evaluate(([cx, cy]) => {
+                const el = document.elementFromPoint(cx, cy);
+                return el instanceof HTMLElement ? {box: 'cue' in el.dataset, band: 'ytCueHit' in el.dataset} : null;
+            }, [x, y]);
+            expect(hit, `${where}: the point is on cue ${index}'s click band, not its box`).toEqual({box: false, band: true});
+            await page.mouse.click(x, y);
+            await expect(bar, where).toHaveAttribute('data-ab-start', String(cues[index].start));
+            await expect(bar, where).toHaveAttribute('data-ab-end', String(cues[index].end));
+            await expect.poll(async () => (await video(page)).t, {message: `${where}: the video at cue ${index}`}).toBeCloseTo(cues[index].start, 0);
+        };
+        /**
+         * The empty half of the lane in cue `index`'s time: under an even (first row) cue, above an odd one.
+         * @param {number} index
+         * @returns {Promise<{x: number, y: number}>}
+         */
+        const emptyHalf = async (index) => {
+            const box = await page.locator('#flib-yt-root [data-cue]').nth(index).boundingBox();
+            const other = await page.locator('#flib-yt-root [data-cue]').nth(index % 2 === 0 ? index + 1 : index - 1).boundingBox();
+            if (box === null || other === null) { throw new Error('no cue box'); }
+            return {x: box.x + box.width * 0.4, y: other.y + other.height / 2};
+        };
+
+        // Scale 1.
+        await expect.poll(async () => (await geometry()).boxes[1].on, {message: 'cue 1 is the current one'}).toBe(true);
+        await page.waitForTimeout(300);
+        const roomy = await expectTwoRows('normal');
+        const b = roomy.boxes;
+        // The current cue (1): solid accent with a glow; the odd row paler than the even one (idle cues 10, 11).
+        expect(b[1].on).toBe(true);
+        expect(b.filter((x) => x.on)).toHaveLength(1);
+        expect(b[1].shadow, 'the current cue glows').toMatch(/12px/);
+        expect(alphaOf(b[1].bg), 'the current cue: solid fill').toBe(1);
+        expect(b[10].shadow).toBe('none');
+        expect(b[11].bg, 'odd row and even row differ').not.toBe(b[10].bg);
+        expect(alphaOf(b[11].bg), 'the odd row is paler').toBeLessThan(alphaOf(b[10].bg));
+        // A-B over cues 6..8 (rubber band from the stripe above the lane, the copy's gesture): in range is distinct
+        // from idle and from current, in both rows.
+        const from = await page.locator('#flib-yt-root [data-cue]').nth(6).boundingBox();
+        const to = await page.locator('#flib-yt-root [data-cue]').nth(8).boundingBox();
+        const barBox = await bar.boundingBox();
+        if (from === null || to === null || barBox === null) { throw new Error('no boxes'); }
+        const stripeY = from.y - 6;
+        await page.mouse.move(from.x + 3, stripeY);
+        await page.mouse.down();
+        await page.mouse.move(to.x + to.width - 3, stripeY, {steps: 6});
+        await page.mouse.up();
+        await expect(bar).toHaveAttribute('data-ab-start', String(cues[6].start));
+        await expect(bar).toHaveAttribute('data-ab-end', String(cues[8].end));
+        await page.waitForTimeout(300);
+        const ranged = (await geometry()).boxes;
+        const look = (/** @type {CueBox} */ x) => `${x.bg} | ${x.border} | ${x.shadow}`;
+        console.log(`LANES-C looks idle-even ${look(ranged[10])} || idle-odd ${look(ranged[11])} || range-even ${look(ranged[6])} || range-odd ${look(ranged[7])} || current ${look(ranged[1])}`);
+        for (const [range, idle] of [[6, 10], [7, 11]]) {
+            expect(look(ranged[range]), `in A-B (cue ${range}) differs from idle (cue ${idle})`).not.toBe(look(ranged[idle]));
+            expect(look(ranged[range]), `in A-B (cue ${range}) differs from current`).not.toBe(look(ranged[1]));
+            expect(ranged[range].border, `in A-B (cue ${range}) has a ring`).toMatch(/^1px solid rgba\(\d+, \d+, \d+, 0\.9\)$/);
+        }
+        expect(alphaOf(ranged[7].bg), 'in A-B: the odd row paler too').toBeLessThan(alphaOf(ranged[6].bg));
+        await shot(page, 'lanes-c-normal-site.png');
+        // Hover on a pill and on its empty half: solid accent, like the current cue's fill.
+        const pill10 = await page.locator('#flib-yt-root [data-cue]').nth(10).boundingBox();
+        if (pill10 === null) { throw new Error('no cue box'); }
+        const bgOf = async (/** @type {number} */ i) => await page.locator('#flib-yt-root [data-cue]').nth(i).evaluate((el) => getComputedStyle(el).backgroundColor);
+        await page.mouse.move(pill10.x + pill10.width / 2, pill10.y + pill10.height / 2);
+        await expect.poll(() => bgOf(10), {message: 'hovered pill: solid accent'}).toBe(b[1].bg);
+        const below10 = await emptyHalf(10);
+        await page.mouse.move(below10.x, below10.y);
+        await expect.poll(() => bgOf(10), {message: 'hovered empty half: its pill solid accent'}).toBe(b[1].bg);
+        await page.mouse.move(barBox.x + 2, barBox.y - 30);
+        await expect.poll(() => bgOf(10), {message: 'hover off: idle again'}).toBe(b[10].bg);
+
+        // The whole lane height clicks the cue: under an even cue, above an odd one; Shift and the right-click too.
+        const under = await emptyHalf(10);
+        await expectClickActivates(under.x, under.y, 10, 'under even cue 10');
+        const above = await emptyHalf(11);
+        await expectClickActivates(above.x, above.y, 11, 'above odd cue 11');
+        // Shift + click on the empty half of cue 13 after cue 9's box: the same A-B as Shift + click on cue 13's box.
+        /**
+         * @param {boolean} onBand
+         * @returns {Promise<Array<string|null>>} A-B after cue 9's box, then Shift + click on cue 13 (its box or its empty half).
+         */
+        const shiftAb = async (onBand) => {
+            await page.locator('#flib-yt-root [data-cue]').nth(9).click();
+            await expect(bar).toHaveAttribute('data-ab-start', String(cues[9].start));
+            const bx = await page.locator('#flib-yt-root [data-cue]').nth(13).boundingBox();
+            if (bx === null) { throw new Error('no cue box'); }
+            const p = onBand ? await emptyHalf(13) : {x: bx.x + bx.width * 0.4, y: bx.y + bx.height / 2};
+            await page.keyboard.down('Shift');
+            await page.mouse.click(p.x, p.y);
+            await page.keyboard.up('Shift');
+            await page.waitForTimeout(300);
+            return [await bar.getAttribute('data-ab-start'), await bar.getAttribute('data-ab-end')];
+        };
+        const byBox = await shiftAb(false);
+        const byBand = await shiftAb(true);
+        console.log(`LANES-C shift box ${JSON.stringify(byBox)} band ${JSON.stringify(byBand)}`);
+        expect(byBand, 'Shift + click on the empty half = on the box').toEqual(byBox);
+        // Right-click on the empty half opens the cue's menu (the copy's translate menu), as on the box.
+        const above7 = await emptyHalf(7);
+        await page.mouse.click(above7.x, above7.y, {button: 'right'});
+        await expect(page.locator('[data-testid="translate-menu"]')).toHaveCount(1);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('[data-testid="translate-menu"]')).toHaveCount(0);
+        // A click in a real gap (between cues 9 and 10, 0.4 s) seeks there and leaves A-B alone.
+        await page.locator('#flib-yt-root [data-cue]').nth(5).click();
+        await expect(bar).toHaveAttribute('data-ab-start', String(cues[5].start));
+        const c9 = await page.locator('#flib-yt-root [data-cue]').nth(9).boundingBox();
+        const c10 = await page.locator('#flib-yt-root [data-cue]').nth(10).boundingBox();
+        if (c9 === null || c10 === null) { throw new Error('no cue box'); }
+        const gapX = (c9.x + c9.width + c10.x) / 2;
+        const gapY = c10.y + c10.height / 2;
+        expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-cue], [data-yt-cue-hit]') === null, [gapX, gapY]), 'the gap is free').toBe(true);
+        await page.mouse.click(gapX, gapY);
+        await expect.poll(async () => (await video(page)).t, {message: 'a click in the gap seeks into it'}).toBeGreaterThan(cues[9].end - 0.25);
+        expect((await video(page)).t).toBeLessThan(cues[10].start + 0.25);
+        expect(await bar.getAttribute('data-ab-start'), 'the gap click leaves A-B').toBe(String(cues[5].start));
+
+        // The fit's floor (0.5): the rows still fit, the empty half still clicks its cue.
+        await page.setViewportSize({width: VIEWPORT.width, height: 640});
+        await expect.poll(async () => (await geometry()).scale, {message: 'zoomed to the floor'}).toBe(0.5);
+        const tight = await expectTwoRows('normal, scale 0.5');
+        expect(Math.abs(tight.boxes[0].height - b[0].height), 'the same rows in the bar\'s px').toBeLessThanOrEqual(0.6);
+        // At the floor the panel goes past the window's bottom: scrolled into view (scrolling keeps the scale).
+        await bar.evaluate((el) => { el.scrollIntoView({block: 'end'}); });
+        const zoomedAbove = await emptyHalf(3);
+        await expectClickActivates(zoomedAbove.x, zoomedAbove.y, 3, 'scale 0.5, above odd cue 3');
+        const zoomedUnder = await emptyHalf(12);
+        await expectClickActivates(zoomedUnder.x, zoomedUnder.y, 12, 'scale 0.5, under even cue 12');
+        await page.setViewportSize(VIEWPORT);
+        await expect.poll(async () => (await geometry()).scale).toBe(1);
+
+        // Full screen: the boxes as before this change (measured on the stand before it: one row at 12, 80 px, the
+        // copy's 8 px radius and 11 px text, gloss, no row attributes, no click bands), switched live: the same nodes.
+        await page.evaluate(() => { /** @type {any} */ (window).standCue5 = document.querySelectorAll('#flib-yt-root [data-workspace-bar] [data-cue]')[5]; });
+        await page.locator('#below h1').click();
+        await page.locator('#movie_player .ytp-fullscreen-button').click();
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs'))).toBe(true);
+        await expect.poll(async () => (await geometry()).bands, {message: 'full screen: no click bands'}).toBe(0);
+        await page.waitForTimeout(300);
+        const full = await geometry();
+        for (const [i, x] of full.boxes.entries()) {
+            expect(Math.abs(x.top - 12), `full screen: cue ${i} at the lane top (one row)`).toBeLessThanOrEqual(0.6);
+            expect(Math.abs(x.height - 80), `full screen: cue ${i} 80 px`).toBeLessThanOrEqual(0.6);
+            expect(x.radius, `full screen: cue ${i} radius`).toBe(8);
+            expect(x.font, `full screen: cue ${i} text size`).toBe('11px');
+            expect(x.attrs, `full screen: cue ${i} attributes`).toBe('data-cue,style');
+            expect(x.shadow, `full screen: cue ${i} gloss`).toBe('rgba(255, 255, 255, 0.25) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.3) 0px 2px 6px 0px');
+            expect(x.bg, `full screen: cue ${i} the copy's gradient`).toMatch(/^linear-gradient\(rgba\(212, 165, 116, /);
+        }
+        const textEn = /** @type {{cues: Array<{text_en: string}>}} */ (fixture(`subtitles-${VIDEO_A}.json`)).cues[0].text_en;
+        expect(full.boxes[0].text, 'full screen: the cue text as before (the copy strips tags, 80 characters)').toBe(textEn.replace(/<[^>]*>/g, ' ').trim().substring(0, 80));
+        expect(await page.evaluate(() => /** @type {any} */ (window).standCue5 === document.querySelectorAll('#flib-yt-root [data-workspace-bar] [data-cue]')[5]), 'full screen: the same box node (no remount)').toBe(true);
+        await shot(page, 'lanes-c-fullscreen-site.png');
+        await page.evaluate(() => document.exitFullscreen());
+        await expect.poll(() => page.evaluate(() => document.getElementById('flib-yt-root')?.hasAttribute('data-yt-fs'))).toBe(false);
+        await expect.poll(async () => (await geometry()).bands, {message: 'normal mode again: the click bands'}).toBe(14);
+        await page.waitForTimeout(300);
+        await expectTwoRows('normal after full screen');
+        expect(await page.evaluate(() => /** @type {any} */ (window).standCue5 === document.querySelectorAll('#flib-yt-root [data-workspace-bar] [data-cue]')[5]), 'normal again: the same box node').toBe(true);
+
+        // The four themes: two rows, the odd row paler, the current cue glowing.
+        // The variants' accent (player/workspace/theme/dusk.ts).
+        const ACCENT = {site: '#d4a574', refined: '#e8b84a', indigo: '#f0b441', mono: '#e8b84a'};
+        for (const [variant, accent] of Object.entries(ACCENT)) {
+            await setGlobalSetting(stand, 'global.flibYoutube.theme', variant);
+            await expect.poll(async () => await page.locator('#flib-yt-root .workspace-lift').evaluate((el) => /** @type {HTMLElement} */ (el).style.getPropertyValue('--yt-cue-on').toLowerCase()), {message: `${variant}: the theme's accent on the pills`}).toBe(accent);
+            await waitPanelReady(page);
+            await seekYoutube(page, 5.5);
+            await page.mouse.move(barBox.x + 2, barBox.y - 30);
+            await expect.poll(async () => (await geometry()).boxes[1].on, {message: `${variant}: cue 1 is the current one`}).toBe(true);
+            await page.waitForTimeout(400);
+            const g = await expectTwoRows(`theme ${variant}`);
+            expect(alphaOf(g.boxes[11].bg), `${variant}: the odd row paler`).toBeLessThan(alphaOf(g.boxes[10].bg));
+            expect(g.boxes[1].on && /12px/.test(g.boxes[1].shadow), `${variant}: the current cue glows`).toBe(true);
+            await shot(page, `lanes-c-theme-${variant}.png`);
+        }
     });
 
     test('normal mode, short player: the menu\'s sheet stays below the player top and scrolls; the settings drawer scrolls, every control reachable', async ({stand}) => {

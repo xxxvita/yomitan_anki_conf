@@ -118,6 +118,36 @@
 }
 
 /*
+ * Normal mode: the SUB boxes are pills in two rows (spec «Боксы реплик в две дорожки», designer's variant C; the
+ * geometry and the colours' values are yt/lanes.ts cueRowsTheme, the attributes the box patch in patches/index.mjs).
+ * The inline fill names --yt-cue-idle / --yt-cue-range, so these rules change the variable, not the fill:
+ * - the odd row is paler;
+ * - hover (on the pill or on its click band right before it) is solid accent;
+ * - the current cue glows (no inline box-shadow: the theme has no gloss here);
+ * - the pills stack above every cue's click band (z-index 1), so where two cues overlap in time each pill still
+ *   takes its own clicks.
+ * Full screen has none of the attributes (the copy's boxes).
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-cue-row] {
+  z-index: 1;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-cue-row='1'] {
+  --yt-cue-idle: var(--yt-cue-idle-odd);
+  --yt-cue-range: var(--yt-cue-range-odd);
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-cue-row]:hover,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-cue-hit]:hover + [data-yt-cue-row] {
+  --yt-cue-idle: var(--yt-cue-hover);
+  --yt-cue-range: var(--yt-cue-hover);
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-cue-state='on'] {
+  box-shadow: 0 0 12px var(--yt-cue-glow);
+}
+
+/*
  * «Диктант» and «Пазлы» are not on YouTube yet (owner 2026-11-29): hidden in both modes (the copy only toasts «Скоро»).
  * !important: the pills' inline styles.
  */
