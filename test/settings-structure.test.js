@@ -253,6 +253,8 @@ describe('разделы Flib-club', () => {
         for (const [selector, start, end] of [
             ['#flib-personal-key-input', 'flib-server', 'flib-dictionaries'],
             ['#flib-gateway-url-input', 'flib-server', 'flib-dictionaries'],
+            ['#flib-traps-button', 'flib-dictionaries', 'flib-cards'],
+            ['[data-setting="flibTranslation.trapsEnabled"]', 'flib-dictionaries', 'flib-cards'],
             ['#flib-dictionaries-provisioning', 'flib-dictionaries', 'flib-cards'],
             ['[data-setting="flibService.enrichCards"]', 'flib-cards', 'tags'],
             ['#flib-enrich-cards-options [data-setting="flibService.createReverseCard"]', 'flib-cards', 'tags'],
@@ -280,7 +282,7 @@ describe('разделы Flib-club', () => {
             expect(group.firstElementChild?.matches('.settings-item')).toBe(true);
             expect(group.querySelector('.settings-group')).toBeNull();
         }
-        expect(page.querySelector('#flib-dictionaries-provisioning')?.parentElement?.children).toHaveLength(1);
+        expect([...get('#flib-dictionaries-provisioning').parentElement?.children ?? []].map(({id}) => id)).toEqual(['flib-dictionaries-provisioning', 'flib-traps-provisioning']);
     });
 
     test('«Подробнее» тегов раскрывает своё пояснение', () => {

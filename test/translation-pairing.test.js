@@ -159,3 +159,23 @@ describe('pairDefinitions', () => {
         ).toBe(true);
     });
 });
+
+describe('optional bilingual traps', () => {
+    const en = 'flibooster-traps-en';
+    const ru = 'flibooster-traps-ru';
+    test('an identical stamp in another dictionary cannot capture either translation', () => {
+        const definitions = [def(ru, [42]), def('en', [42]), def(en, [42]), def('ru', [42])];
+        const rows = pairDefinitions({definitions}, {...opts, trapsStrict: true});
+        expect(rows.map(({hostIndex, translation}) => [hostIndex, translation?.dictionary])).toEqual([[1, 'ru'], [2, ru]]);
+    });
+    test('matching stamps still require the same headword', () => {
+        const definitions = [def(en, [42]), {...def(ru, [42]), headwordIndices: [1]}];
+        expect(pairDefinitions({definitions}, {...opts, trapsStrict: true})[0].translation).toBeNull();
+    });
+    test('independent revisions and missing or unrelated hosts fail closed for traps', () => {
+        const definitions = [def('en', [42]), def(en, [42]), def(ru, [42]), def('ru', [42])];
+        expect(pairDefinitions({definitions}, opts).map((r) => r.translation?.dictionary)).toEqual(['ru', void 0]);
+        expect(pairDefinitions({definitions}, {...opts, strict: false, trapsStrict: true}).map((r) => r.translation?.dictionary)).toEqual([void 0, ru, 'ru']);
+        expect(pairDefinitions({definitions: [def('en', [42]), def(en, [21]), def(ru, [42])]}, {...opts, trapsStrict: true}).every((r) => r.translation === null)).toBe(true);
+    });
+});

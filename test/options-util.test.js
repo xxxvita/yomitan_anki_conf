@@ -623,6 +623,7 @@ function createProfileOptionsUpdatedTestData1() {
         flibTranslation: {
             translationDictionary: 'flibooster-en-ru',
             hostDictionary: 'wty-en-en',
+            trapsEnabled: true,
             blur: false,
         },
         flibService: {
@@ -722,7 +723,7 @@ function createOptionsUpdatedTestData1() {
             },
         ],
         profileCurrent: 0,
-        version: 84,
+        version: 85,
         global: {
             database: {
                 prefixWildcardsSupported: false,
@@ -778,6 +779,20 @@ describe('OptionsUtil', () => {
         delete (/** @type {Partial<import('settings').FlibServiceOptions>} */ (options.profiles[0].options.flibService)).enrichCards;
         const updated = await optionsUtil.update(options, 83);
         expect(updated.profiles[0].options.flibService.enrichCards).toBe(true);
+    });
+
+    test('version 85 enables traps for existing profiles without losing a saved opt-out', async () => {
+        const optionsUtil = new OptionsUtil();
+        await optionsUtil.prepare();
+        const options = await optionsUtil.update(createOptionsTestData1(), 84);
+        for (const {options: profile} of options.profiles) {
+            delete (/** @type {Partial<import('settings').FlibTranslationOptions>} */ (profile.flibTranslation)).trapsEnabled;
+        }
+        const updated = await optionsUtil.update(options);
+        expect(updated.version).toBe(85);
+        expect(updated.profiles.every(({options: profile}) => profile.flibTranslation.trapsEnabled)).toBe(true);
+        updated.profiles[0].options.flibTranslation.trapsEnabled = false;
+        expect((await optionsUtil.update(updated)).profiles[0].options.flibTranslation.trapsEnabled).toBe(false);
     });
 
     test('миграция 84: обе доп. карточки включены, остальное не тронуто', async () => {

@@ -22,6 +22,7 @@ import {readResponseJson} from '../../core/json.js';
 import {log} from '../../core/log.js';
 import {toError} from '../../core/to-error.js';
 import {getKebabCase} from '../../data/anki-template-util.js';
+import {isTrapsDictionary} from '../../data/flib-traps.js';
 import {FLIB_SETTINGS_SNAPSHOT_KEY} from '../../data/flib-dictionary-provisioning.js';
 import {DictionaryWorker} from '../../dictionary/dictionary-worker.js';
 import {querySelectorNotNull} from '../../dom/query-selector.js';
@@ -666,6 +667,19 @@ export class DictionaryImportController {
     }
 
     /**
+     * IndexedDB may have committed just before the tab closed or the options write failed.
+     * @param {string} title
+     */
+    async recoverProvisionedSettings(title) {
+        const summary = (await this._settingsController.getDictionaryInfo()).find((item) => item.title === title && item.importSuccess !== false);
+        if (!summary) { throw new Error(translate('provision.importError', {title})); }
+        const snapshot = (await this._readSettingsSnapshots())[title] ?? {};
+        const errors = await this._addDictionarySettings(summary, snapshot, true);
+        if (errors.length > 0) { throw errors[0]; }
+        await this._updateSettingsSnapshot(title, null);
+    }
+
+    /**
      * Each profile's settings entry for `title` plus its position, as
      * DictionaryController._updateDictionary takes it.
      * @param {string} title
@@ -791,7 +805,7 @@ export class DictionaryImportController {
         await this._settingsController.application.api.triggerDatabaseUpdated('dictionary', 'import');
 
         // Only runs if updating a dictionary
-        if (profilesDictionarySettings !== null) {
+        if (profilesDictionarySettings !== null && provisionedTitle === null) {
             const options = await this._settingsController.getOptionsFull();
             const {profiles} = options;
 
@@ -822,9 +836,10 @@ export class DictionaryImportController {
     /**
      * @param {import('dictionary-importer').Summary} summary
      * @param {import('settings-controller').ProfilesDictionarySettings} profilesDictionarySettings
+     * @param {boolean} [recover]
      * @returns {Promise<Error[]>}
      */
-    async _addDictionarySettings(summary, profilesDictionarySettings) {
+    async _addDictionarySettings(summary, profilesDictionarySettings, recover = false) {
         const {title, sequenced, styles} = summary;
         let optionsFull;
         // Workaround Firefox bug sometimes causing getOptionsFull to fail
@@ -842,6 +857,9 @@ export class DictionaryImportController {
         // reconciled by the backend on its live options in one step (applyDictionarySettingsReconcile),
         // so a concurrent edit from another page — a toggle, an alias, a parallel import's entry —
         // is not overwritten by a whole-array write computed from this (possibly stale) read.
+        // The profile switch controls this source. Never promote a supplemental
+        // dictionary to mainDictionary, even when its ZIP uses sequences.
+        const traps = isTrapsDictionary(title);
         const editedProfile = optionsFull.profiles[this._settingsController.profileIndex];
         /** @type {import('dictionary-settings-util').DictionarySettingsReconcile['preferred']} */
         let preferred = null;
@@ -858,8 +876,9 @@ export class DictionaryImportController {
                 title,
                 styles,
                 preferred,
-                enabledProfileIds: typeof editedProfile === 'undefined' ? [] : [editedProfile.id],
-                setMainDictionaryIfEmpty: sequenced === true,
+                enabledProfileIds: traps ? optionsFull.profiles.map(({id}) => id) : (typeof editedProfile === 'undefined' ? [] : [editedProfile.id]),
+                ...(recover ? {recover} : {}),
+                setMainDictionaryIfEmpty: !traps && sequenced === true,
             });
         } catch (e) {
             return [toError(e)];

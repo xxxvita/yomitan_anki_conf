@@ -15,6 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import {isTrapsDictionary} from './flib-traps.js';
+
 /**
  * Pure helpers for the per-profile dictionary settings list (`options.dictionaries`), shared by
  * the settings pages and the backend. No DOM, no I/O.
@@ -46,16 +48,17 @@ export function createDefaultDictionarySettings(name, enabled, styles) {
  * @param {import('settings').DictionaryOptions[]} dictionaries The profile's current list (not mutated).
  * @param {{title: string, styles?: string}[]} installed
  * @param {boolean} newDictionariesEnabled
- * @param {{removeAbsent?: boolean}} [details] `removeAbsent: false` keeps entries whose dictionary is
- *   not in `installed` (used when `installed` may be stale); duplicates are still collapsed.
+ * @param {{removeAbsent?: boolean, pending?: Set<string>}} [details] `removeAbsent: false` keeps entries whose dictionary is
+ *   not in `installed` (used when `installed` may be stale). The importer owns pending titles.
  * @returns {?import('settings').DictionaryOptions[]} The new list, or `null` when nothing changes.
  */
-export function ensureDictionaryEntries(dictionaries, installed, newDictionariesEnabled, {removeAbsent = true} = {}) {
+export function ensureDictionaryEntries(dictionaries, installed, newDictionariesEnabled, {removeAbsent = true, pending} = {}) {
     const missing = [...installed];
     const result = [...dictionaries];
     let modified = false;
     for (let j = result.length - 1; j >= 0; --j) {
         const {name} = result[j];
+        if (pending?.has(name)) { continue; }
         const missingIndex = missing.findIndex(({title}) => title === name);
         if (missingIndex !== -1) {
             missing.splice(missingIndex, 1);
@@ -65,7 +68,8 @@ export function ensureDictionaryEntries(dictionaries, installed, newDictionaries
         }
     }
     for (const {title, styles} of missing) {
-        result.push(createDefaultDictionarySettings(title, newDictionariesEnabled, styles));
+        if (pending?.has(title)) { continue; }
+        result.push(createDefaultDictionarySettings(title, newDictionariesEnabled || isTrapsDictionary(title), styles));
         modified = true;
     }
     return modified ? result : null;
@@ -77,7 +81,7 @@ export function ensureDictionaryEntries(dictionaries, installed, newDictionaries
  * @param {import('settings').Options} optionsFull
  * @param {{title: string, styles?: string}[]} installed
  * @param {boolean} newDictionariesEnabled
- * @param {{removeAbsent?: boolean}} [details] See ensureDictionaryEntries.
+ * @param {{removeAbsent?: boolean, pending?: Set<string>}} [details] See ensureDictionaryEntries.
  * @returns {boolean} Whether any profile changed.
  */
 export function applyEnsuredDictionarySettings(optionsFull, installed, newDictionariesEnabled, details = {}) {
@@ -131,6 +135,8 @@ export function reconcileDictionaryEntries(dictionaries, title, preferred, fallb
  *   `enabledProfileIds` — replaces any same-name entry in place, else is appended;
  * - otherwise (an update/replace): `preferred[id]` goes to its index; a profile without one keeps
  *   its existing entry, else gets the default.
+ * For optional traps, keep live customizations made during an import. Restore a snapshot
+ * only over a missing entry. Even a live entry matching the default can be a user edit.
  * Exactly one entry per title remains; nothing else in the list is touched. `mainDictionary` is set
  * to `title` where it is empty when `setMainDictionaryIfEmpty`.
  * @param {import('settings').Options} optionsFull Mutated in place.
@@ -143,11 +149,15 @@ export function applyDictionarySettingsReconcile(optionsFull, {title, styles, pr
         const fallback = createDefaultDictionarySettings(title, enabledProfileIds.includes(id), styles);
         /** @type {?{entry: import('settings').DictionaryOptions, index: number}} */
         let wanted;
-        if (preferred === null) {
+        // A page can edit the live entry while the worker imports. For the optional
+        // pair, even a new import can find a user-edited entry added by ensure.
+        const traps = isTrapsDictionary(title);
+        if (preferred === null && !traps) {
             const existingIndex = options.dictionaries.findIndex(({name}) => name === title);
             wanted = {entry: fallback, index: existingIndex >= 0 ? existingIndex : options.dictionaries.length};
         } else {
-            wanted = preferred[id] ?? null;
+            wanted = preferred?.[id] ?? null;
+            if (traps && options.dictionaries.some(({name}) => name === title)) { wanted = null; }
         }
         const next = reconcileDictionaryEntries(options.dictionaries, title, wanted, fallback);
         if (JSON.stringify(next) !== JSON.stringify(options.dictionaries)) {

@@ -24,14 +24,25 @@ const YOUTUBE_SOURCE_PATTERN = /^youtube::([\w-]{11})$/;
  * `youtube::<id>`: здесь он становится ссылкой на видео, иначе читатель видит
  * служебную строку и не может перейти к источнику.
  * @param {import('structured-content').LineBreak|import('structured-content').UnstyledElement|import('structured-content').TableElement|import('structured-content').StyledElement} element
+ * @param {string} [dictionary]
  * @returns {import('structured-content').Content|undefined}
  */
-export function resolveExampleSourceContent(element) {
+export function resolveExampleSourceContent(element, dictionary = '') {
     const {content, data} = element;
-    if (typeof content !== 'string' || typeof data !== 'object' || data === null || data.content !== EXAMPLE_SOURCE_MARKER) {
+    if (typeof content !== 'string' || typeof data !== 'object' || data === null) {
         return content;
     }
+    if (data.content === 'example-sentence-a' && (dictionary === 'wty-en-en' || dictionary === 'flibooster-en-ru')) {
+        const caption = content.replace(/\[(?:music|applause|laughter)\]/gi, ' ');
+        const parts = caption.split(/(?:^|\s)>>+(?=\s+[A-Z]|\s*$)/);
+        if (caption === content && parts.length === 1) { return content; }
+        const lines = parts.map((part) => part.trim().replace(/\s+/g, ' ').replace(/ ([,.!?;:])/g, '$1'));
+        return lines.filter(Boolean).join(' — ') || content;
+    }
+    if (data.content !== EXAMPLE_SOURCE_MARKER) { return content; }
     const match = YOUTUBE_SOURCE_PATTERN.exec(content);
     if (match === null) { return content; }
-    return {tag: 'a', href: `https://www.youtube.com/watch?v=${match[1]}`, content: 'YouTube'};
+    const {start} = data;
+    const time = typeof start === 'string' && /^[0-9]{1,8}$/.test(start) ? `&t=${start}s` : '';
+    return {tag: 'a', href: `https://www.youtube.com/watch?v=${match[1]}${time}`, content: 'YouTube'};
 }

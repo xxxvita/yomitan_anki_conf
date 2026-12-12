@@ -16,13 +16,13 @@
  */
 
 /**
- * The remote pair manifest, `<FLIB_DICTIONARIES_BASE_URL>latest.json`, schema 1.
+ * One remote pair per manifest (latest.json for base, traps/latest.json for traps), schema 1.
  * Contract (docs/deploy/provisioning-dictionary.md):
  * - `schema` is exactly the number 1; any other value is rejected (a breaking change bumps it).
  * - `revision` is the one build fingerprint both zips carry in their index.json `revision`.
  *   Entries have no revision of their own: the pair is released and installed as a unit.
  * - `published_at` is an ISO-8601 timestamp (informational, must parse).
- * - `dictionaries` lists exactly the pair titles (FLIB_DICTIONARY_TITLES), each once.
+ * - `dictionaries` lists exactly the selected pair titles, each once.
  * Unknown extra keys are ignored.
  */
 export type RemoteManifest = {
@@ -84,6 +84,8 @@ export type ProvisioningStatus =
 /** What a run ended with. `already-done` = first-run mode found the marker set and did nothing. */
 export type ProvisioningOutcome = 'already-done' | 'installed' | 'up-to-date' | 'busy' | 'unavailable' | 'failed';
 
+export type DictionarySource = 'base' | 'traps';
+
 export type ProvisioningMode = 'first-run' | 'repair';
 
 /**
@@ -105,6 +107,8 @@ export type ProvisioningDependencies = {
      * Resolves with that flow's errors.
      */
     importFile: (file: File, title: string, replace: boolean) => Promise<Error[]>;
+    /** Reconcile settings after an interruption between committing data and saving settings. */
+    recoverSettings?: (title: string) => Promise<void>;
     /** Runs `callback` holding a cross-tab exclusive lock; resolves `null` (without calling it) if the lock is held elsewhere. */
     withExclusiveLock: <T>(callback: () => Promise<T>) => Promise<T | null>;
     onStatus: (status: ProvisioningStatus) => void;

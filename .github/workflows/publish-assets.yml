@@ -8,6 +8,7 @@ name: Publish release assets to R2
 # kind=dictionaries  tag dict-<revision>; assets wty-en-en.zip,
 #                    flibooster-en-ru.zip, build.json
 #                    -> dictionaries/<revision>/*, then dictionaries/latest.json
+# kind=traps  tag traps-<16 hex>, two flibooster-traps-*.zip, dictionaries/traps/ only
 # kind=firefox-xpi   tag vX.Y.Z; exactly one signed *.xpi asset
 #                    -> releases/vX.Y.Z/yomitan-firefox.xpi,
 #                       releases/latest/yomitan-firefox.xpi,
@@ -26,10 +27,11 @@ on:
         type: choice
         options:
           - dictionaries
+          - traps
           - firefox-xpi
           - cors
       tag:
-        description: GitHub release tag to read assets from (dict-<revision> or vX.Y.Z; empty for cors)
+        description: GitHub release tag to read assets from (dict-<revision>, traps-<16 hex> or vX.Y.Z; empty for cors)
         required: false
         type: string
         default: ''
@@ -64,6 +66,8 @@ jobs:
             dictionaries)
               [[ "$TAG" =~ ^dict-[0-9]+-[0-9]+-[0-9a-f]{12}$ ]] \
                 || { echo "::error::tag must look like dict-<rows>-<maxRowid>-<12 hex>"; exit 1; } ;;
+            traps)
+              [[ "$TAG" =~ ^traps-[0-9a-f]{16}$ ]] || { echo "::error::invalid traps tag"; exit 1; } ;;
             firefox-xpi)
               [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
                 || { echo "::error::tag must look like vX.Y.Z"; exit 1; } ;;
@@ -74,6 +78,16 @@ jobs:
       # The workflow's own ref (main): the publish script lives here, and old
       # tags may predate it.
       - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v4
+        if: inputs.kind == 'traps'
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dictionary schema validator
+        if: inputs.kind == 'traps'
+        run: npm ci --ignore-scripts
 
       - name: Install AWS CLI v2
         # Pinned: the unversioned installer URL always serves the newest build.
@@ -96,6 +110,9 @@ jobs:
           if [ "$KIND" = dictionaries ]; then
             gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D assets \
               -p wty-en-en.zip -p flibooster-en-ru.zip -p build.json
+          elif [ "$KIND" = traps ]; then
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D assets \
+              -p flibooster-traps-en.zip -p flibooster-traps-ru.zip
           else
             gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D assets -p '*.xpi'
           fi
@@ -109,10 +126,10 @@ jobs:
           git show "refs/tags/${TAG}:releases/firefox-updates.json" > "${RUNNER_TEMP}/firefox-updates.json"
 
       - name: Publish dictionaries
-        if: inputs.kind == 'dictionaries'
+        if: inputs.kind == 'dictionaries' || inputs.kind == 'traps'
         run: |
           set -euo pipefail
-          scripts/r2-publish-release-assets.sh dictionaries "$TAG" assets
+          scripts/r2-publish-release-assets.sh "$KIND" "$TAG" assets
 
       - name: Publish signed Firefox XPI
         if: inputs.kind == 'firefox-xpi'

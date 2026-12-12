@@ -119,6 +119,7 @@
         "div class=settings-item settings-item-button data-modal-action=show,secondary-search-dictionaries",
         "div class=settings-item settings-item-button data-modal-action=show,translation-text-replacement-patterns",
         "em data-modal-action=show,scanning-inputs",
+        "input aria-describedby=flib-traps-description aria-labelledby=flib-traps-label data-setting=flibTranslation.trapsEnabled type=checkbox",
         "input autocomplete=off class=flex-margin-left data-setting=general.yomitanApiServer id=test-yomitan-url-input placeholder=http://127.0.0.1:19633 spellcheck=false type=text",
         "input autocomplete=off class=font-family-input data-setting=general.fontFamily spellcheck=false type=text",
         "input autocomplete=off data-setting=anki.apiKey id=anki-api-key-input placeholder=Disabled spellcheck=false type=password",

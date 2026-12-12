@@ -17,7 +17,7 @@
 
 import {translate} from '../../i18n/ui-language.js';
 import {log} from '../../core/log.js';
-import {FLIB_PROVISIONED_MARKER_KEY, FLIB_RETRY_AFTER_KEY, provisionFlibDictionaries} from '../../data/flib-dictionary-provisioning.js';
+import {FLIB_PROVISIONED_MARKER_KEY, FLIB_RETRY_AFTER_KEY, TRAPS_MARKER_KEY, TRAPS_RETRY_KEY, provisionFlibDictionaries} from '../../data/flib-dictionary-provisioning.js';
 
 /**
  * Page side of the Flib dictionary pair provisioning (welcome page and settings): binds
@@ -92,30 +92,35 @@ async function sha256Hex(data) {
  * @returns {Promise<T|null>}
  */
 async function withExclusiveLock(callback) {
-    if (typeof navigator === 'undefined' || typeof navigator.locks === 'undefined') { return await callback(); }
+    if (typeof navigator === 'undefined' || typeof navigator.locks === 'undefined') { throw new Error(translate('provision.unavailable')); }
     return /** @type {T|null} */ (await navigator.locks.request(LOCK_NAME, {ifAvailable: true}, async (lock) => (lock === null ? null : await callback())));
 }
 
 /**
  * @param {import('../settings/settings-controller.js').SettingsController} settingsController
+ * @param {import('../settings/dictionary-import-controller.js').DictionaryImportController} dictionaryImportController
  * @param {(status: import('flib-dictionary-provisioning').ProvisioningStatus) => void} onStatus
+ * @param {import('flib-dictionary-provisioning').DictionarySource} [source]
  * @returns {import('flib-dictionary-provisioning').ProvisioningDependencies}
  */
-export function createProvisioningDependencies(settingsController, onStatus) {
+export function createProvisioningDependencies(settingsController, dictionaryImportController, onStatus, source = 'base') {
+    const markerKey = source === 'base' ? FLIB_PROVISIONED_MARKER_KEY : TRAPS_MARKER_KEY;
+    const retryKey = source === 'base' ? FLIB_RETRY_AFTER_KEY : TRAPS_RETRY_KEY;
     const {api} = settingsController.application;
     return {
         fetch: (url, init) => fetch(url, init),
         getDictionaryInfo: () => api.getDictionaryInfo(),
         getMarker: async () => {
-            const value = /** @type {unknown} */ ((await chrome.storage.local.get([FLIB_PROVISIONED_MARKER_KEY]))[FLIB_PROVISIONED_MARKER_KEY]);
+            const value = /** @type {unknown} */ ((await chrome.storage.local.get([markerKey]))[markerKey]);
             return value === true || value === 'in-progress' ? value : null;
         },
-        setMarker: async (value) => { await chrome.storage.local.set({[FLIB_PROVISIONED_MARKER_KEY]: value}); },
+        setMarker: async (value) => { await chrome.storage.local.set({[markerKey]: value}); },
         setRetryAfter: async (value) => {
-            await (value === null ? chrome.storage.local.remove(FLIB_RETRY_AFTER_KEY) : chrome.storage.local.set({[FLIB_RETRY_AFTER_KEY]: value}));
+            await (value === null ? chrome.storage.local.remove(retryKey) : chrome.storage.local.set({[retryKey]: value}));
         },
         now: () => Date.now(),
         sha256Hex,
+        recoverSettings: (title) => dictionaryImportController.recoverProvisionedSettings(title),
         importFile: (file, title, replace) => new Promise((resolve) => {
             settingsController.trigger('importDictionaryFromFile', {file, title, replace, onImportDone: resolve});
         }),
@@ -130,14 +135,15 @@ class ProvisioningStatusBlock {
      * @param {boolean} retryOnlyAfterFailure Welcome: the button appears only to retry. Settings: always shown.
      */
     constructor(root, retryOnlyAfterFailure) {
+        const prefix = root.id === 'flib-traps-provisioning' ? '#flib-traps' : '#flib-dictionaries';
         /** @type {HTMLElement} */
         this._root = root;
         /** @type {?HTMLElement} */
-        this._status = root.querySelector('#flib-dictionaries-status');
+        this._status = root.querySelector(`${prefix}-status`);
         /** @type {?HTMLElement} */
-        this._progress = root.querySelector('#flib-dictionaries-progress');
+        this._progress = root.querySelector(`${prefix}-progress`);
         /** @type {?HTMLButtonElement} */
-        this._button = root.querySelector('#flib-dictionaries-button');
+        this._button = root.querySelector(`${prefix}-button`);
         /** @type {boolean} */
         this._retryOnlyAfterFailure = retryOnlyAfterFailure;
     }
@@ -176,15 +182,17 @@ class ProvisioningStatusBlock {
 
 /**
  * @param {import('../settings/settings-controller.js').SettingsController} settingsController
+ * @param {import('../settings/dictionary-import-controller.js').DictionaryImportController} dictionaryImportController
  * @param {ProvisioningStatusBlock} block
  * @param {import('flib-dictionary-provisioning').ProvisioningMode} mode
+ * @param {import('flib-dictionary-provisioning').DictionarySource} source
  * @returns {Promise<import('flib-dictionary-provisioning').ProvisioningOutcome>}
  */
-async function run(settingsController, block, mode) {
+async function run(settingsController, dictionaryImportController, block, mode, source) {
     block.setRunning(true);
     const prevention = settingsController.preventPageExit();
     try {
-        return await provisionFlibDictionaries(createProvisioningDependencies(settingsController, (status) => block.render(status)), mode);
+        return await provisionFlibDictionaries(createProvisioningDependencies(settingsController, dictionaryImportController, (status) => block.render(status), source), mode, source);
     } finally {
         prevention.end();
         block.setRunning(false);
@@ -195,33 +203,48 @@ async function run(settingsController, block, mode) {
  * Welcome page: installs the pair on first run (no-op once the marker is set) and offers
  * «Повторить» on failure. Never throws; the caller does not await it.
  * @param {import('../settings/settings-controller.js').SettingsController} settingsController
+ * @param {import('../settings/dictionary-import-controller.js').DictionaryImportController} dictionaryImportController
  * @returns {Promise<void>}
  */
-export async function runDictionaryProvisioning(settingsController) {
+export async function runDictionaryProvisioning(settingsController, dictionaryImportController) {
     try {
         const root = document.querySelector('#flib-dictionaries-provisioning');
         if (!(root instanceof HTMLElement)) { return; }
         const block = new ProvisioningStatusBlock(root, true);
-        block.button?.addEventListener('click', () => {
-            void (async () => {
-                // Another tab may have finished meanwhile: the retry then finds the marker set.
-                if (await run(settingsController, block, 'first-run') === 'already-done') { block.render({state: 'installed'}); }
-            })();
-        }, false);
-        await run(settingsController, block, 'first-run');
+        const trapsRoot = document.querySelector('#flib-traps-provisioning');
+        const traps = trapsRoot instanceof HTMLElement ? new ProvisioningStatusBlock(trapsRoot, true) : null;
+        /** @param {boolean} retry */
+        const install = async (retry) => {
+            const outcome = await run(settingsController, dictionaryImportController, block, 'first-run', 'base');
+            if (retry && outcome === 'already-done') { block.render({state: 'installed'}); }
+            if (traps === null || !['already-done', 'installed', 'up-to-date'].includes(outcome)) { return; }
+            if (!(await settingsController.getOptions()).flibTranslation.trapsEnabled) { return; }
+            if (await run(settingsController, dictionaryImportController, traps, 'first-run', 'traps') === 'already-done' && retry) {
+                traps.render({state: 'installed'});
+            }
+        };
+        block.button?.addEventListener('click', () => { void install(true).catch((e) => log.error(e)); });
+        traps?.button?.addEventListener('click', () => {
+            void run(settingsController, dictionaryImportController, traps, 'repair', 'traps').catch((e) => log.error(e));
+        });
+        await install(false);
     } catch (e) {
         log.error(e);
     }
 }
 
 /**
- * Settings → Dictionaries: «Установить / обновить словари Flib» runs the pair-level repair
- * (replaces outdated or half-imported titles, keeps their per-profile settings).
+ * Each source has its own repair action and retains the user's per-profile settings.
  * @param {import('../settings/settings-controller.js').SettingsController} settingsController
+ * @param {import('../settings/dictionary-import-controller.js').DictionaryImportController} dictionaryImportController
  */
-export function setupDictionaryProvisioningButton(settingsController) {
-    const root = document.querySelector('#flib-dictionaries-provisioning');
-    if (!(root instanceof HTMLElement)) { return; }
-    const block = new ProvisioningStatusBlock(root, false);
-    block.button?.addEventListener('click', () => { void run(settingsController, block, 'repair'); }, false);
+export function setupDictionaryProvisioningButton(settingsController, dictionaryImportController) {
+    for (const [id, source] of /** @type {const} */ ([['flib-dictionaries', 'base'], ['flib-traps', 'traps']])) {
+        const root = document.querySelector(`#${id}-provisioning`);
+        if (!(root instanceof HTMLElement)) { continue; }
+        const block = new ProvisioningStatusBlock(root, false);
+        block.button?.addEventListener('click', () => {
+            void run(settingsController, dictionaryImportController, block, 'repair', source).catch((e) => log.error(e));
+        });
+    }
 }

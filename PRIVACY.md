@@ -76,8 +76,11 @@ it and deletes it when the extension starts.
 ## Network requests
 
 **Dictionaries — `pub-5cf47e052a1b41d0ad8c4ddf5fc03c1e.r2.dev` (our storage).**
-Automatically after installation, and when you press «Установить / обновить
-словари Flib» in Settings. A plain download request, no personal data.
+The extension downloads the main dictionaries at installation. It then downloads
+English pitfalls if enabled (on by default), including after an extension
+update adds this source. Failed installations can retry on later starts.
+Each source also has an install or update button in Settings. These requests
+fetch public files and contain no lookup text or personal data.
 
 **Video examples — `cache.flib.club` (the Flib server; the address can be
 changed in Settings).** Only when you press «Примеры» on a word, or
@@ -363,7 +366,10 @@ Flib-club не собирает статистику, не следит за п�
 колода и тип заметки; окно фразы для того же передаёт
 туда фразу. Если вы задали ключ AnkiConnect, он уходит с каждым запросом к
 AnkiConnect. В интернет уходит только
-нужное для функций: загрузка словарей (при установке и по кнопке обновления), поиск видеопримеров на
+нужное для функций: загрузка словарей при установке, после добавления нового источника при обновлении
+расширения, при повторе после сбоя или по кнопке в настройках. «Ловушки английского»
+включены по умолчанию, их можно отключить в профиле. Для загрузки словарей слова
+из поиска не передаются. Также предусмотрен поиск видеопримеров на
 нашем сервере (по кнопкам «Примеры», «С учётом моих знаний» и «Понятные»;
 передаются слово — в окне фразы выделенный текст или весь текст, если ничего не
 выделено, — и ваш личный ключ, а для «Понятных» ещё идентификаторы уже

@@ -196,6 +196,21 @@
                 <button type="button" class="low-emphasis dictionary-database-mutating-input" id="flib-dictionaries-button" data-i18n="settings.dictionariesButton">Install or update Flib dictionaries</button>
             </div>
         </div></div>
+        <div class="settings-item" id="flib-traps-provisioning"><div class="settings-item-inner settings-item-inner-wrappable">
+            <div class="settings-item-left">
+                <div class="settings-item-label" id="flib-traps-label" data-i18n="settings.traps">English pitfalls</div>
+                <div class="settings-item-description" id="flib-traps-description" data-i18n="settings.trapsHint">Show usage notes for easily confused words and phrases in this profile. Turning this off keeps the files on your device.</div>
+                <div class="settings-item-description" id="flib-traps-status" role="status" aria-live="polite"></div>
+                <div class="dictionary-import-progress margin-above" id="flib-traps-progress" hidden>
+                    <div class="progress-labels"><div class="progress-status"></div></div>
+                    <div class="progress-bar-track"><div class="progress-bar"></div></div>
+                </div>
+            </div>
+            <div class="settings-item-right">
+                <label class="toggle"><input type="checkbox" aria-labelledby="flib-traps-label" aria-describedby="flib-traps-description" data-setting="flibTranslation.trapsEnabled"><span class="toggle-body"><span class="toggle-track"></span><span class="toggle-knob"></span></span></label>
+                <button type="button" class="low-emphasis dictionary-database-mutating-input" id="flib-traps-button" data-i18n="settings.trapsButton">Install or update English pitfalls</button>
+            </div>
+        </div></div>
     </div>
 
     <!-- Flib-club: Anki cards -->

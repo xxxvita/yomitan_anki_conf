@@ -603,6 +603,7 @@ export class OptionsUtil {
             this._updateVersion82,
             this._updateVersion83,
             this._updateVersion84,
+            this._updateVersion85,
         ];
         /* eslint-enable @typescript-eslint/unbound-method */
         if (typeof targetVersion === 'number' && targetVersion < result.length) {
@@ -2015,6 +2016,18 @@ export class OptionsUtil {
             if (typeof profileOptions.flibService === 'object' && profileOptions.flibService !== null) {
                 profileOptions.flibService.createReverseCard = true;
                 profileOptions.flibService.createPhrasesCard = true;
+            }
+        }
+    }
+
+    /**
+     * Enable the optional bilingual usage dictionary in existing profiles.
+     * @type {import('options-util').UpdateFunction}
+     */
+    _updateVersion85(options) {
+        for (const {options: profile} of options.profiles) {
+            if (typeof profile.flibTranslation === 'object' && profile.flibTranslation !== null) {
+                profile.flibTranslation.trapsEnabled ??= true;
             }
         }
     }
