@@ -193,6 +193,10 @@ export class SearchDisplayController {
         const query = this._queryInput.value;
         if (query) {
             this._display.searchLast(false);
+        } else if (this._display.query) {
+            // The clear button only cleared the input. Discard results from
+            // the old settings without putting the previous query back.
+            this._search(false, 'clear', false, null);
         }
     }
 

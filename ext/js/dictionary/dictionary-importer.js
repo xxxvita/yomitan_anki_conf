@@ -286,7 +286,7 @@ export class DictionaryImporter {
                 tagList = [];
             }
 
-            importSuccess = true;
+            importSuccess = errors.length === 0;
         } catch (e) {
             errors.push(toError(e));
         }

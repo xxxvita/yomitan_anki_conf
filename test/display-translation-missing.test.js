@@ -94,6 +94,36 @@ describe('DisplayTranslation — нет русского словаря', () => 
         expect(translation._layout).toBe(layout);
     });
 
+    test('a repaired pair requires a fresh lookup before cached definitions can be paired', async () => {
+        const translation = make(['flibooster-traps-en', 'flibooster-traps-ru']);
+        const application = Object.assign(new EventDispatcher(), translation._display.application);
+        const searchLast = vi.fn();
+        Object.assign(translation._display, {application, searchLast, history: {clear: vi.fn()}});
+        translation.prepare();
+        const element = document.createElement('div');
+        const definitions = [{dictionary: 'flibooster-traps-en'}, {dictionary: 'flibooster-traps-ru'}];
+        translation._entries.set(element, /** @type {*} */ ({definitions}));
+        application.trigger('databaseUpdated', {type: 'dictionary', cause: 'import'});
+        await Promise.resolve();
+        expect(searchLast).toHaveBeenCalledWith(false);
+        expect(translation._trapsStrict).toBe(false);
+    });
+
+    test('disabled usage notes are removed from cached English results', () => {
+        const translation = make([]);
+        const options = translation._display.getOptions();
+        if (!options) { throw new Error('Missing options'); }
+        options.flibTranslation.trapsEnabled = false;
+        translation._display.getOptions = () => options;
+        const element = document.createElement('div');
+        const item = document.createElement('div');
+        item.className = 'definition-item';
+        item.dataset.dictionary = 'flibooster-traps-en';
+        element.appendChild(item);
+        translation._hideTranslationSourceDefinitions(element);
+        expect(element.contains(item)).toBe(false);
+    });
+
     test('removing the pair clears an already open translation before further toggles', async () => {
         const translation = make([]);
         const entry = document.createElement('div');

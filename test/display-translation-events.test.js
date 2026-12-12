@@ -367,7 +367,8 @@ describe('DisplayTranslation — раскрытие колонки и событ
         expect(calls.length).toBe(0);
     });
 
-    test('trap translation is removed synchronously before any async revision check', () => {
+    test.each(['group', 'split', 'merge'])('trap translation is removed from cached results in %s', (resultOutputMode) => {
+        harness = makeHarness(() => {}, {resultOutputMode});
         const el = makeEntryElement();
         const item = document.createElement('li');
         item.className = 'definition-item';

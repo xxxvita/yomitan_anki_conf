@@ -41,8 +41,8 @@ class TrapsAssets(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 index = json.loads(archive.read('index.json'))
             with zipfile.ZipFile(path, 'w') as archive:
-                archive.writestr('index.json', json.dumps(dict(index, revision=tag)))
-                archive.writestr('term_bank_1.json', json.dumps(terms))
+                archive.writestr('index.json', json.dumps(dict(index, revision=tag), separators=(',', ':')))
+                archive.writestr('term_bank_1.json', json.dumps(terms, separators=(',', ':')))
         result = subprocess.run([sys.executable, TOOL, 'manifest', folder, tag, 'https://example.org'], capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b'')
@@ -50,6 +50,12 @@ class TrapsAssets(unittest.TestCase):
     def test_invalid_nested_content_rejected_at_build(self):
         for ru in [[None], [{'type': 'structured-content', 'content': {'tag': 'unknown'}}]]:
             self.build(dict(ROW, ru=ru), success=False)
+
+    def test_missing_media_in_text_only_archives(self):
+        for item in [{'type': 'image', 'path': 'a.png'},
+                     {'type': 'structured-content', 'content': [{'tag': 'img', 'path': 'a.png'}]}]:
+            with self.subTest(item=item):
+                self.build(dict(ROW, en=[item]), success=False)
 
     def test_english_inflection_rules_in_both_archives(self):
         terms = [('professor', 'n'), ('experience', 'n'), ('turn down', 'v'),
@@ -60,6 +66,21 @@ class TrapsAssets(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 bank = json.loads(archive.read('term_bank_1.json'))
                 self.assertEqual([row[3] for row in bank], ['n', 'n', 'v_phr', 'v', 'adj', ''])
+
+    def test_manifest_rejects_archives_incompatible_with_the_importer(self):
+        folder = self.build(ROW)
+        path = folder / 'flibooster-traps-en.zip'
+        with zipfile.ZipFile(path) as archive:
+            meta = archive.read('index.json')
+            bank = archive.read('term_bank_1.json')
+        for problem in ('sequenced', 'utf16', 'compression'):
+            with self.subTest(problem=problem):
+                compression = zipfile.ZIP_BZIP2 if problem == 'compression' else zipfile.ZIP_DEFLATED
+                with zipfile.ZipFile(path, 'w', compression=compression) as archive:
+                    archive.writestr('index.json', meta.replace(b'true', b'1') if problem == 'sequenced' else meta)
+                    archive.writestr('term_bank_1.json', bank.decode().encode('utf-16') if problem == 'utf16' else bank)
+                args = [sys.executable, TOOL, 'manifest', folder, folder.name, 'https://example.org']
+                self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
 
     def test_manifest_is_bound_to_both_archives(self):
         folder = self.build(ROW)

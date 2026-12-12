@@ -244,17 +244,40 @@ async function fetchManifest(deps, source) {
 }
 
 /**
+ * Only the installation pages need ZIP support. Read just the index before any
+ * replacement, including when the server supplied the right hash for a wrong ZIP.
+ * @param {Uint8Array} data
+ * @param {string} title
+ * @param {string} revision
+ * @returns {Promise<boolean>}
+ */
+async function matchesArchiveIndex(data, title, revision) {
+    const {ZipReader, Uint8ArrayReader, TextWriter} = /** @type {typeof import('@zip.js/zip.js')} */ (/** @type {unknown} */ (await import('../../lib/zip.js')));
+    const reader = new ZipReader(new Uint8ArrayReader(data), {useWebWorkers: false});
+    try {
+        const indexes = (await reader.getEntries()).filter(({filename}) => filename === 'index.json');
+        const index = indexes[0];
+        if (indexes.length !== 1 || !index.getData || index.uncompressedSize > 1024 * 1024) { return false; }
+        const meta = parseJson(await index.getData(new TextWriter(), {checkSignature: true}));
+        return typeof meta === 'object' && meta !== null && 'title' in meta && meta.title === title && 'revision' in meta && meta.revision === revision;
+    } finally {
+        await reader.close();
+    }
+}
+
+/**
  * Downloads one zip into a single buffer of the manifest size (no chunk list plus a second
  * copy for hashing), checks its exact size and SHA-256, and wraps it in a File for the import
  * controller. A stalled connection is aborted after DOWNLOAD_IDLE_TIMEOUT_MS without data, so
  * a hung download cannot hold the cross-tab lock forever.
  * @param {import('flib-dictionary-provisioning').RemoteManifestEntry} entry
  * @param {import('flib-dictionary-provisioning').ProvisioningDependencies} deps
+ * @param {string} revision
  * @param {(loaded: number) => void} onProgress
  * @returns {Promise<File>}
  * @throws {Error} With a user-facing (Russian) message.
  */
-async function downloadVerifiedZip(entry, deps, onProgress) {
+async function downloadVerifiedZip(entry, deps, revision, onProgress) {
     const controller = new AbortController();
     /** @type {?ReturnType<typeof setTimeout>} */
     let idleTimer = null;
@@ -315,6 +338,7 @@ async function downloadVerifiedZip(entry, deps, onProgress) {
     if (data.byteLength > FLIB_MAX_ZIP_SIZE) { throw sizeError(); }
     const digest = await deps.sha256Hex(data.buffer);
     if (digest !== entry.sha256) { throw new Error(translate('provision.checksum', {file: entry.file})); }
+    if (!await matchesArchiveIndex(data, entry.title, revision)) { throw new Error(translate('provision.indexMismatch', {file: entry.file})); }
     return new File([data], entry.file, {type: 'application/zip'});
 }
 
@@ -413,7 +437,7 @@ async function runLocked(deps, report, source) {
             report({state: 'downloading', index, count, title: entry.title, loaded, total: entry.size});
         };
         onProgress(0);
-        files.push(await downloadVerifiedZip(entry, deps, onProgress));
+        files.push(await downloadVerifiedZip(entry, deps, manifest.revision, onProgress));
     }
 
     // Phase B: destructive. The marker says 'in-progress' until the post-import check passes.

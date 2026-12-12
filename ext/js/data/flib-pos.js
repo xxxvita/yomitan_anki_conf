@@ -26,6 +26,7 @@
  * обновляет обе, иначе Flibooster и расширение начнут отвечать по-разному.
  */
 
+import {TRAPS_PAIR} from './flib-traps.js';
 import {parseJson} from '../core/json.js';
 
 export const FLIB_POS_SYSTEM_PROMPT = `Role: English part-of-speech tagger. You receive a target word and the
@@ -319,7 +320,7 @@ export function pickPosTarget(entries, pos, currentIndex) {
     if (entryIndex < 0) { return null; }
     const entry = entries[entryIndex];
     if (entry.type !== 'term') { return {entryIndex, definitionIndex: 0}; }
-    const definitionIndex = entry.definitions.findIndex(({tags}) => tags.some(({name}) => POS_ALIAS[name.toLowerCase()] === pos));
+    const definitionIndex = entry.definitions.findIndex(({dictionary, tags}) => dictionary !== TRAPS_PAIR.translationDictionary && tags.some(({name}) => POS_ALIAS[name.toLowerCase()] === pos));
     return {entryIndex, definitionIndex: Math.max(0, definitionIndex)};
 }
 

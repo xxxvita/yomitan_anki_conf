@@ -107,6 +107,14 @@ describe('pickPosTarget', () => {
         definitions: definitionTags.map((tags) => ({tags: tags.map((name) => ({name}))})),
     }));
 
+    test('targets the visible English note when its hidden translation comes first', () => {
+        const entry = grouped([['adj'], ['adj'], ['adv'], ['adv']]);
+        if (entry.type !== 'term') { throw new Error('Expected a term'); }
+        const names = ['wty-en-en', 'flibooster-en-ru', 'flibooster-traps-ru', 'flibooster-traps-en'];
+        for (const [i, definition] of entry.definitions.entries()) { definition.dictionary = names[i]; }
+        expect(pickPosTarget([entry], 'adverb', 0)).toStrictEqual({entryIndex: 0, definitionIndex: 3});
+    });
+
     test('one grouped entry: the first definition of that part of speech', () => {
         expect(pickPosTarget([grouped([['n'], ['n', 'uncount'], ['v', 'vt'], ['v']])], 'verb', 0)).toStrictEqual({entryIndex: 0, definitionIndex: 2});
     });

@@ -218,7 +218,8 @@ export async function runDictionaryProvisioning(settingsController, dictionaryIm
             const outcome = await run(settingsController, dictionaryImportController, block, 'first-run', 'base');
             if (retry && outcome === 'already-done') { block.render({state: 'installed'}); }
             if (traps === null || !['already-done', 'installed', 'up-to-date'].includes(outcome)) { return; }
-            if (!(await settingsController.getOptions()).flibTranslation.trapsEnabled) { return; }
+            // The active profile can change in another tab during the base download.
+            if (!(await settingsController.application.api.optionsGet({current: true})).flibTranslation.trapsEnabled) { return; }
             if (await run(settingsController, dictionaryImportController, traps, 'first-run', 'traps') === 'already-done' && retry) {
                 traps.render({state: 'installed'});
             }

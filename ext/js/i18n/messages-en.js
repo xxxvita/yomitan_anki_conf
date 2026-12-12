@@ -429,6 +429,7 @@ export const messagesEn = {
     'menu.find': 'Find in Flib-club',
     'provision.broken': 'the download of {file} was cut off',
     'provision.checking': 'Checking Flib dictionaries…',
+    'provision.indexMismatch': 'Dictionary title or revision in {file} does not match the manifest',
     'provision.checksum': 'the checksum of {file} does not match the manifest',
     'provision.downloading': 'Downloading Flib dictionaries… ({index} of {count})',
     'provision.failed': 'Could not install Flib dictionaries: {message}',

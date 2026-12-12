@@ -109,6 +109,22 @@ describe('Database', () => {
     beforeEach(async () => {
         globalThis.indexedDB = new IDBFactory();
     });
+    test('a failed batch leaves an incomplete summary so retry replaces the title', async ({expect}) => {
+        const db = new DictionaryDatabase();
+        await db.prepare();
+        try {
+            const data = await createTestDictionaryArchiveData('valid-dictionary1');
+            const failure = new Error('batch failed');
+            vi.spyOn(db, 'bulkAdd').mockRejectedValueOnce(failure);
+            const {errors, result} = await createDictionaryImporter(expect).importDictionary(db, data, {prefixWildcardsSupported: false, yomitanVersion: '0.0.0.0'});
+            expect(errors).toContain(failure);
+            expect(result?.importSuccess).toBe(false);
+            expect((await db.getDictionaryInfo())[0].importSuccess).toBe(false);
+        } finally {
+            await db.close();
+        }
+    });
+
     test('Database invalid usage', async ({expect}) => {
         // Load dictionary data
         const testDictionarySource = await createTestDictionaryArchiveData('valid-dictionary1');

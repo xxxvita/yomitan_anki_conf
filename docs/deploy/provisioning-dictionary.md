@@ -41,7 +41,10 @@ Some variants such as `keeps it up` rely on the regular English dictionary.
 ### Build and release the extra source
 
 Use Node 22.13+ with the project's locked dependencies (`npm ci`) and Python 3.
-Both build and publication check the importer schema. Use the reviewed bilingual JSONL. Keep source files out of the extension and
+Both build and publication check the importer schema. Use the reviewed bilingual JSONL.
+Publish the builder outputs unchanged. They use canonical UTF-8 JSON, text-only
+glossaries and ZIP compression supported by the importer. Images need media
+files and are rejected for this source. Keep source files out of the extension and
 Git. The builder prints the release tag computed from both public term banks.
 
 ```sh
@@ -133,8 +136,9 @@ can leave mixed revisions until the next repair.
 
 - **Phase A — download, nothing changes.** For every title not installed at the manifest
   revision (or half-imported): download (`cache: 'no-cache'`, aborted after 60 s without data,
-  `size` capped at 512 MB) and check the exact size and SHA-256. Every planned zip must pass
-  before phase B starts; any failure ends the run with the installed dictionaries untouched and
+  `size` capped at 512 MB) and check the exact size and SHA-256. Check that each ZIP has one
+  root `index.json` matching the expected title and revision. Every planned ZIP must pass
+  before phase B starts. Any failure ends the run with the installed dictionaries untouched and
   the marker unchanged.
 - **Phase B — destructive.** The marker becomes `'in-progress'`, then per title the verified
   bytes go to the import controller (`importDictionaryFromFile`; a `blob:` URL would be blocked
@@ -190,7 +194,7 @@ Where it runs:
   `importSuccess: false` before the data and flips it to `true` at the end
   (`DictionaryImporter.importDictionary`), so the next run sees the flag and replaces that title.
   The marker stays `'in-progress'`, so the backend reopens the welcome page on the next browser
-  start and the repair happens without user action.
+  start and the repair happens without user action. Failed batch writes also leave the title incomplete.
 - **Failure in phase B** (import errors, shown as «ошибка импорта <title> (<importer text>)»;
   or a revision mismatch after import «версии словарей не совпадают…»): the marker stays
   `'in-progress'` and `flibDictionariesRetryAfter` = now + 24 h.

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import {TRAPS_PAIR} from '../data/flib-traps.js';
+import {TRAPS_PAIR, isTrapsDictionary} from '../data/flib-traps.js';
 import {translate} from '../i18n/ui-language.js';
 import {log} from '../core/log.js';
 import {isFlibHost} from '../data/flib-host.js';
@@ -225,12 +225,19 @@ export class DisplayTranslation {
             void this._applyState();
         });
         void this._loadOpenState();
-        // Словарь поставили / удалили, пока окно открыто: «Перевод ⚠» и кнопка
-        // «Перевод» должны поменяться местами без нового поиска.
-        this._display.application.on('databaseUpdated', () => {
-            if (this._trapsStrict) {
-                this._trapsStrict = false;
-                this._renderColumns(false);
+        this._display.application.on('databaseUpdated', ({type}) => {
+            if (type === 'dictionary') {
+                // A newly matching revision cannot authorize rows from a previous
+                // lookup. Drop history snapshots and reload the current article.
+                this._display.history.clear();
+                if ([...this._entries.values()].some(({definitions}) => definitions.some(({dictionary}) => isTrapsDictionary(dictionary)))) {
+                    this._contentUpdateToken = null;
+                    this._applyStateToken = null;
+                    this._trapsStrict = false;
+                    this._renderColumns(false);
+                    this._display.searchLast(false);
+                    return;
+                }
             }
             void this._onContentUpdateComplete();
         });
@@ -574,7 +581,7 @@ export class DisplayTranslation {
      * на узел `.definition-item`), а не позиционно — иначе рискуем задеть
      * английскую статью, вставленную рядом.
      *
-     * ⚠️ Гейт по `resultOutputMode === 'group'` — тому же условию, что решает,
+     * Для основного словаря действует гейт по `resultOutputMode === 'group'` — тому же условию, что решает,
      * может ли колонка вообще существовать (`_shouldShowButton`). Вне group
      * статьи не сливаются в одну сущность, хозяина для перевода не найти
      * никогда, и колонки, которая вернула бы спрятанный перевод, не будет —
@@ -590,9 +597,9 @@ export class DisplayTranslation {
      */
     _hideTranslationSourceDefinitions(entryNode) {
         const options = this._display.getOptions();
-        if (options === null || options.general.resultOutputMode !== 'group') {
-            return;
-        }
+        // History may still contain grouped rows after a settings change.
+        const grouped = options?.general.resultOutputMode === 'group';
+        const hideTraps = options?.flibTranslation.trapsEnabled === false;
         // ⚠️ Уборка РВЁТ позиционное соответствие «i-й узел = definitions[i]»:
         // после неё узлов меньше, чем определений, и считать, что удалённые
         // всегда стоят в хвосте, нельзя — порядок определений задаёт
@@ -603,11 +610,11 @@ export class DisplayTranslation {
         // `display.js` (`_getDictionaryEntryVisibleDefinitionIndex`); она
         // переведена на `data-index` узла. Если появится второй такой
         // читатель — он обязан делать то же самое.
-        const {translationDictionary} = options.flibTranslation;
+        const translationDictionary = options?.flibTranslation.translationDictionary;
         let removedAny = false;
         for (const item of entryNode.querySelectorAll('.definition-item')) {
             const {dictionary} = /** @type {HTMLElement} */ (item).dataset;
-            if (dictionary === translationDictionary || dictionary === TRAPS_PAIR.translationDictionary) {
+            if ((grouped && dictionary === translationDictionary) || dictionary === TRAPS_PAIR.translationDictionary || (hideTraps && dictionary === TRAPS_PAIR.hostDictionary)) {
                 item.remove();
                 removedAny = true;
             }

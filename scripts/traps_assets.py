@@ -30,6 +30,17 @@ def inflection_rule(word, pos):
     return pos if pos in ('n', 'v', 'adj', 'adv') else ''
 
 
+def check_text_only(value):
+    if isinstance(value, list):
+        for child in value:
+            check_text_only(child)
+    elif isinstance(value, dict):
+        if value.get('type') == 'image' or value.get('tag') == 'img':
+            raise ValueError('Images are unavailable in text-only dictionaries')
+        for child in value.values():
+            check_text_only(child)
+
+
 def validate(banks):
     """Only public glossary fields participate in the fingerprint."""
     keys = []
@@ -44,6 +55,7 @@ def validate(banks):
                 raise ValueError('Missing POS or glossary')
             if (reading, rules, score, tags) != ('', inflection_rule(word, pos), 0, ''):
                 raise ValueError('Unexpected term metadata')
+            check_text_only(glossary)
             seen_ids.add(stamp)
             seen_words.add(word.casefold())
             pairs.append((stamp, word, pos))
@@ -93,9 +105,15 @@ def manifest(folder, revision, base):
         name = meta['title'] + '.zip'
         path = Path(folder) / name
         with zipfile.ZipFile(path) as z:
-            if sorted(z.namelist()) != ['index.json', BANK] or json.loads(z.read('index.json')) != meta:
+            if any(i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in z.infolist()):
+                raise ValueError(f'Unsupported ZIP compression in {name}')
+            if sorted(z.namelist()) != ['index.json', BANK] or z.read('index.json') != encoded(meta):
                 raise ValueError(f'Wrong archive contents or revision in {name}')
-            banks.append(json.loads(z.read(BANK)))
+            raw = z.read(BANK)
+            bank = json.loads(raw.decode('utf-8'))
+            if raw != encoded(bank):
+                raise ValueError(f'Noncanonical term bank in {name}')
+            banks.append(bank)
         content = path.read_bytes()
         entries.append(dict(title=meta['title'], file=name, size=len(content),
                             sha256=hashlib.sha256(content).hexdigest(),

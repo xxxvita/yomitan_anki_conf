@@ -429,6 +429,7 @@ export const messagesRu = {
     'menu.find': 'Найти в Flib-club',
     'provision.broken': 'загрузка {file} оборвалась',
     'provision.checking': 'Проверяю словари Flib…',
+    'provision.indexMismatch': 'название или версия словаря в {file} не совпадает с манифестом',
     'provision.checksum': 'контрольная сумма {file} не совпадает с манифестом',
     'provision.downloading': 'Загружаю словари Flib… ({index} из {count})',
     'provision.failed': 'Не удалось установить словари Flib: {message}',
