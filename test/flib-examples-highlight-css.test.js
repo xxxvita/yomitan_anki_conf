@@ -43,3 +43,11 @@ describe('header «Примеры» highlight selectors', () => {
         expect(other[0]).toContain('.action-button-examples');
     });
 });
+
+test('the density selector leaves the translation switch reachable in narrow popups', () => {
+    const css = readFileSync(new URL('../ext/css/flib-card.css', import.meta.url), 'utf8');
+    const actions = /\.popup-toolbar-actions\s*\{([^}]*)\}/.exec(css)?.[1];
+    expect(actions).toMatch(/flex-wrap:\s*wrap;/);
+    expect(actions).toMatch(/max-width:\s*100%;/);
+    expect(actions).toMatch(/min-width:\s*0;/);
+});

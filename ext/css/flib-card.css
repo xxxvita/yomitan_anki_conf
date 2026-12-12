@@ -731,6 +731,10 @@ button.fc-switch[aria-checked=true] .fc-switch-track::after {
     border-bottom: 1px solid var(--fc-line);
 }
 .popup-toolbar-actions {
+    /* Bound the shared flex slot so opening Examples can wrap its controls. */
+    min-width: 0;
+    max-width: 100%;
+    justify-content: flex-end;
     gap: 0.5em;
     flex-wrap: wrap;
 }
