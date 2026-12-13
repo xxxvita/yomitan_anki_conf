@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import {parseJson} from '../core/json.js';
 import {FLIB_SITE_URL} from '../data/flib-host.js';
 
 /*
@@ -122,6 +123,23 @@ export async function handleFlibYoutubeProxy(msg, sender, fetchImpl, beforeNetwo
     if (!ALLOWED_PATHS.has(pathname) || !ALLOWED_METHODS.has(method)) { return makeResponse(403, 'Forbidden'); }
     const body = msg.body;
     if (body !== null && typeof body !== 'string') { return makeResponse(400, 'Bad Request'); }
+    if (pathname === FEEDBACK_PATH) {
+        // The shared site player also posts automatic error reports here. Keep those
+        // local, before charging the tab's quota for explicit votes.
+        if (method !== 'POST' || body === null) { return makeResponse(400, 'Bad Request'); }
+        let verdict;
+        try {
+            const data = parseJson(body);
+            if (typeof data !== 'object' || data === null || !('verdict' in data)) { return makeResponse(400, 'Bad Request'); }
+            verdict = data.verdict;
+        } catch (_) {
+            return makeResponse(400, 'Bad Request');
+        }
+        if (verdict === 'unplayable') { return makeResponse(204, 'No Content'); }
+        if (verdict !== 'like' && verdict !== 'dislike' && verdict !== 'flag') {
+            return makeResponse(400, 'Bad Request');
+        }
+    }
     const headers = (typeof msg.headers === 'object' && msg.headers !== null) ? msg.headers : {};
     const local = typeof beforeNetwork === 'function' ? beforeNetwork(pathname, method) : null;
     if (local !== null) { return local; }
@@ -153,8 +171,7 @@ const FEEDBACK_WINDOW_MS = 60 * 1000;
  * Прокси с состоянием фоновой части:
  * - работает только при включённой бете (I1), иначе 403;
  * - /api/feedback/video — не больше FEEDBACK_LIMIT запросов за FEEDBACK_WINDOW_MS с одной вкладки (I2):
- *   страница может подделать события моста, и каждое onError копии шлёт такой POST с anon_id
- *   пользователя. Сверх лимита — местный 429, в сеть ничего; отказанный запрос не считается.
+ *   Учитываются только ручные оценки. Сверх лимита — местный 429, отказанный запрос не считается.
  * Состояние: `_feedback` — вкладка -> времена пропущенных запросов за последнее окно (в памяти;
  * засыпание service worker'а лимит сбрасывает). Старые записи вычищаются при каждом запросе.
  */

@@ -20,9 +20,9 @@
 // subtitles live only over the picture, never in the panel). In YouTube's full screen (`data-yt-fs` on
 // #flib-yt-root, fs-flag.ts) they go into a stack (one column, EN above RU) held at the bottom of the overlay:
 // the stage ends at the top of our panel there (stage.ts), so the plates sit just above it and never overlap
-// each other. The copy's drag is off in full screen only.
+// each other. Small videos also use this stack to avoid the vote buttons.
 import {useLayoutEffect, useRef, type ReactNode, type RefObject} from 'react';
-import {useYtFullscreen} from './fs-store';
+import {useStackedPlates} from './fs-store';
 import './plates.css';
 
 type SubtitleMode = 'l2' | 'l2l1' | 'hidden';
@@ -44,7 +44,7 @@ function useNoDrag(): RefObject<HTMLDivElement> {
 }
 
 /**
- * Full screen: the plates in place, in one column at the bottom of the stage's .overlay (plates.css).
+ * The plates in place, in one column at the bottom of the stage's .overlay (plates.css).
  */
 function YtPlateStack({children, mode}: {children?: ReactNode, mode: SubtitleMode}) {
     const ref = useNoDrag();
@@ -54,10 +54,9 @@ function YtPlateStack({children, mode}: {children?: ReactNode, mode: SubtitleMod
 }
 
 /**
- * In YouTube's full screen the plates in a stack; otherwise in place, as the copy renders them.
+ * Stack the plates in full screen and on small videos. Elsewhere preserve the original drag positions.
  */
 export function YtPlateSlot({children, mode = 'l2l1'}: {children?: ReactNode, mode?: SubtitleMode}) {
-    const fullscreen = useYtFullscreen();
-    if (fullscreen) { return <YtPlateStack mode={mode}>{children}</YtPlateStack>; }
+    if (useStackedPlates()) { return <YtPlateStack mode={mode}>{children}</YtPlateStack>; }
     return <>{children}</>;
 }

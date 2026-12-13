@@ -15,8 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 /*
- * The EN/RU plates in YouTube's full screen only (PlateSlot.tsx). In normal mode the plates are the copy's,
- * in place over the video, with no rule of ours. The copy's plates are absolutely placed by inline style
+ * The EN/RU plates in full screen and on small videos (PlateSlot.tsx). Regular videos retain the original drag handlers. The copy's plates are absolutely placed by inline style
  * (useDraggablePosition: left, bottom or top, transform) over the stage; in the stack they flow, so every
  * one of those is overridden with !important (an inline style loses only to !important). Plain class
  * selectors are scoped by the build to the container and the portal node.
@@ -57,4 +56,87 @@
   transform: none !important;
   max-width: 90%;
   cursor: auto !important;
+}
+
+/* Let both bottom-anchored plates share the available space, even when the
+   translation wraps. The copy switches from translateX to translate when the
+   user drags either plate, restoring its free positioning on that frame. */
+.player-stage .overlay > .subtitle-overlay {
+  width: max-content;
+}
+
+.player-stage .overlay:has(> .subtitle-overlay--l2[style*="translateX"] ~ .subtitle-overlay--l1[style*="translateX"]) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-bottom: 10px;
+  box-sizing: border-box;
+}
+
+.player-stage .overlay:has(> .subtitle-overlay--l2[style*="translateX"] ~ .subtitle-overlay--l1[style*="translateX"]) > .subtitle-overlay {
+  position: relative !important;
+  left: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+}
+
+/* The form extends below a short player. Lift the stacking context above the timeline
+   only while it is open. The buttons alone keep their usual stacking order. */
+.player-stage:has(.vvb-form) {
+  z-index: 1056;
+}
+
+/* Reserve the right edge of small videos for the vote buttons. */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-compact] .video-vote-bar {
+  top: 0;
+  right: 0;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-compact] .vvb-row {
+  flex-direction: column;
+  gap: 0;
+  padding: 1px;
+  max-height: var(--flib-yt-stage-height);
+  box-sizing: border-box;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-compact] .vvb-btn {
+  width: 24px;
+  flex: none;
+  height: clamp(16px, calc((var(--flib-yt-stage-height) - 4px) / 3), 24px);
+  padding: 0;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-compact] .vvb-form {
+  width: clamp(180px, var(--flib-yt-stage-width), 320px);
+  margin-right: min(0px, calc(var(--flib-yt-stage-width) - 180px));
+  max-height: max(120px, calc(100dvh - var(--flib-yt-stage-top) - 94px));
+  overflow-y: auto;
+  background: rgb(16 13 10 / 94%);
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-compact] .flib-yt-plates-fs {
+  right: 30px;
+  max-height: 100%;
+  gap: 1px;
+  padding: 0;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-compact] .subtitle-overlay {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: 100%;
+  padding: 0 3px;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-compact] :is(.subtitle-l1, .subtitle-l2) {
+  font-size: min(clamp(10px, calc(var(--flib-yt-stage-height) * 0.4), 18px), clamp(12px, calc(var(--flib-yt-stage-width) * 0.05), 18px));
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
 }

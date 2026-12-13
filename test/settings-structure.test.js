@@ -30,7 +30,7 @@ import {UserTagsController} from '../ext/js/pages/settings/user-tags-controller.
 import {setupDomTest} from './fixtures/dom-test.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FLIB_ANCHORS = ['about-flib-club', 'flib-server', 'flib-dictionaries', 'flib-cards', 'flib-view'];
+const FLIB_ANCHORS = ['about-flib-club', 'flib-server', 'flib-dictionaries', 'flib-youtube', 'flib-cards', 'flib-view'];
 /** Узлы, чьи атрибуты страница обязана сохранить целиком. */
 const PINNED_SELECTOR = ['input', 'textarea', 'select', 'button', 'label', 'a', '[id]', '[role]', '[data-i18n]', '[data-i18n-placeholder]', '[data-show-for-browser]', '[data-hide-for-browser]', '[data-show-for-os]'].map((selector) => `.content-center ${selector}`).join(',');
 /** Единственные намеренные перемены в этих узлах: ключи заголовков и перевод раздела тегов. */
@@ -204,8 +204,13 @@ describe('ничего не потеряно при переносе', () => {
         for (const item of MARKUP_CHANGES.keys()) { expect(base.markup, item).toContain(item); }
     });
 
-    test('пункты advanced-only и debug-only те же', () => {
-        expect(current.advancedOnly).toStrictEqual(base.advancedOnly);
+    test('только настройки YouTube вышли из Advanced, debug-only без изменений', () => {
+        const moved = new Set([
+            'div.settings-item.advanced-only|flib-youtube-hotkeys|||YouTube panel hotkeys|',
+            'div.settings-item.advanced-only||||Subtitle panel theme|global.flibYoutube.theme',
+            'div.settings-item.advanced-only||||Subtitle panel under YouTube (beta)|global.flibYoutube.beta',
+        ]);
+        expect(current.advancedOnly).toStrictEqual(base.advancedOnly.filter((item) => !moved.has(item)));
         expect(current.debugOnly).toStrictEqual(base.debugOnly);
     });
 
@@ -225,7 +230,7 @@ describe('ничего не потеряно при переносе', () => {
 describe('боковое меню', () => {
     const children = [...get('.sidebar-body').children];
 
-    test('группа Flib-club с пятью якорями, затем Yomitan с прежними пунктами в прежнем порядке', () => {
+    test('группа Flib-club с шестью якорями, затем Yomitan с прежними пунктами в прежнем порядке', () => {
         expect(children.map((node) => (node.localName === 'a' ? node.getAttribute('href') : `${node.localName}.${node.className} ${node.textContent}`))).toStrictEqual([
             'div.outline-group Flib-club',
             ...FLIB_ANCHORS.map((id) => `#${id}`),
@@ -253,7 +258,9 @@ describe('разделы Flib-club', () => {
         for (const [selector, start, end] of [
             ['#flib-personal-key-input', 'flib-server', 'flib-dictionaries'],
             ['#flib-gateway-url-input', 'flib-server', 'flib-dictionaries'],
-            ['#flib-dictionaries-provisioning', 'flib-dictionaries', 'flib-cards'],
+            ['#flib-traps-button', 'flib-dictionaries', 'flib-youtube'],
+            ['[data-setting="flibTranslation.trapsEnabled"]', 'flib-dictionaries', 'flib-youtube'],
+            ['#flib-dictionaries-provisioning', 'flib-dictionaries', 'flib-youtube'],
             ['[data-setting="flibService.enrichCards"]', 'flib-cards', 'tags'],
             ['#flib-enrich-cards-options [data-setting="flibService.createReverseCard"]', 'flib-cards', 'tags'],
             ['#flib-enrich-cards-options [data-setting="flibService.createPhrasesCard"]', 'flib-cards', 'tags'],
@@ -266,8 +273,21 @@ describe('разделы Flib-club', () => {
         expect(isBetween(get('h2#tags'), 'flib-cards', 'flib-view')).toBe(true);
     });
 
+    test('из меню без Advanced доступны переключатель, тема и клавиши плеера YouTube', () => {
+        const link = get('.sidebar-body a[href="#flib-youtube"]');
+        expect(link.closest('.advanced-only,.debug-only,[hidden]:not(body)')).toBeNull();
+        const group = get('.heading-container:has(h2#flib-youtube) + .settings-group[data-flib]');
+        const items = all(group, ':scope > .settings-item');
+        expect(items).toHaveLength(3);
+        for (const [index, selector] of ['[data-setting="global.flibYoutube.beta"]', '[data-setting="global.flibYoutube.theme"]', '#flib-youtube-hotkeys'].entries()) {
+            const control = get(selector);
+            expect(control.closest('.settings-item')).toBe(items[index]);
+            expect(control.closest('.advanced-only,.debug-only,[hidden]:not(body)')).toBeNull();
+        }
+    });
+
     test('разделы Yomitan сохранили остальное в прежнем порядке', () => {
-        const moved = new Set(['Язык интерфейса · Interface language', 'Flib dictionaries (EN–EN + EN–RU)', 'Blurred translation']);
+        const moved = new Set(['Язык интерфейса · Interface language', 'Flib dictionaries (EN–EN + EN–RU)', 'Blurred translation', 'Subtitle panel under YouTube (beta)', 'Subtitle panel theme', 'YouTube panel hotkeys']);
         for (const [anchor, labels] of Object.entries(base.sections)) {
             if (FLIB_ANCHORS.includes(anchor) || anchor === 'tags') { continue; }
             expect(current.sections[anchor], anchor).toStrictEqual(labels.filter((label) => !moved.has(label)));
@@ -280,7 +300,7 @@ describe('разделы Flib-club', () => {
             expect(group.firstElementChild?.matches('.settings-item')).toBe(true);
             expect(group.querySelector('.settings-group')).toBeNull();
         }
-        expect(page.querySelector('#flib-dictionaries-provisioning')?.parentElement?.children).toHaveLength(1);
+        expect([...get('#flib-dictionaries-provisioning').parentElement?.children ?? []].map(({id}) => id)).toEqual(['flib-dictionaries-provisioning', 'flib-traps-provisioning']);
     });
 
     test('«Подробнее» тегов раскрывает своё пояснение', () => {
@@ -327,17 +347,17 @@ describe('ссылки на установку словарей', () => {
 describe('метка data-flib', () => {
     test('у пунктов меню, заголовков и групп наших разделов', () => {
         expect([...page.querySelectorAll('.sidebar [data-flib]')].map((node) => node.getAttribute('href') ?? node.textContent)).toStrictEqual(['Flib-club', ...FLIB_ANCHORS.map((id) => `#${id}`)]);
-        expect([...page.querySelectorAll('.heading-container[data-flib] h2')].map(({id}) => id)).toStrictEqual(['about-flib-club', 'flib-server', 'flib-dictionaries', 'flib-cards', 'tags', 'flib-view']);
+        expect([...page.querySelectorAll('.heading-container[data-flib] h2')].map(({id}) => id)).toStrictEqual(['about-flib-club', 'flib-server', 'flib-dictionaries', 'flib-youtube', 'flib-cards', 'tags', 'flib-view']);
         const groups = all(page, '.content-center .settings-group:not(.page-loading-stalled-notification)').filter((node) => isBefore(node, get('h2#profile')));
-        expect(groups).toHaveLength(6);
+        expect(groups).toHaveLength(7);
         expect(groups.filter(({dataset}) => typeof dataset.flib === 'undefined')).toStrictEqual([]);
     });
 
-    test('и у шести наших пунктов в разделах Yomitan', () => {
+    test('и у трёх наших пунктов в разделах Yomitan', () => {
         const items = [...page.querySelectorAll('.settings-item[data-flib]')];
-        expect(items.map((node) => get('[data-i18n]', node).dataset.i18n)).toStrictEqual(['settings.contextMenu', 'settings.flibYoutubeBeta', 'settings.flibYoutubeTheme', 'settings.flibYoutubeHotkeys', 'settings.groupingTitle', 'settings.ankiUrlHint']);
-        expect(items[5].contains(get('[data-setting="anki.server"]'))).toBe(true);
-        expect(items[5].contains(get('[data-i18n="settings.ankiMore4"]'))).toBe(true);
+        expect(items.map((node) => get('[data-i18n]', node).dataset.i18n)).toStrictEqual(['settings.contextMenu', 'settings.groupingTitle', 'settings.ankiUrlHint']);
+        expect(items[2].contains(get('[data-setting="anki.server"]'))).toBe(true);
+        expect(items[2].contains(get('[data-i18n="settings.ankiMore4"]'))).toBe(true);
         for (const node of page.querySelectorAll('[data-flib]')) {
             expect(node.matches('.outline-group,.outline-item,.heading-container,.settings-group,.settings-item'), node.className).toBe(true);
         }
@@ -371,6 +391,7 @@ describe('тексты', () => {
             const walker = page.createTreeWalker(block, 4);
             for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
                 const text = squash(node.nodeValue);
+                if (/^[A-Z]$/.test(text) && node.parentElement?.matches('#flib-youtube-hotkeys .flib-yt-hotkey-key')) { continue; }
                 if (/\p{L}/u.test(text) && !names.has(text) && node.parentElement?.closest('[data-i18n],code') === null) { found.push(text); }
             }
         }
@@ -380,7 +401,18 @@ describe('тексты', () => {
     test('заголовки групп меню не переводятся, старых ключей больше нет', () => {
         for (const {dataset} of all(page, '.outline-group')) { expect(dataset.i18n).toBeUndefined(); }
         for (const key of ['about.heading', 'settings.server']) { expect(Object.hasOwn(messagesRu, key), key).toBe(false); }
-        expect(FLIB_ANCHORS.map((id) => messagesRu[get(`h2#${id}>a`).dataset.i18n ?? ''])).toStrictEqual(['О Flib-club', 'Ключ и права', 'Словари Flib', 'Карточки Anki', 'Вид карточки']);
+        expect(FLIB_ANCHORS.map((id) => messagesRu[get(`h2#${id}>a`).dataset.i18n ?? ''])).toStrictEqual(['О Flib-club', 'Ключ и права', 'Словари Flib', 'YouTube', 'Карточки Anki', 'Вид карточки']);
+    });
+
+    test('название плеера и подсказка о кнопке панели на обоих языках', () => {
+        const item = get('[data-setting="global.flibYoutube.beta"]').closest('.settings-item');
+        const label = item?.querySelector('.settings-item-label')?.getAttribute('data-i18n') ?? '';
+        const hint = item?.querySelector('.settings-item-description')?.getAttribute('data-i18n') ?? '';
+        expect(messagesRu[label]).toBe('Включить плеер Flib-club на страницах YouTube');
+        expect(messagesEn[label]).toBe('Enable the Flib-club player on YouTube pages');
+        expect(messagesRu[hint]).toContain('кнопк');
+        expect(messagesEn[hint]).toContain('button');
+        for (const text of [messagesRu[hint], messagesEn[hint]]) { expect(text).not.toMatch(/beta|бета|«C»|subtitles below|субтитры под/i); }
     });
 
     test('тексты тегов говорят о настоящих метках и не называют плагин Yomitan', () => {

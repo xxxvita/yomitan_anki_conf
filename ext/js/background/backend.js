@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+
+import {TRAPS_PAIR, isTrapsDictionary} from '../data/flib-traps.js';
 import {AccessibilityController} from '../accessibility/accessibility-controller.js';
 import {AnkiConfClient} from '../comm/anki-conf-client.js';
 import {AnkiConnect} from '../comm/anki-connect.js';
@@ -34,7 +36,7 @@ import {clone, deferPromise, promiseTimeout} from '../core/utilities.js';
 import {generateAnkiNoteMediaFileName, INVALID_NOTE_ID, isNoteDataValid} from '../data/anki-util.js';
 import {arrayBufferToBase64} from '../data/array-buffer-util.js';
 import {applyDictionarySettingsReconcile, applyEnsuredDictionarySettings} from '../data/dictionary-settings-util.js';
-import {FLIB_PROVISIONED_MARKER_KEY, FLIB_RETRY_AFTER_KEY, shouldForceWelcome} from '../data/flib-dictionary-provisioning.js';
+import {FLIB_PROVISIONED_MARKER_KEY, FLIB_RETRY_AFTER_KEY, FLIB_SETTINGS_SNAPSHOT_KEY, TRAPS_MARKER_KEY, TRAPS_RETRY_KEY, shouldForceWelcome} from '../data/flib-dictionary-provisioning.js';
 import {buildOutboxRecord} from '../data/flib-event-envelope.js';
 import {FlibEventsDatabase} from '../data/flib-events-database.js';
 import {FLIB_SENTENCE_MAX_CHARS, normalizeSentenceKey} from '../data/flib-pos.js';
@@ -662,7 +664,7 @@ export class Backend {
             this._attachOmniboxListener();
 
             const options = this._getProfileOptions({current: true}, false);
-            if (options.general.showGuide || await this._isProvisioningPending()) {
+            if (options.general.showGuide || await this._isProvisioningPending(options.flibTranslation.trapsEnabled)) {
                 void this._openWelcomeGuidePageOnce();
             }
 
@@ -1496,12 +1498,25 @@ export class Backend {
         /** @type {import('dictionary-importer').Summary[]} */
         let installed = [];
         let stable = false;
+        const pending = new Set(/** @type {string[]} */ ([]));
         for (let attempt = 0; attempt < ENSURE_DICTIONARY_SETTINGS_ATTEMPTS && !stable; ++attempt) {
             const generation = this._settingsGeneration;
             installed = await this._dictionaryDatabase.getDictionaryInfo();
+            // During replacement, leave the previous entry in place. Otherwise an
+            // automatic default would be indistinguishable from a real edit.
+            const stored = await chrome.storage.local.get([TRAPS_MARKER_KEY, FLIB_SETTINGS_SNAPSHOT_KEY]);
+            pending.clear();
+            if (stored[TRAPS_MARKER_KEY] === 'in-progress') {
+                const snapshots = /** @type {unknown} */ (stored[FLIB_SETTINGS_SNAPSHOT_KEY]);
+                if (snapshots && typeof snapshots === 'object') {
+                    for (const title of Object.values(TRAPS_PAIR)) {
+                        if (Object.hasOwn(snapshots, title)) { pending.add(title); }
+                    }
+                }
+            }
             stable = generation === this._settingsGeneration;
         }
-        const changed = applyEnsuredDictionarySettings(this._getOptionsFull(true), installed, newDictionariesEnabled, {removeAbsent: stable});
+        const changed = applyEnsuredDictionarySettings(this._getOptionsFull(true), installed, newDictionariesEnabled, {removeAbsent: stable, pending});
         if (changed) { await this._saveOptions(source); }
         return changed;
     }
@@ -1515,7 +1530,13 @@ export class Backend {
     async _onApiReconcileDictionarySettings({request, source}, sender) {
         if (!this._canSenderReadFlibSecrets(sender)) { throw new Error('reconcileDictionarySettings is only available to extension pages'); }
         const changed = applyDictionarySettingsReconcile(this._getOptionsFull(true), request);
-        if (changed) { await this._saveOptions(source); }
+        // A previous storage write may have failed after updating the live options.
+        if (changed || request.recover) {
+            await this._saveOptions(source);
+        } else if (isTrapsDictionary(request.title)) {
+            // Even a no-op replacement invalidates reads taken during the deletion gap.
+            ++this._settingsGeneration;
+        }
         return changed;
     }
 
@@ -3815,7 +3836,8 @@ export class Backend {
      * @returns {boolean}
      */
     _isAnyDictionaryEnabled(options) {
-        for (const {enabled} of options.dictionaries) {
+        for (const {enabled, name} of options.dictionaries) {
+            if (!options.flibTranslation.trapsEnabled && isTrapsDictionary(name)) { continue; }
             if (enabled) {
                 return true;
             }
@@ -4519,6 +4541,11 @@ export class Backend {
         if (typeof deinflect !== 'boolean') { deinflect = true; }
         if (typeof primaryReading !== 'string') { primaryReading = ''; }
         const enabledDictionaryMap = this._getTranslatorEnabledDictionaryMap(options);
+        // Only grouped results have a translation column. Never surface a
+        // standalone Russian usage warning when its English host is disabled.
+        if (mode !== 'group' || !enabledDictionaryMap.has(TRAPS_PAIR.hostDictionary)) {
+            enabledDictionaryMap.delete(TRAPS_PAIR.translationDictionary);
+        }
         const {
             general: {mainDictionary, sortFrequencyDictionary, sortFrequencyDictionaryOrder, language},
             scanning: {alphanumeric},
@@ -4529,7 +4556,7 @@ export class Backend {
         } = options;
         const textReplacements = this._getTranslatorTextReplacements(textReplacementsOptions);
         let excludeDictionaryDefinitions = null;
-        if (mode === 'merge' && !enabledDictionaryMap.has(mainDictionary)) {
+        if (mode === 'merge' && !isTrapsDictionary(mainDictionary) && !enabledDictionaryMap.has(mainDictionary)) {
             enabledDictionaryMap.set(mainDictionary, {
                 index: enabledDictionaryMap.size,
                 alias: mainDictionary,
@@ -4578,6 +4605,7 @@ export class Backend {
         for (const dictionary of options.dictionaries) {
             if (!dictionary.enabled) { continue; }
             const {name, alias, allowSecondarySearches, partsOfSpeechFilter, useDeinflections} = dictionary;
+            if (!options.flibTranslation.trapsEnabled && isTrapsDictionary(name)) { continue; }
             enabledDictionaryMap.set(name, {
                 index: enabledDictionaryMap.size,
                 alias,
@@ -4626,13 +4654,16 @@ export class Backend {
      * when `showGuide` is off. Decided by shouldForceWelcome: never once installed (marker true);
      * otherwise (never installed or 'in-progress') not before flibDictionariesRetryAfter, which
      * every recorded failure sets 24 h ahead. At most once per browser session
-     * (_openWelcomeGuidePageOnce).
+     * (_openWelcomeGuidePageOnce). An installed base can separately need the optional pair.
+     * @param {boolean} trapsEnabled
      * @returns {Promise<boolean>}
      */
-    async _isProvisioningPending() {
+    async _isProvisioningPending(trapsEnabled) {
         try {
-            const store = await chrome.storage.local.get([FLIB_PROVISIONED_MARKER_KEY, FLIB_RETRY_AFTER_KEY]);
-            return shouldForceWelcome(store[FLIB_PROVISIONED_MARKER_KEY], store[FLIB_RETRY_AFTER_KEY], Date.now());
+            const store = await chrome.storage.local.get([FLIB_PROVISIONED_MARKER_KEY, FLIB_RETRY_AFTER_KEY, TRAPS_MARKER_KEY, TRAPS_RETRY_KEY]);
+            const marker = /** @type {unknown} */ (store[FLIB_PROVISIONED_MARKER_KEY]);
+            if (marker !== true) { return shouldForceWelcome(marker, store[FLIB_RETRY_AFTER_KEY], Date.now()); }
+            return trapsEnabled && shouldForceWelcome(store[TRAPS_MARKER_KEY], store[TRAPS_RETRY_KEY], Date.now());
         } catch (e) {
             return false;
         }

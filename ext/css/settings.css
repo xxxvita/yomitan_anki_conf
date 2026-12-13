@@ -2864,6 +2864,13 @@ button.hotkey-list-item-enabled-button[data-scope-count='0'] {
     border-bottom-left-radius: 0;
 }
 /* Alone in its group, the multi-line button would be cut by the group's overflow. */
+:root[data-page-type=settings] #flib-traps-provisioning .settings-item-right {
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.75em;
+}
 :root[data-page-type=settings] #flib-dictionaries-provisioning .settings-item-right {
     max-height: none;
 }

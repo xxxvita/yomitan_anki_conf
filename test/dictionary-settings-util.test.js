@@ -48,6 +48,11 @@ describe('createDefaultDictionarySettings', () => {
 });
 
 describe('ensureDictionaryEntries', () => {
+    test('old backups gain missing traps under the profile switch while explicit choices survive', () => {
+        const disabled = entry('flibooster-traps-en', {enabled: false});
+        expect(ensureDictionaryEntries([disabled], [installed(disabled.name), installed('flibooster-traps-ru'), installed('Other')], false))
+            .toEqual([disabled, entry('flibooster-traps-ru'), entry('Other', {enabled: false})]);
+    });
     test('consistent list → null (nothing to write)', () => {
         expect(ensureDictionaryEntries([entry('A'), entry('B')], [installed('A'), installed('B')], false)).toBe(null);
     });
@@ -160,4 +165,28 @@ describe('applyDictionarySettingsReconcile (backend, on the live options)', () =
         expect(applyDictionarySettingsReconcile(options, request)).toBe(true);
         expect(applyDictionarySettingsReconcile(options, request)).toBe(false);
     });
+});
+
+test('a pending traps replacement keeps the live entry even if the user has enabled it back to defaults', () => {
+    const title = 'flibooster-traps-en';
+    const live = entry(title);
+    const options = {dictionaries: [live], general: {mainDictionary: ''}};
+    const full = /** @type {import('settings').Options} */ (/** @type {unknown} */ ({profiles: [{id: 'p', options}]}));
+    applyDictionarySettingsReconcile(full, {
+        title,
+        styles: '',
+        enabledProfileIds: ['p'],
+        setMainDictionaryIfEmpty: false,
+        preferred: {p: {entry: entry(title, {enabled: false}), index: 0}},
+    });
+    expect(options.dictionaries).toEqual([live]);
+});
+
+test('ensure leaves a pending traps replacement to the importer through delete and reinsert', () => {
+    const title = 'flibooster-traps-ru';
+    const live = entry(title, {enabled: false});
+    const pending = {pending: new Set([title])};
+    expect(ensureDictionaryEntries([live], [], false, pending)).toBeNull();
+    expect(ensureDictionaryEntries([], [installed(title)], false, pending)).toBeNull();
+    expect(ensureDictionaryEntries([], [installed(title)], false)).toEqual([entry(title)]);
 });

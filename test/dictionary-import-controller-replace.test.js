@@ -136,10 +136,10 @@ function setup(state) {
         if (state.fatalErrors) { return {result: null, errors: state.fatalErrors}; }
         return {result: {title: TITLE, sequenced: false, styles: ''}, errors: [...(state.nonFatalErrors ?? [])]};
     });
-    const addOriginal = /** @type {(summary: unknown, settings: unknown) => Promise<Error[]>} */ (self._addDictionarySettings).bind(controller);
-    self._addDictionarySettings = async (/** @type {unknown} */ summary, /** @type {unknown} */ settings) => {
+    const addOriginal = /** @type {(summary: unknown, settings: unknown, recover?: boolean) => Promise<Error[]>} */ (self._addDictionarySettings).bind(controller);
+    self._addDictionarySettings = async (/** @type {unknown} */ summary, /** @type {unknown} */ settings, recover = false) => {
         appliedSettings.push(settings);
-        return await addOriginal(summary, settings);
+        return await addOriginal(summary, settings, recover);
     };
     /**
      * @param {boolean} replace
@@ -299,4 +299,41 @@ describe('_addDictionarySettings sends ONE backend reconcile (no page-side read-
     });
 });
 
+test('a sequenced usage dictionary never replaces the primary lookup source and supports all profiles', async () => {
+    const s = setup({dictionaries: {p1: [], p2: []}});
+    const add = /** @type {(summary: unknown, settings: unknown) => Promise<Error[]>} */ (s.controller._addDictionarySettings);
+    await add({title: 'flibooster-traps-en', sequenced: true, styles: ''}, null);
+    expect(s.requests[0]).toMatchObject({enabledProfileIds: ['p1', 'p2'], setMainDictionaryIfEmpty: false});
+});
+
 /* eslint-enable no-underscore-dangle */
+
+test('recovery restores interrupted settings, preserves a later edit and enables a missing new entry', async () => {
+    const title = 'flibooster-traps-ru';
+    const saved = {...STALE, name: title, index: 0};
+    const edited = {...USER, name: title};
+    const s = setup({
+        dictionaries: {p1: [], p2: [edited], p3: []},
+        installed: [{title, revision: 'r2', importSuccess: true}],
+        stored: {[FLIB_SETTINGS_SNAPSHOT_KEY]: {[title]: {p1: saved, p2: saved}}},
+    });
+    const recover = /** @type {(title: string) => Promise<void>} */ (s.controller.recoverProvisionedSettings);
+    await recover.call(s.controller, title);
+    expect(s.profiles[0].options.dictionaries[0]).toMatchObject({alias: 'Old', enabled: false});
+    expect(s.profiles[1].options.dictionaries).toEqual([edited]);
+    expect(s.profiles[2].options.dictionaries[0]).toMatchObject({name: title, enabled: true});
+    expect(s.storage).toEqual({});
+});
+
+test.each([true, false])('traps keep edits made during import (has snapshot: %s)', async (hasSnapshot) => {
+    const title = 'flibooster-traps-en';
+    const initial = {...USER, name: title};
+    const s = setup({dictionaries: {p1: [initial]}});
+    // eslint-disable-next-line no-underscore-dangle
+    const add = /** @type {(summary: unknown, settings: unknown) => Promise<Error[]>} */ (s.controller._addDictionarySettings);
+    const snapshot = hasSnapshot ? {p1: {...initial, index: 0}} : null;
+    const edited = {...initial, enabled: false, alias: 'Late edit'};
+    s.profiles[0].options.dictionaries = [JMDICT, edited];
+    expect(await add({title, sequenced: true, styles: ''}, snapshot)).toEqual([]);
+    expect(s.profiles[0].options.dictionaries).toEqual([JMDICT, edited]);
+});

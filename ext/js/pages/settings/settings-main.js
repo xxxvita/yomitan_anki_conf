@@ -118,7 +118,7 @@ await Application.main(true, async (application) => {
     const dictionaryImportController = new DictionaryImportController(settingsController, modalController, statusFooter);
     dictionaryImportController.prepare();
 
-    setupDictionaryProvisioningButton(settingsController);
+    setupDictionaryProvisioningButton(settingsController, dictionaryImportController);
 
     const genericSettingController = new GenericSettingController(settingsController);
     preparePromises.push(setupGenericSettingController(genericSettingController));

@@ -378,7 +378,7 @@ export class StructuredContentGenerator {
             if (typeof open === 'boolean' && open) { node.setAttribute('open', ''); }
         }
         if (hasChildren) {
-            this._appendStructuredContent(node, resolveExampleSourceContent(content), dictionary, language);
+            this._appendStructuredContent(node, resolveExampleSourceContent(content, dictionary), dictionary, language);
         }
         return node;
     }

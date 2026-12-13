@@ -8,46 +8,84 @@ result below.
 
 ## Listing
 
-**Summary:**
-
-> Словарь в браузере: перевод слова при наведении, примеры из YouTube и фильмов,
-> карточки Anki в один клик.
-
-**Description:**
+**EN summary**
 
 ```text
-Flib-club — словарь английского прямо на странице, которую вы читаете.
+Practise English on YouTube. Replay a line, check its meaning in Russian and find videos that fit your vocabulary.
+```
 
-• Наведите мышь на слово с зажатым Shift — появится карточка: значения из
-  Wiktionary и перевод каждого значения на русский.
-• Фразы и идиомы находятся целиком: «call it a day», «a penny for your
-  thoughts», «such as».
-• Щелчок по любому слову внутри карточки открывает вложенную карточку — можно
-  разбираться в определениях, не теряя исходного слова.
-• «Примеры» — короткие фрагменты из YouTube и фильмов, где это слово звучит в
-  живой речи. Нужен личный ключ: бесплатный тестовый на 50 запросов к примерам
-  из YouTube и с небольшим месячным лимитом ИИ (выдаёт Telegram-бот) или платный.
-  Для фильмов нужен ключ с доступом к ним. Словарь работает бесплатно и без ключа.
-• У примеров YouTube кнопка «Открыть в плеере» открывает ролик на flib.club.
-  «С учётом моих знаний» и «Понятные» показывают на превью, сколько процентов
-  вам понятно (нужен маршрут на сайте Flib; для «Понятных» — полный ключ).
-• «В Anki» — карточка с переводом, примером, озвучкой и выбранными видео в
-  один клик (нужны Anki и дополнение AnkiConnect).
-• «?» — какая это часть речи именно в этом предложении и перевод всего
-  предложения на русский: карточка сама прокручивается к нужным значениям, а
-  перевод запоминается в расширении на вашем компьютере, и другие слова той же
-  фразы показывают его сразу (нужен личный ключ).
-• Окно фразы (Alt+Shift+A на выделенном тексте): видео с этой фразой, перевод по
-  кнопке «?» и карточка Anki с отмеченными видео. Выделенный в окне кусок
-  становится пропуском. Для видео и перевода нужен личный ключ, для сохранения
-  Anki должна быть открыта.
-• Права ключа, расход ИИ и озвучки видны в настройках, раздел «Ключ и права».
-• «Проверить текст» — отметьте знакомые слова в скопированном тексте, чтобы
-  видеть только новые (нужна программа Flibooster).
-• Размытый перевод: сначала подумайте сами, потом щёлкните.
+**EN description**
 
-Словари (английский и англо-русский, ~180 МБ) скачиваются автоматически при
-первом запуске. Расширение основано на открытом проекте Yomitan.
+```text
+You catch the words “turn down” in a video. Did someone refuse a date or lower the heat on a radiator? Replay the line on YouTube, check what the speaker meant and try the other meaning in a different scene. Flib-club helps Russian speakers practise listening to English this way.
+
+Replay one line on YouTube
+
+Open the Flib-club toolbar menu on a YouTube video and click the panel button. When Flib has captions for the video, the current line appears over the picture. Click a line on the timeline below the video to return to it. Use A–B repeat to listen again, then say the line along with the speaker. You can do this without an account, a Flib key or Anki.
+
+The player is enabled by default and the panel starts closed. In Settings → Flib-club → YouTube you can change the theme, reassign shortcuts or disable the player.
+
+Check the meaning in context
+
+Hold Shift and hover over the start of a phrase on a web page. Click Translation to compare the English explanation with the Russian one where available. In English pitfalls, look up “turn down” and follow the two video links to hear both meanings. Each English example and its Russian translation link to the same moment.
+
+English pitfalls includes 682 usage notes and 933 bilingual examples. The free dictionaries download automatically (about 180 MB). Once installed, they work offline without a key. You can switch English pitfalls off for each profile.
+
+Choose your next video
+
+Examples searches Flib for more clips from YouTube and films. Click “?” to see the part of speech and a translation of the sentence. With a Flib learning route, “With my known words” uses your personal vocabulary to find short clips. “Understandable” shows how much of an entire video’s vocabulary you know. A familiar exchange may be enough for today, or you may be ready for the whole episode.
+
+Practise from memory
+
+Select a sentence on a web page and press Alt+Shift+A. Highlight the words you want to recall, choose clips and save the exercise to Anki. Add another clip later using the same phrase, gap and deck, and it joins the existing note. This requires Anki and AnkiConnect.
+
+Access and data
+
+The open panel sends the video ID to flib.club for captions and keeps automatic playback error reports on the device. Russian lines appear when available. If you click Translate, Flib sends the selected lines to OpenAI using your key allowance. The Russian translations and timestamps are saved in a shared subtitle database.
+
+Translation on demand, server searches in the dictionary popup and personalised results require a Flib key. Trial limits apply. “Understandable” and use beyond trial limits require paid access. Film access depends on the key. Searches and translations send the requested words or text to Flib. Outside private windows, the route player on the Flib website uses your key to report which words you look up and which translations you reveal to adapt your route.
+
+The interface is available in English and Russian. Flib-club is an independently developed GPLv3 fork of Yomitan. It retains the hover lookup engine, dictionary import, settings framework and basic Anki integration. The YouTube practice player, bilingual usage lessons, vocabulary-based video selection and exercises with multiple clips are Flib-club features.
+```
+
+**RU summary**
+
+```text
+Учите английский на YouTube. Повторяйте реплики, сверяйтесь с русским переводом и находите видео по знакомым словам.
+```
+
+**RU description**
+
+```text
+В одном ролике вы слышите «turned down a date», в другом — «turning down the radiator». В первом случае человек отказался от свидания, во втором речь о том, чтобы убавить нагрев батареи. В Flib-club можно повторить обе реплики на YouTube, разобрать разницу и сохранить для тренировки ту фразу, которую хочется запомнить.
+
+Как расслышать фразу на YouTube
+
+Откройте ролик, нажмите значок Flib-club в браузере и включите панель. Если у Flib есть субтитры, текущая реплика появится поверх видео. Нажмите на неё на шкале под видео, чтобы вернуться к началу фразы. Включите повтор A–B, прослушайте фрагмент ещё раз и произнесите его вместе с говорящим. Для этого не нужны регистрация, ключ Flib или Anki.
+
+По умолчанию плеер включён, а панель закрыта. В настройках Flib-club → YouTube можно сменить тему, назначить свои клавиши или отключить плеер.
+
+Как проверить значение
+
+Удерживая Shift, наведите указатель на начало выражения на веб-странице. Нажмите «Перевод», чтобы увидеть рядом с английским объяснением русское, если оно есть. Найдите turn down в «Ловушках английского» и откройте два видео из статьи. Ссылка под каждой английской репликой и ссылка под её переводом ведут к одному моменту записи.
+
+В «Ловушках английского» собрано 682 разбора и 933 примера с переводом. Бесплатные словари загружаются автоматически (около 180 МБ). После загрузки они работают без интернета и ключа. «Ловушки» можно отключить отдельно для каждого профиля.
+
+Как выбрать следующее видео
+
+Кнопка «Примеры» ищет на сервере Flib другие отрывки из YouTube и фильмов. Нажмите «?», чтобы узнать часть речи и получить перевод предложения. Если у вас есть учебный маршрут Flib, режим «С учётом моих знаний» подберёт короткие отрывки по вашему словарю. В режиме «Понятные» индикатор на обложке покажет, какая доля слов знакома вам во всём видео. Так проще решить, посмотреть одну сцену или целый выпуск.
+
+Как запомнить реплику
+
+Выделите предложение на веб-странице и нажмите Alt+Shift+A. В окне фразы отметьте слова, которые хотите вспомнить самостоятельно, выберите видео и сохраните упражнение с пропуском в Anki. Если позже вы выберете для той же фразы с тем же пропуском в той же колоде другой отрывок, он добавится к существующей заметке. Для сохранения нужны Anki и AnkiConnect.
+
+Доступ и данные
+
+Открытая панель передаёт идентификатор видео на flib.club для загрузки субтитров и обрабатывает ошибки воспроизведения на устройстве. Русские строки видны, если для них есть перевод. По кнопке «Перевести» Flib отправляет выбранные строки в OpenAI за счёт лимита вашего ключа. Русский перевод и отметки времени сохраняются в общей базе субтитров.
+
+Для перевода по запросу, поиска на сервере из словарной карточки и персонального подбора нужен ключ Flib. Пробный доступ ограничен. Режим «Понятные» и использование сверх пробных лимитов требуют оплаты. Доступ к фильмам зависит от ключа. Для поиска и перевода в Flib передаются запрошенные слова или текст. Вне приватных окон плеер учебного маршрута на сайте Flib при наличии ключа передаёт в Flib сведения о просмотренных словах и открытых переводах для подбора видео.
+
+Интерфейс доступен на русском и английском. Flib-club — самостоятельный форк Yomitan (GPLv3). От него унаследованы поиск при наведении, импорт словарей, основа настроек и базовая интеграция с Anki. В Flib-club мы разработали учебный плеер для YouTube, двуязычные разборы, подбор видео по личному словарю и упражнения с несколькими видеопримерами.
 ```
 
 **Form choices:**
@@ -78,19 +116,49 @@ Flib-club — словарь английского прямо на страни
 
 ## Notes for reviewers
 
-Replace `<TEST KEY>` in the form only. Do not commit a real key.
+Append the dedicated review key only in the private AMO form. Keep the key out of the source and public fields.
 
 ```text
-Fork of Yomitan (GPL-3.0). Repository: https://github.com/xxxvita/yomitan_anki_conf
-Build instructions: BUILDING.md in the source archive. Node 24 needs no extra setup; tested on x86-64.
+Flib-club 0.8.0.0 | What changed since the 0.6.2 review
 
-TEST
-No login is needed. Install, wait for the two dictionaries (~180 MB) to download on the welcome page, open any English page, hold Shift and hover a word.
-Video examples need a personal Flib key. Enter this free test key (50 YouTube example requests and a small monthly AI limit) in Settings → Key and access: <TEST KEY>
-The same section then shows what the key allows and its AI and audio usage. «?» (part of speech, sentence and phrase translation) works with this key until its AI limit is used up.
-«Понятные» needs a full key and a route on the Flib site; with this test key it shows a message. «С учётом моих знаний» shows the percent rings only with a route; without one it shows examples without rings and a message that a route is needed. The checkbox and «Открыть в плеере» are on every YouTube example.
-Anki features need local Anki with AnkiConnect. The optional local Flibooster app adds word checking and is used when it is running: «Проверить текст» (Check text) is disabled without it. With Anki closed the button «В Anki» (To Anki) stays in the phrase window, and a press asks to open Anki.
+In 0.6.2, “Open in player” took learners to a separate page on flib.club. This version adds a listening exercise directly on YouTube. Learners control the original video from a synchronized transcript, select a sentence and loop just that sentence. You can test the whole exercise before the dictionaries finish installing.
 
+1. Replay a sentence in desktop Firefox (no login, key or Anki)
+
+Open https://www.youtube.com/watch?v=H76ZgLzCbnA&t=8s and start playback. In the Flib-club toolbar popup, click the second button from the left (“Show subtitles under the YouTube player”). The panel starts closed.
+
+Look for the English line containing “actually” at about 0:14. Captions appear over the picture, with a timeline below. Click its subtitle block on the timeline, turn on A–B with the two arrows at the lower left of the panel and start playback. The A–B loop should return from about 0:20 to 0:14. Click the same control again to continue. Russian captions are not required for this test.
+
+If the video is unavailable, try https://www.youtube.com/watch?v=Om-LpYAYgLE&t=103s and the line containing “turning down” at 1:46. The panel needs online access to Flib subtitles. Disable the player in Settings → YouTube and reopen the toolbar popup. The panel button disappears. Re-enable it to continue.
+
+2. Connect a dictionary entry to a recording (no key)
+
+English pitfalls is also new since 0.6.2. After the automatic dictionary download (about 180 MB), press Alt+Insert on a regular web page, type actually and press Enter. Find the usage note about “relevant” and “topical”. Click Translation and reveal any blurred text. Look for «на самом деле». Both example links open the first video at 0:08, a few seconds before the sentence you just replayed.
+
+Look up “turn down”. One example concerns a radiator, the other a date. Disable English pitfalls in Settings → Flib dictionaries and repeat the lookup. The lesson disappears and the ordinary definitions remain. Re-enable it without a new download.
+
+3. Personalised practice (private test access)
+
+Enter the dedicated review key in Settings → Key and access. In a dictionary popup, Examples runs a separate search for clips. With a prepared learning route, compare “With my known words” (a short clip) with “Understandable” (the whole video). The coverage indicator refers to a different span in each mode. Film results depend on access and availability.
+
+On a web page, select a sentence and press Alt+Shift+A. Highlight the words to omit and select a clip. With Anki and AnkiConnect, save to a disposable collection. Repeat with the same phrase, gap and deck but a different clip. The same note should gain the additional clip. Saving may create note types or add fields.
+
+Code and data
+
+Flib-club is a GPLv3 fork of Yomitan. It retains hover lookup, dictionary import, the settings framework and basic Anki support. For the new player see flib-youtube/src/, vendor/flib-site/ and ext/js/background/flib-youtube-proxy.js. For paired lessons see ext/js/data/flib-dictionary-provisioning.js and ext/js/display/translation-pairing.js.
+
+The open panel requests captions by video ID and keeps automatic playback error reports on the device. Translate consumes key allowance and shares the resulting Russian lines and timestamps. The websiteActivity declaration covers lookups and translation reveals on Flib route pages outside private windows. See PRIVACY.md.
+
+Rebuild on Linux from flib-club-0.8.0-source.zip, in flib-club-0.8.0/ (Node 26.1.0, npm 11.14.1)
+npm ci
+npm run license-report:html
+npm run build -- --target firefox --version 0.8.0.0
+Compare the contents of builds/yomitan-firefox.zip with the submitted files. The source archive omits internal handoff notes.
+```
+
+## Reference for maintainers
+
+```text
 DATA
 Declared in data_collection_permissions: websiteContent (the looked-up word, its sentence and the text of the phrase window), websiteActivity (on the Flib route player page only: that a word's card was shown or its translation was opened, as route events), browsingActivity (page site and path, as tags on a saved Anki card; the route video id from the address of the Flib route player page) and authenticationInfo (the personal Flib key; the AnkiConnect key, if the user set one, to the user's Anki service). PRIVACY.md describes the requests.
 - Dictionaries, downloaded as data: pub-5cf47e052a1b41d0ad8c4ddf5fc03c1e.r2.dev
@@ -114,14 +182,15 @@ Declared in data_collection_permissions: websiteContent (the looked-up word, its
 No analytics, no remote code. Route events are a feature of the user's Flib route, not analytics: they are recorded only on the route player page; queued ones may be sent later, only with the user's key.
 A page that opens popup.html in its own frame cannot fill it: content in the address is ignored, the popup accepts content only from the extension, and nothing in it can be pressed before that.
 
-YOUTUBE SUBTITLE PANEL (beta, off by default; Settings -> Advanced on -> General -> "Subtitle panel under YouTube (beta)")
-- What it does: under the player on https://www.youtube.com/watch pages it shows the subtitle panel of flib.club (a copy of the public player code), after the user presses the C button in the extension popup. With the beta off, no script or style of it is registered or injected, and nothing is sent.
+YOUTUBE SUBTITLE PANEL (enabled by default, initially hidden, Settings → YouTube)
+- What it does: under the player on https://www.youtube.com/watch pages it shows the subtitle panel of flib.club (a copy of the public player code), after the user presses the panel button in the extension popup. With the player feature off, no script or style of it is registered or injected, and nothing is sent.
 - Where the code is: the built files are lib/flib-youtube/{panel,bridge,keys}.js and panel.css. Sources: vendor/flib-site/ (the public panel code, byte-for-byte copy of flib.club at commit 8799b6c6f30a155f6af8ee1251a8fb156ea6d8ab, checked by vendor/flib-site/SOURCE.json and `node dev/flib-site-sync.js --check`) and flib-youtube/ (our layer). Build: `npm run build:libs` (dev/build-flib-youtube.js; part of `npm run build`), see BUILDING.md.
-- Why there is a script in the MAIN world (lib/flib-youtube/bridge.js, source flib-youtube/src/bridge/main-world.ts): the isolated world cannot reach the player API object YouTube puts on the #movie_player element. The script reads from it the playback time, the state (playing, paused, an advertisement showing), the rate, the volume and errors, posts them to the extension's script by window.postMessage, and runs a fixed list of commands from it (play, pause, seek, rate, volume, mute, captions off and on). It reads the player only while the panel is shown (idle otherwise) and ends when the beta is switched off. It does not read or change other page data, and it makes no network requests.
+- Why there is a script in the MAIN world (lib/flib-youtube/bridge.js, source flib-youtube/src/bridge/main-world.ts): the isolated world cannot reach the player API object YouTube puts on the #movie_player element. The script reads from it the playback time, the state (playing, paused, an advertisement showing), the rate, the volume and errors, posts them to the extension's script by window.postMessage, and runs a fixed list of commands from it (play, pause, seek, rate, volume, mute, captions off and on). It reads the player only while the panel is shown (idle otherwise) and ends when the player feature is switched off. It does not read or change other page data, and it makes no network requests.
 - Why keys.js runs at document_start in the isolated world (source flib-youtube/src/keys.ts): it adds one window-capture key listener that must come before the listeners of YouTube's own page, so that Space, arrows and the panel's other keys do not also trigger YouTube's player while the panel is shown. It passes every key through until the panel is shown.
-- Registration: the background registers the three scripts with scripting.registerContentScripts for https://www.youtube.com/* only while the beta is on, and removes them when it is turned off.
-- Background proxy: the panel's fetch and storage calls go to the background (ext/js/background/flib-youtube-proxy.js and flib-youtube-storage.js). Both work only while the beta is on, and accept messages only from tabs whose origin is exactly https://www.youtube.com. Storage takes only keys with the prefix flibYt: in chrome.storage.local; nothing is written to the storage of youtube.com. Fetch goes only to https://flib.club, only to /api/youtube/subtitles, /api/youtube/subtitles/translate, /api/examples, /api/feedback/video and /api/session, with credentials: 'omit'; any other path gets 403 without a request, /api/video/* gets 404 and analytics (/api/telemetry/events, sendBeacon) gets 204, both without a request. /api/feedback/video is limited to 5 requests per minute per tab (429 without a request beyond that).
-- Sent to flib.club while the panel is shown: the video id (subtitles); the video id and a time window (translation of a block); the clicked word (examples); and the feedback of /api/feedback/video in two cases. (a) The user votes with the panel's own like, dislike or flag buttons: a random anonymous id, the video id, the verdict, the playback time and the share watched, the chosen reasons (reasons) from the dislike or flag form or the quick dislike reason, the 0 to 10 match rating (score) from the dislike form only, and the comment (typed by the user, required by the flag form, or composed by the dislike form as "Оценка соответствия: N/10. Причины: ..."; a plain like and the quick dislike reason send it empty). (b) Without any user action, when YouTube's player reports an error for the video: the random anonymous id, the video id, the verdict 'unplayable', a comment with the YouTube error code or the reason, and the browser family. Details in PRIVACY.md, section "YouTube subtitle panel (beta)". No key, no cookies, no page address, title or text.
+- Registration: the background registers the three scripts with scripting.registerContentScripts for https://www.youtube.com/* only while the player feature is on, and removes them when it is turned off.
+- Background proxy: the panel's fetch and storage calls go to the background (ext/js/background/flib-youtube-proxy.js and flib-youtube-storage.js). Both work only while the player feature is on, and accept messages only from tabs whose origin is exactly https://www.youtube.com. Storage takes only keys with the prefix flibYt: in chrome.storage.local; nothing is written to the storage of youtube.com. Fetch goes only to https://flib.club, only to /api/youtube/subtitles, /api/examples, /api/feedback/video and /api/session, with credentials: 'omit'; any other path gets 403 without a request, /api/video/* gets 404 and analytics (/api/telemetry/events, sendBeacon) gets 204, both without a request. /api/feedback/video is limited to 5 requests per minute per tab (429 without a request beyond that).
+- The panel requests subtitles by video ID and examples by selected word. The background proxy accepts only explicit like, dislike and flag votes for /api/feedback/video. It handles automatic playback error reports locally. See PRIVACY.md for the vote metadata.
+- Translate and My route use a separate authenticated gateway. Translate sends the requested lines through Flib to OpenAI with the personal key. Successful translations may be contributed to the shared subtitle database (Russian text, video ID, line numbers and timestamps). My route requests route state with the key. Only the current route video ID is exposed to the YouTube tab. See PRIVACY.md.
 - Fonts are embedded in the package and installed at run time from the extension's own URLs (web_accessible_resources for https://www.youtube.com/*).
 LINT WARNINGS (addons-linter)
 - lib/handlebars.js, lib/linkedom.js, lib/z-worker.js: third-party libraries.
@@ -132,52 +201,61 @@ LINT WARNINGS (addons-linter)
 
 ## Version notes
 
-AMO has 0.4.2, so its form gets the whole text. The Chrome Web Store has 0.5.2: there
-the part «0.6.0–0.6.2» is used alone.
+**EN**
 
 ```text
-0.6.0–0.6.2
+Changes since 0.4.2
 
-Настройки и ключ
-• Наши пункты собраны в группе «Flib-club», теги тоже там. В разделе «Ключ и права» видно, что даёт ключ и сколько потрачено ИИ и озвучки.
-• Если ключ введён, при открытии настроек он отправляется на сервер Flib, чтобы показать права и расход.
+Practise listening directly on YouTube. Choose a sentence on the timeline and loop it while you listen. Try “turn down” in English pitfalls to compare two meanings in two recordings.
 
-«?»
-• Переводит предложение на русский. Перевод хранится в расширении на вашем компьютере.
+On YouTube
 
-Видео
-• «С учётом моих знаний» и «Понятные»: примеры и целые ролики с учётом знакомых слов. Кольцо на превью показывает, сколько процентов вам понятно. Нужен маршрут на сайте Flib.
-• «Открыть в плеере»: ролик YouTube открывается на flib.club.
-• Сохранённые примеры YouTube играют прямо в карточке. Для этого Anki обращается к YouTube.
-• Сохранение с видео идёт до конца, даже если открыть другое слово. Уже сохранённые видео не пропадают.
+Open a video and use the panel button in the extension menu. When Flib has subtitles for the video, the lines appear over the picture in sync with the speech. The timeline sits below the video. Jump back to a line or use A–B repeat to practise a passage. The Flib-club player is enabled by default. Under Flib-club → YouTube you can turn it off, choose a theme or change the shortcuts.
 
-Окно фразы (Alt+Shift+A)
-• Ищет видео по выделенному тексту, переводит фразу по кнопке «?».
-• «В Anki» сохраняет карточку Phrases с отмеченными видео. Выделенный кусок становится пропуском, без выделения — вся фраза. Если фраза уже в Anki, новой карточки нет, добавляются только видео.
-• Если обогащение включено и есть ключ, к новой фразе добавляются озвучка и, если он пуст, перевод. Строка под полями показывает, что вышло.
-• При первом сохранении прежний тип Phrases получает поле flib_media, и AnkiWeb один раз попросит полную синхронизацию. Если вы правили шаблон, добавится только поле.
-• Фразы сохраняются только при открытой Anki; если она закрыта, нажатие об этом скажет. Если установлен Flibooster, нужен 1.0.108 или новее.
+The open panel sends the video ID to flib.club for subtitles and keeps automatic playback error reports on the device. If you click Translate, Flib sends the selected lines to OpenAI using your key allowance. The Russian translations and timestamps are added to a shared subtitle database for other users. This command requires a personal Flib key.
 
-Anki
-• Наши типы заметок ставятся, только пока Anki открыта.
-• Обновление карточки меняет только карточки вашей колоды.
+English pitfalls adds bilingual explanations for easily confused words and phrases. Linked examples open the same moment in a video from either column. The new source downloads automatically, works without a key and has a per-profile switch. The Translation control remains visible alongside the open Examples panel on narrow screens.
 
-Маршрут Flib
-• Только на странице плеера маршрута flib.club и flibooster.ru: если есть ключ, на сервер Flib уходят слово, ролик, время и то, показано определение или открыт перевод. Не в приватных окнах. В Firefox для этого новая категория данных websiteActivity.
-• Старый журнал слов, который хранился только у вас, удаляется.
+You can now check a word’s part of speech, translate a sentence and find videos based on the words you know. The phrase window (Alt+Shift+A) lets you choose a gap and save selected videos to Anki. Adding a field to an older note type may trigger a full AnkiWeb sync. The interface is available in English and Russian.
 
-Исправления
-• После видео во весь экран карточка остаётся на прежнем месте и прежнего размера. Угол для изменения размера больше.
-• Безопасность: окно карточки не берёт содержимое из адреса, который задала страница.
+Server-based video search in the dictionary popup, contextual translation and card enrichment use a personal key. Some require paid access. Opening Settings checks the key’s access and usage. With a key, optional card enrichment is on by default and uses OpenAI for text and ElevenLabs for audio via Flib.
 
-0.4.3–0.5.2
-• Обогащение карточек: примеры, синонимы, озвучка, обратная карточка и карточка-фраза. Включено по умолчанию, нужен личный ключ: текст карточки уходит через сервер Flib в OpenAI и ElevenLabs. Отключается в настройках, доп. карточки — отдельно.
-• Колода «Flibooster» и типы заметок создаются в Anki, если их нет.
-• «?» находит часть речи слова в предложении.
-• Интерфейс на русском и английском.
-• Личный ключ можно ввести прямо в карточке; там же ссылка, где его взять или купить.
-• Импорт настроек сохраняет галочки обогащения.
-• Новая иконка; ссылка на YouTube под цитатой из субтитров; у словарей указан источник, Wiktionary. Поддержка: help@flib.club.
+Firefox now lists websiteActivity. On Flib route player pages outside private windows, the extension records definition views and translation reveals. With a key, it sends the word, event type, time and video and route identifiers to Flib to personalize your route. Queued events can be sent later.
+```
+
+**RU**
+
+```text
+Что изменилось с версии 0.4.2
+
+Теперь можно тренировать слух прямо на YouTube. Выберите реплику на шкале и включите повтор. В «Ловушках английского» найдите turn down, чтобы сравнить два значения по двум записям.
+
+На странице YouTube
+
+Откройте видео и нажмите кнопку панели в меню расширения. Если у Flib есть субтитры для этого ролика, реплики появятся поверх видео, а под ним — шкала времени. Вернитесь к нужной строке или отметьте начало и конец отрывка для повтора A–B. Плеер Flib-club включён по умолчанию. В настройках Flib-club → YouTube можно отключить его, выбрать тему и изменить клавиши.
+
+Для загрузки субтитров открытая панель передаёт flib.club идентификатор видео. Отчёты об ошибках воспроизведения остаются на устройстве. Если нажать «Перевести», текст выбранных строк передаётся через Flib в OpenAI с использованием вашего лимита. Русский перевод с отметками времени попадает в общую базу субтитров и становится доступен другим пользователям. Для этой команды нужен личный ключ Flib.
+
+Ловушки английского
+Почему actually переводится как «на самом деле»? Почему в turn down an offer и turn down the heat один и тот же глагол переводится по-разному? В карточке теперь есть разборы таких слов и выражений на двух языках. У примеров со ссылкой можно открыть нужный момент видео из обеих колонок.
+
+Словарь загружается автоматически и работает без ключа. Его можно отключить для текущего профиля или обновить отдельно в разделе «Словари Flib». Когда открыты «Примеры», кнопка «Перевод» остаётся видна и в узком окне.
+
+Слова в контексте
+• Кнопка «?» определяет часть речи и переводит предложение. Перевод сохраняется на устройстве вне приватных окон.
+• По выделенному тексту Alt+Shift+A открывает окно фразы. Там можно перевести фразу и подобрать видео.
+• «С учётом моих знаний» и «Понятные» помогают найти отрывки и целые видео по знакомым словам из вашего маршрута Flib. На превью видно, насколько вам понятен отрывок или весь ролик.
+• Интерфейс доступен на русском и английском. В разделе «Ключ и права» видны доступные функции и расход лимитов.
+
+Карточки Anki
+• Отметьте видео и выделите часть фразы, которую хотите вспомнить. В Anki она станет пропуском. Если в этой колоде уже есть фраза с тем же пропуском, выбранные видео добавятся к существующей заметке.
+• Можно добавлять примеры, синонимы и озвучку, создавать обратные карточки и карточки с пропусками.
+• При открытой Anki расширение может создать колоду и типы заметок, добавить недостающие поля. После этого AnkiWeb может попросить полную синхронизацию.
+
+Доступ и данные
+Для онлайн-поиска Flib, перевода и дополнения карточек нужен личный ключ. Часть функций платная. Если ключ сохранён, при открытии настроек расширение запрашивает права и расход лимитов. Дополнение карточек включено по умолчанию. Его можно отключить. Для генерации и озвучки текст передаётся через Flib в OpenAI и ElevenLabs.
+
+Новая категория данных Firefox websiteActivity относится к плееру маршрута на flib.club и flibooster.ru. Вне приватных окон расширение отмечает показ определения и раскрытие перевода. С личным ключом оно передаёт в Flib слово, тип события, время и идентификаторы видео и маршрута, чтобы учесть эти слова при подборе видео. События из очереди могут отправляться позже.
 ```
 
 ## Earlier versions

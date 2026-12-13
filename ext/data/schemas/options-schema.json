@@ -1398,11 +1398,12 @@
                             },
                             "flibTranslation": {
                                 "type": "object",
-                                "required": ["translationDictionary", "hostDictionary", "blur"],
+                                "required": ["translationDictionary", "hostDictionary", "blur", "trapsEnabled"],
                                 "additionalProperties": false,
                                 "properties": {
                                     "translationDictionary": {"type": "string", "default": "flibooster-en-ru"},
                                     "hostDictionary": {"type": "string", "default": "wty-en-en"},
+                                    "trapsEnabled": {"type": "boolean", "default": true},
                                     "blur": {"type": "boolean", "default": false}
                                 }
                             },
@@ -1462,7 +1463,7 @@
                     "properties": {
                         "beta": {
                             "type": "boolean",
-                            "default": false
+                            "default": true
                         },
                         "theme": {
                             "type": "string",

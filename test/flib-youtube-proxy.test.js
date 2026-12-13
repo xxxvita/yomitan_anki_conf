@@ -115,7 +115,7 @@ describe('handleFlibYoutubeProxy', () => {
     ])('allowed %s %s goes to flib.club with credentials omit', async (path, method) => {
         const f = okFetch();
         const headers = {'content-type': 'application/json'};
-        const body = method === 'POST' ? '{"a":1}' : null;
+        const body = method === 'POST' ? '{"verdict":"like"}' : null;
         const res = await handleFlibYoutubeProxy(req(path, {method, headers, body}), YT, f);
         expect(f).toHaveBeenCalledTimes(1);
         expect(f).toHaveBeenCalledWith(FLIB_SITE_URL + path, {method, headers, body, credentials: 'omit'});
@@ -174,7 +174,31 @@ describe('FlibYoutubeProxy: only while the beta is on (I1)', () => {
 });
 
 describe('FlibYoutubeProxy: /api/feedback/video at most 5 per minute per tab (I2)', () => {
-    const feedback = () => req('/api/feedback/video', {method: 'POST', body: '{"video_id":"abc","reason":"unplayable","anon_id":"x"}'});
+    const feedback = () => req('/api/feedback/video', {method: 'POST', body: '{"video_id":"abc","verdict":"flag","anon_id":"x"}'});
+
+    test('automatic playback errors stay local and do not use the manual feedback quota', async () => {
+        const f = okFetch();
+        const proxy = new FlibYoutubeProxy({fetchImpl: f, isEnabled: () => true});
+        const body = JSON.stringify({verdict: 'unplayable', video_id: 'abc', anon_id: 'x', comment: 'embed-error:100 firefox'});
+        for (let i = 0; i < 8; i++) {
+            const result = await proxy.handle(req('/api/feedback/video', {method: 'POST', body}), YT);
+            expect(result.status).toBe(204);
+        }
+        expect(f).not.toHaveBeenCalled();
+        for (const verdict of ['like', 'dislike', 'flag', 'like', 'dislike']) {
+            const vote = req('/api/feedback/video', {method: 'POST', body: JSON.stringify({verdict})});
+            expect((await proxy.handle(vote, YT)).status).toBe(202);
+        }
+        expect(f).toHaveBeenCalledTimes(5);
+        expect((await proxy.handle(feedback(), YT)).status).toBe(429);
+    });
+
+    test.each([null, '{', 'null', '[]', '{}', '{"verdict":"automatic"}', '{"verdict":["like"]}'])('invalid feedback %j stays local', async (body) => {
+        const f = okFetch();
+        const response = await handleFlibYoutubeProxy(req('/api/feedback/video?v=abc', {method: 'POST', body}), YT, f);
+        expect(response.status).toBe(400);
+        expect(f).not.toHaveBeenCalled();
+    });
 
     test('the 6th request within a minute gets a local 429, no network; another tab has its own limit', async () => {
         let now = 1_000_000;

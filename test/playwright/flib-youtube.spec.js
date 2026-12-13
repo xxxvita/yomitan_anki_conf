@@ -77,25 +77,27 @@ const test = base.extend(/** @type {import('@playwright/test').Fixtures<{stand: 
 const expect = test.expect;
 
 /**
- * Opens settings.html with the advanced items shown, scrolled to the beta toggle.
+ * Opens the YouTube section from the sidebar with Advanced off.
  * @param {Stand} stand
  * @returns {Promise<import('@playwright/test').Page>}
  */
-async function openSettingsGeneral(stand) {
+async function openYoutubeSettings(stand) {
     const page = await stand.context.newPage();
-    await page.goto(`chrome-extension://${stand.extensionId}/settings.html#general`);
-    const advanced = page.locator('#advanced-checkbox');
-    await expect(advanced).toBeAttached();
-    if (!(await advanced.isChecked())) {
-        await page.locator('label.advanced-toggle').click();
-        await expect(advanced).toBeChecked();
-    }
-    // The checkbox itself is 0x0 (a styled toggle); its settings item is what a user sees.
-    const item = page.locator('.settings-item', {has: page.locator('input[data-setting="global.flibYoutube.beta"]')});
-    await item.scrollIntoViewIfNeeded();
-    await expect(item).toBeVisible();
-    await expect(page.locator('.settings-item', {has: page.locator('select[data-setting="global.flibYoutube.theme"]')})).toBeVisible();
+    await page.goto(`chrome-extension://${stand.extensionId}/settings.html`);
+    await expect(page.locator('#advanced-checkbox')).not.toBeChecked();
+    await page.locator('.sidebar a[href="#flib-youtube"]').click();
+    await expect(page.locator('#flib-youtube')).toBeInViewport();
+    // The input is 0x0. Check the styled toggle the user sees.
+    await expect(page.locator('label.toggle', {has: page.locator('input[data-setting="global.flibYoutube.beta"]')})).toBeInViewport();
+    await expect(page.locator('select[data-setting="global.flibYoutube.theme"]')).toBeInViewport();
+    await expect(page.locator('#flib-youtube-hotkeys')).toBeVisible();
     return page;
+}
+
+/** @param {Stand} stand */
+async function disableBeta(stand) {
+    await setGlobalSetting(stand, 'global.flibYoutube.beta', false);
+    await expect.poll(() => registeredFlibScripts(stand)).toEqual([]);
 }
 
 /**
@@ -425,7 +427,7 @@ async function snapshotsDuring(page, ms) {
 
 test.describe('flib-youtube offline stand', () => {
     test('beta off: none of the panel code is loaded', async ({stand}) => {
-        expect(await registeredFlibScripts(stand)).toEqual([]);
+        await disableBeta(stand);
         const page = await openStand(stand);
         await page.waitForTimeout(3000);
         expect(await page.locator('#flib-yt-root, #flib-yt-portals').count()).toBe(0);
@@ -452,8 +454,9 @@ test.describe('flib-youtube offline stand', () => {
         await expect(popup.locator('.action-flib-youtube')).toBeHidden();
     });
 
-    test('beta and «C» on: panel under the player, plates over the video, the line follows the video', async ({stand}) => {
-        await enableBeta(stand);
+    test('fresh install: the player is enabled, the panel stays closed until «C», the line follows the video', async ({stand}) => {
+        expect(await backend(stand, 'flibYoutubeGetState')).toMatchObject({beta: true, panelVisible: false});
+        await expect.poll(() => registeredFlibScripts(stand)).toHaveLength(3);
         const page = await openStand(stand);
         // M1: with the panel hidden the bridge is idle - no snapshot in 1.5 s while the video plays.
         await page.waitForTimeout(1500);
@@ -462,6 +465,8 @@ test.describe('flib-youtube offline stand', () => {
         expect(await probeBridge(page, 'requestSnapshot')).toBe(1);
         expect(await page.locator('#flib-yt-root').count()).toBe(0); // «C» not pressed yet
         const popup = await openActionPopup(stand, page);
+        await expect(popup.locator('.action-flib-youtube')).toHaveAttribute('aria-pressed', 'false');
+        await shotPopup(popup, '09-popup-closed.png');
         await clickC(popup, true);
         await shotPopup(popup, '09-popup-C.png');
         await page.bringToFront();
@@ -960,7 +965,7 @@ test.describe('flib-youtube offline stand', () => {
         await showPanel(stand, page);
         // The owner's screenshots in Russian.
         await setProfileSetting(stand, 'general.uiLanguage', 'ru');
-        const settings = await openSettingsGeneral(stand);
+        const settings = await openYoutubeSettings(stand);
         const section = settings.locator('#flib-youtube-hotkeys');
         await section.scrollIntoViewIfNeeded();
         await expect(section).toBeVisible();
@@ -2713,7 +2718,7 @@ test.describe('flib-youtube offline stand', () => {
         // usePlayerTheme puts on .player-page (--surface: site #16140f, indigo #120F22, mono #15171B).
         const surface = () => page.evaluate(() => /** @type {HTMLElement|null} */ (document.querySelector('#flib-yt-root .player-page'))?.style.getPropertyValue('--surface'));
         expect((await surface())?.toLowerCase()).toBe('#16140f'); // site
-        const settings = await openSettingsGeneral(stand);
+        const settings = await openYoutubeSettings(stand);
         const select = settings.locator('select[data-setting="global.flibYoutube.theme"]');
         await select.selectOption('indigo');
         // The background's half: the variant is in chrome.storage.local under the layer's key.
@@ -3093,6 +3098,93 @@ test.describe('flib-youtube offline stand', () => {
         await expect.poll(() => page.evaluate(() => document.fullscreenElement?.nodeName ?? null)).toBe(null);
     });
 
+    test('narrow video: feedback stays accessible above the timeline', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        for (const width of [700, 650, 600]) {
+            await page.setViewportSize({width, height: 900});
+            const stage = await expectedStage(page);
+            await expect.poll(async () => (await rect(page, '#flib-yt-root .player-stage')).width).toBe(stage.width);
+            const votes = await rect(page, '#flib-yt-root .vvb-row');
+            expect.soft(votes.y + votes.height).toBeLessThanOrEqual(stage.y + stage.height + 1);
+            const dislike = page.getByRole('button', {name: 'Не понравилось', exact: true});
+            await dislike.click();
+            const form = page.locator('#flib-yt-root .vvb-dislike-form');
+            await expect(form).toBeVisible();
+            await shot(page, `feedback-${width}.png`);
+            const box = await rect(page, '#flib-yt-root .vvb-dislike-form');
+            expect.soft(box.x).toBeGreaterThanOrEqual(0);
+            for (const score of [7, 0]) {
+                const option = form.getByRole('radio', {name: `${score} из 10`, exact: true});
+                await option.click({timeout: 2500});
+                await expect(option).toBeChecked();
+            }
+            await form.getByRole('button', {name: 'Отправить'}).click({trial: true});
+            await dislike.click();
+            await expect(form).toBeHidden();
+        }
+    });
+
+    test('normal video: both default subtitles fit and EN still drags', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        await seekYoutube(page, 20);
+        await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, 20));
+        await page.evaluate(() => document.fonts.ready);
+        const selector = '#flib-yt-root .subtitle-overlay--l2';
+        const en = await rect(page, selector);
+        const ru = await rect(page, '#flib-yt-root .subtitle-overlay--l1');
+        await shot(page, 'default-plates.png');
+        expect(en.y + en.height).toBeLessThanOrEqual(ru.y);
+        await page.mouse.move(en.x + 4, en.y + 4);
+        await page.mouse.down();
+        await page.mouse.move(en.x + 4, en.y - 100, {steps: 12});
+        await page.mouse.up();
+        expect((await rect(page, selector)).y).toBeLessThan(en.y - 60);
+    });
+
+    test('narrow video: EN and RU stay inside the picture, clear of votes and controls', async ({stand}) => {
+        await enableBeta(stand);
+        const page = await openStand(stand);
+        await showPanel(stand, page);
+        await page.evaluate(() => { window.stand.player.pauseVideo(); });
+        for (const [width, time] of [[650, 1.3], [700, 1.3], [700, 20], [874, 20], [1000, 20], [1074, 20], [1075, 20], [800, 16.5]]) {
+            await page.setViewportSize({width, height: 900});
+            await seekYoutube(page, time);
+            await expect.poll(() => plateEn(page)).toBe(cueTextAt(VIDEO_A, time));
+            await expect(page.locator('#flib-yt-root .subtitle-l1')).toBeVisible();
+            await page.evaluate(() => document.fonts.ready);
+            const stage = await expectedStage(page);
+            await expect.poll(async () => (await rect(page, '#flib-yt-root .player-stage')).width).toBe(stage.width);
+            const en = await rect(page, '#flib-yt-root .subtitle-overlay--l2');
+            const ru = await rect(page, '#flib-yt-root .subtitle-overlay--l1');
+            const votes = await rect(page, '#flib-yt-root .vvb-row');
+            await shot(page, `narrow-video-${width}-${time}.png`);
+            expect(en.y).toBeGreaterThanOrEqual(stage.y - 1);
+            expect(en.y + en.height).toBeLessThanOrEqual(ru.y);
+            expect(ru.y + ru.height).toBeLessThanOrEqual(stage.y + stage.height + 1);
+            for (const box of [en, ru]) {
+                expect(box.x).toBeGreaterThanOrEqual(stage.x - 1);
+                expect(box.x + box.width <= votes.x || box.y >= votes.y + votes.height).toBe(true);
+            }
+            await page.getByRole('button', {name: 'Понравилось', exact: true}).click({trial: true});
+        }
+        // An unusually long translation must remain readable without pushing EN out of the picture.
+        const translation = page.locator('#flib-yt-root .subtitle-l1');
+        await translation.evaluate((el) => { el.textContent = (el.textContent + ' ').repeat(6); });
+        await shot(page, 'narrow-video-long.png');
+        expect((await rect(page, '#flib-yt-root .subtitle-overlay--l2')).y).toBeGreaterThanOrEqual((await expectedStage(page)).y - 1);
+        expect(await translation.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+            return el.scrollTop;
+        })).toBeGreaterThan(0);
+        await page.locator('#flib-yt-root .subtitle-l2 [data-word]', {hasText: /^coffee/}).click();
+        await expect(page.locator('[data-testid="word-popup"]')).toBeVisible();
+    });
+
     test('narrow window (700 px): the menu stays visible and its controls work (final I2)', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
@@ -3446,8 +3538,10 @@ test.describe('flib-youtube offline stand', () => {
     });
 
     test('beta switched on in settings while the stand is open: one panel, one key gate, one bridge', async ({stand}) => {
+        await disableBeta(stand);
         const page = await openStand(stand);
-        const settings = await openSettingsGeneral(stand);
+        const settings = await openYoutubeSettings(stand);
+        await expect(settings.locator('input[data-setting="global.flibYoutube.beta"]')).not.toBeChecked();
         await setBetaInSettings(settings, true);
         await expect.poll(() => registeredFlibScripts(stand)).toHaveLength(3);
         await page.waitForTimeout(500);
@@ -3493,8 +3587,7 @@ test.describe('flib-youtube offline stand', () => {
         expect(await snapshotsDuring(page, 500), 'polling while shown').toBeGreaterThan(5);
 
         // Off: the layer stops the bridge; no loop, timer or listener is left in the page.
-        await setGlobalSetting(stand, 'global.flibYoutube.beta', false);
-        await expect.poll(() => registeredFlibScripts(stand)).toEqual([]);
+        await disableBeta(stand);
         await expect(page.locator('#flib-yt-root')).toHaveCount(0);
         await page.waitForTimeout(300); // what was in flight
         expect(await snapshotsDuring(page, 2000), 'snapshots after the beta is off').toBe(0);
@@ -3549,21 +3642,20 @@ test.describe('flib-youtube offline stand', () => {
         await page.bringToFront();
         expect(await probeBridge(page, 'subscribe'), 'the orphan bridge polls').toBeGreaterThan(5);
         // Beta off: no layer hears the Stop broadcast; the background stops the bridge itself.
-        await setGlobalSetting(stand, 'global.flibYoutube.beta', false);
-        await expect.poll(() => registeredFlibScripts(stand)).toEqual([]);
+        await disableBeta(stand);
         await page.waitForTimeout(500);
         expect(await snapshotsDuring(page, 2000), 'snapshots of the orphan after the beta is off').toBe(0);
         expect(await probeBridge(page, 'subscribe'), 'a listener left after the beta is off').toBe(0);
     });
 
     test('panel.css injected into an open tab goes with the beta and comes back once with it (M3)', async ({stand}) => {
+        await disableBeta(stand);
         const page = await openStand(stand); // open before the beta: the sheet comes from insertCSS
         const probeCss = () => panelCssProbe(page);
         expect(await probeCss()).toBe('auto');
         await enableBeta(stand);
         await expect.poll(probeCss).toBe('1300');
-        await setGlobalSetting(stand, 'global.flibYoutube.beta', false);
-        await expect.poll(() => registeredFlibScripts(stand)).toEqual([]);
+        await disableBeta(stand);
         await expect.poll(probeCss, {message: 'panel.css removed with the beta'}).toBe('auto');
         await enableBeta(stand);
         await expect.poll(probeCss).toBe('1300');
@@ -3571,7 +3663,7 @@ test.describe('flib-youtube offline stand', () => {
         await expectStageOnPlayer(page, 'after off and on');
     });
 
-    test('forged bridge error events from the page: at most one /api/feedback/video POST (I2)', async ({stand}) => {
+    test('forged bridge error events from the page: no /api/feedback/video POST (I2)', async ({stand}) => {
         await enableBeta(stand);
         const page = await openStand(stand);
         await showPanel(stand, page);
@@ -3584,9 +3676,9 @@ test.describe('flib-youtube offline stand', () => {
                 window.postMessage({source: 'flib-yt-bridge', v: 1, from: 'bridge', kind: 'event', event: {name: 'error', data: 2 + (i % 3)}, snapshot}, location.origin);
             }
         }, VIDEO_A);
-        await expect.poll(posts, {message: 'the first forged error reaches the copy'}).toBe(1);
+        await expect(page.locator('#flib-yt-root [data-testid="unplayable-overlay"]')).toBeVisible();
         await page.waitForTimeout(1500);
-        expect(posts(), 'POSTs after 30 forged errors').toBe(1);
+        expect(posts(), 'POSTs after 30 forged errors').toBe(0);
     });
 
     test('a slow flibYoutubeGetState does not hold up the action popup (M7)', async ({stand}) => {

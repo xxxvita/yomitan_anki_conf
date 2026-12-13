@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import {TRAPS_PAIR} from '../data/flib-traps.js';
 /**
  * @typedef {{
  *   hostIndex: ?number,
@@ -61,7 +62,7 @@ export function isStrictPairingAvailable(
  * Часть строгими, часть по заголовку — состояние, в котором причину увиденного
  * не восстановить.
  * @param {{definitions: import('dictionary').TermDefinition[]}} dictionaryEntry
- * @param {{translationDictionary: string, hostDictionary: string, strict: boolean}} options
+ * @param {{translationDictionary: string, hostDictionary: string, strict: boolean, trapsStrict?: boolean}} options
  * @returns {TranslationRow[]}
  */
 export function pairDefinitions(
@@ -70,6 +71,7 @@ export function pairDefinitions(
         translationDictionary,
         hostDictionary,
         strict,
+        trapsStrict = false,
     },
 ) {
     /** @type {TranslationRow[]} */
@@ -78,7 +80,7 @@ export function pairDefinitions(
     const translations = [];
 
     for (const [hostIndex, definition] of dictionaryEntry.definitions.entries()) {
-        if (definition.dictionary === translationDictionary) {
+        if (definition.dictionary === translationDictionary || definition.dictionary === TRAPS_PAIR.translationDictionary) {
             translations.push({
                 hostIndex: null,
                 hostDefinition: null,
@@ -97,10 +99,13 @@ export function pairDefinitions(
         const translation = /** @type {import('dictionary').TermDefinition} */ (
             orphan.translation
         );
-        const host = strict ? findHost(rows, translation, hostDictionary) : null;
+        const trap = translation.dictionary === TRAPS_PAIR.translationDictionary;
+        const canPair = trap ? trapsStrict : strict;
+        const host = canPair ? findHost(rows, translation, trap ? TRAPS_PAIR.hostDictionary : hostDictionary) : null;
         if (host !== null) {
             host.translation = translation;
-        } else {
+        } else if (!trap) {
+            // A usage warning without its own sense could teach the wrong meaning.
             rows.push(orphan);
         }
     }
@@ -126,8 +131,10 @@ function findHost(rows, translation, hostDictionary) {
         if (host === null || row.translation !== null) {
             continue;
         }
-        if (host.dictionary !== hostDictionary) {
-            continue;
+        if (host.dictionary !== hostDictionary) { continue; }
+        if (host.dictionary === TRAPS_PAIR.hostDictionary) {
+            if (translation.dictionary !== TRAPS_PAIR.translationDictionary) { continue; }
+            if (!host.headwordIndices.some((index) => translation.headwordIndices.includes(index))) { continue; }
         }
         if (host.sequences.some((s) => stamps.has(s))) {
             return row;

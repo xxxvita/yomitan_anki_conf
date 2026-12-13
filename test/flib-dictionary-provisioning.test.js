@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import JSZip from 'jszip';
 import {createHash} from 'node:crypto';
 import {describe, expect, test, vi} from 'vitest';
 import {
@@ -50,10 +51,23 @@ function sha256(data) {
     return createHash('sha256').update(data).digest('hex');
 }
 
+/**
+ * @param {string} title
+ * @param {string} [revision]
+ * @returns {Promise<Uint8Array>}
+ */
+async function makeZip(title, revision = REVISION) {
+    const zip = new JSZip();
+    zip.file('index.json', JSON.stringify({title, revision, format: 3}));
+    return await zip.generateAsync({type: 'uint8array', compression: 'DEFLATE'});
+}
+
 /** @type {Record<string, Uint8Array>} */
 const ZIP_BYTES = {
-    [HOST]: bytes('host-zip-bytes'),
-    [TRANSLATION]: bytes('translation-zip-bytes-longer'),
+    [HOST]: await makeZip(HOST),
+    [TRANSLATION]: await makeZip(TRANSLATION),
+    'flibooster-traps-en': await makeZip('flibooster-traps-en'),
+    'flibooster-traps-ru': await makeZip('flibooster-traps-ru'),
 };
 
 /**
@@ -486,7 +500,7 @@ describe('provisionFlibDictionaries', () => {
         const f = createFakes({
             installed: [{title: HOST, revision: OLD_REVISION}, {title: TRANSLATION, revision: OLD_REVISION}],
             marker: true,
-            zipBytes: {...ZIP_BYTES, [HOST]: bytes('host-zip-bytez')},
+            zipBytes: {...ZIP_BYTES, [HOST]: new Uint8Array(ZIP_BYTES[HOST].length)},
         });
         expect(await provisionFlibDictionaries(f.deps, 'repair')).toBe('failed');
         expect(destructive(f.calls)).toEqual([]);
@@ -502,7 +516,7 @@ describe('provisionFlibDictionaries', () => {
     });
 
     test('an oversized download is cut off and fails', async () => {
-        const f = createFakes({zipBytes: {...ZIP_BYTES, [HOST]: bytes('host-zip-bytes-plus-extra')}});
+        const f = createFakes({zipBytes: {...ZIP_BYTES, [HOST]: new Uint8Array(ZIP_BYTES[HOST].length + 1)}});
         expect(await provisionFlibDictionaries(f.deps, 'first-run')).toBe('failed');
         expect(destructive(f.calls)).toEqual([]);
     });
@@ -588,5 +602,109 @@ describe('provisionFlibDictionaries', () => {
         expect(f.calls.filter((c) => c === `fetch:${FLIB_DICTIONARIES_MANIFEST_URL}`)).toHaveLength(1);
         expect(await provisionFlibDictionaries(f.deps, 'repair')).toBe('up-to-date');
         expect(f.calls.filter((c) => c === `fetch:${FLIB_DICTIONARIES_MANIFEST_URL}`)).toHaveLength(2);
+    });
+});
+
+describe('English traps use a separate pair and manifest', () => {
+    const base = `${FLIB_DICTIONARIES_BASE_URL}traps/`;
+    const names = ['flibooster-traps-en', 'flibooster-traps-ru'];
+    const traps = {
+        ...manifest(),
+        dictionaries: names.map((title) => ({
+            ...entry(title),
+            title,
+            file: `${title}.zip`,
+            url: `${base}${REVISION}/${title}.zip`,
+        })),
+    };
+    test('the base manifest cannot use trap ZIPs under relabelled titles', () => {
+        const switched = traps.dictionaries.map((d, i) => ({...d, title: FLIB_DICTIONARY_TITLES[i]}));
+        expect(validateRemoteManifest({...manifest(), dictionaries: switched}).ok).toBe(false);
+        for (const prefix of ['traps/', '%74raps/', 'traps%2F']) {
+            const m = manifest();
+            m.dictionaries[0].url = `${FLIB_DICTIONARIES_BASE_URL}${prefix}${REVISION}/${HOST}.zip`;
+            expect(validateRemoteManifest(m).ok).toBe(false);
+        }
+    });
+    test('only the two dedicated titles can be replaced, under their own path', () => {
+        expect(validateRemoteManifest(traps, 'traps').ok).toBe(true);
+        expect(validateRemoteManifest(traps).ok).toBe(false);
+        expect(validateRemoteManifest(manifest(), 'traps').ok).toBe(false);
+        for (const patch of [{title: HOST}, {file: 'another.zip'}, {url: traps.dictionaries[0].url.replace('traps/', '')}]) {
+            expect(validateRemoteManifest({...traps, dictionaries: [{...traps.dictionaries[0], ...patch}, traps.dictionaries[1]]}, 'traps').ok).toBe(false);
+        }
+    });
+    test.each(['wrong title', 'wrong revision'])('rejects %s inside the second ZIP before replacing either title', async (error) => {
+        const f = createFakes({installed: names.map((title) => ({title, revision: OLD_REVISION}))});
+        const bad = error === 'wrong title' ? ZIP_BYTES[HOST] : await makeZip(names[1], OLD_REVISION);
+        const m = structuredClone(traps);
+        Object.assign(m.dictionaries[1], {size: bad.length, sha256: sha256(bad)});
+        f.deps.fetch = async (url) => {
+            if (url === `${base}latest.json`) { return new Response(JSON.stringify(m)); }
+            return new Response(url === m.dictionaries[0].url ? ZIP_BYTES[names[0]] : bad);
+        };
+        expect(await provisionFlibDictionaries(f.deps, 'repair', 'traps')).toBe('failed');
+        expect(destructive(f.calls)).toEqual([]);
+        expect(f.marker).toBeNull();
+    });
+    test.each([true, false])('optional installation with corrupt second download = %s', async (corrupt) => {
+        const f = createFakes({installed: [{title: HOST, revision: OLD_REVISION}, {title: names[0], revision: REVISION, importSuccess: false}]});
+        f.deps.fetch = async (url) => {
+            if (url === `${base}latest.json`) { return new Response(JSON.stringify(traps)); }
+            const i = traps.dictionaries.findIndex((d) => d.url === url);
+            if (i < 0) { throw new Error(url); }
+            const body = new Uint8Array(ZIP_BYTES[names[i]]);
+            if (corrupt && i === 1) { body[0] ^= 1; }
+            return new Response(body);
+        };
+        expect(await provisionFlibDictionaries(f.deps, 'first-run', 'traps')).toBe(corrupt ? 'failed' : 'installed');
+        expect(destructive(f.calls)).toEqual(corrupt ? [] : [`import:${names[0]}:replace`, `import:${names[1]}:new`]);
+        expect(f.installed[0]).toEqual({title: HOST, revision: OLD_REVISION});
+        expect(f.marker).toBe(corrupt ? null : true);
+    });
+    test('interrupted import retries pending settings before claiming success without downloading again', async () => {
+        const f = createFakes({marker: 'in-progress', installed: names.map((title) => ({title, revision: REVISION}))});
+        f.deps.fetch = async () => new Response(JSON.stringify(traps));
+        f.deps.recoverSettings = async () => { throw new Error('settings unavailable'); };
+        expect(await provisionFlibDictionaries(f.deps, 'first-run', 'traps')).toBe('failed');
+        expect(f.marker).toBe('in-progress');
+        expect(f.retryAfter).toBe(NOW + FLIB_RETRY_DELAY_MS);
+        const recovered = /** @type {string[]} */ ([]);
+        f.deps.recoverSettings = async (title) => { recovered.push(title); };
+        expect(await provisionFlibDictionaries(f.deps, 'repair', 'traps')).toBe('up-to-date');
+        expect(recovered).toEqual(names);
+        expect(f.marker).toBe(true);
+        expect(f.imports).toEqual([]);
+    });
+    test('a changed revision restores the completed half before replacing it and leaves the incomplete one for import', async () => {
+        const f = createFakes({marker: 'in-progress', installed: names.map((title, i) => ({title, revision: OLD_REVISION, importSuccess: i === 1}))});
+        f.deps.fetch = async (url) => {
+            if (url === `${base}latest.json`) { return new Response(JSON.stringify(traps)); }
+            const i = traps.dictionaries.findIndex((d) => d.url === url);
+            return new Response(ZIP_BYTES[names[i]]);
+        };
+        f.deps.recoverSettings = async (title) => { f.calls.push(`recover:${title}`); };
+        expect(await provisionFlibDictionaries(f.deps, 'repair', 'traps')).toBe('installed');
+        expect(f.calls.filter((c) => c.startsWith('recover:') || c.startsWith('import:'))).toEqual([
+            `recover:${names[1]}`, `import:${names[0]}:replace`, `import:${names[1]}:replace`,
+        ]);
+    });
+    test('a failed final database read also delays automatic retries', async () => {
+        const f = createFakes();
+        f.deps.getDictionaryInfo = async () => {
+            if (f.imports.length > 0) { throw new Error('database unavailable'); }
+            return [];
+        };
+        expect(await provisionFlibDictionaries(f.deps, 'first-run')).toBe('failed');
+        expect(f.retryAfter).toBe(NOW + FLIB_RETRY_DELAY_MS);
+        expect(f.marker).toBe('in-progress');
+    });
+    test('overlapping requests for different pairs cannot report each other’s result', async () => {
+        const f = createFakes({marker: true});
+        const primary = provisionFlibDictionaries(f.deps, 'first-run');
+        const other = createFakes({offline: true});
+        expect(await provisionFlibDictionaries(other.deps, 'repair', 'traps')).toBe('busy');
+        expect(await primary).toBe('already-done');
+        expect(other.calls).toEqual([]);
     });
 });

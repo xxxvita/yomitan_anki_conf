@@ -10,7 +10,61 @@ Code: `ext/js/data/flib-dictionary-provisioning.js` (contract, validation, plan,
 `ext/js/pages/common/provisioning-controller.js` (page wiring, Russian status texts). Types:
 `types/ext/flib-dictionary-provisioning.d.ts`.
 
-## Where it is published
+## English pitfalls (Ловушки английского)
+
+The third source has its own manifest at `<base>traps/latest.json`. The format is
+the same as the main pair, with exactly `flibooster-traps-en` and
+`flibooster-traps-ru`. Each URL must equal `<base>traps/<revision>/<title>.zip`.
+The regular pair and all older clients keep using `<base>latest.json`.
+
+The welcome page runs the main installation first. If complete, it checks the
+current profile's `flibTranslation.trapsEnabled` (default true from options v85).
+An upgraded installation with the main marker already set can fetch just the
+new source. Its own keys in local storage are `flibTrapsProvisioned` and
+`flibTrapsRetryAfter`. The same 24-hour delay applies to forced welcome retries.
+Settings provides an independent install/update button. Disabling the source
+removes both titles from lookup for that profile and leaves the shared files
+on disk. Later dictionary releases are checked manually.
+
+The two sources share a Web Lock. Recovery checks completed optional imports for
+missing profile settings before recording success. An interrupted replacement
+can restore the previous alias, position and enabled state from the snapshot.
+Restoring older settings adds missing optional entries. Explicit per-title
+choices still apply in addition to the profile switch.
+During replacement, the backend skips pending titles in automatic settings
+cleanup and invalidates stale database reads when the import completes.
+
+Both optional banks include English inflection rules for nouns, verbs,
+adjectives and adverbs. Entries marked only as `phrase` support exact lookup.
+Some variants such as `keeps it up` rely on the regular English dictionary.
+
+### Build and release the extra source
+
+Use Node 22.13+ with the project's locked dependencies (`npm ci`) and Python 3.
+Both build and publication check the importer schema. Use the reviewed bilingual JSONL.
+Publish the builder outputs unchanged. They use canonical UTF-8 JSON, text-only
+glossaries and ZIP compression supported by the importer. Images need media
+files and are rejected for this source. Keep source files out of the extension and
+Git. The builder prints the release tag computed from both public term banks.
+
+```sh
+python3 scripts/test_traps_assets.py
+tag=$(python3 scripts/traps_assets.py build /path/to/traps.jsonl builds/traps)
+DRY_RUN=1 R2_BUCKET=preview R2_ENDPOINT_URL=https://example.invalid \
+  R2_PUBLIC_BASE_URL=https://pub-5cf47e052a1b41d0ad8c4ddf5fc03c1e.r2.dev \
+  scripts/r2-publish-release-assets.sh traps "$tag" "builds/traps/$tag"
+```
+
+For an authorized release, first make the publishing workflow available on main.
+Attach only the two generated ZIPs to a GitHub prerelease tagged with the printed
+`traps-<16 hex>` value. Run **Publish release assets to R2** with kind `traps`
+and that tag. It checks both archives and uploads the immutable ZIPs before
+updating the optional manifest. Check public GET, CORS, sizes and hashes for
+both files and test a fresh profile and an upgraded profile **before shipping
+the extension**. To roll back the manifest, republish the prior validated tag.
+Installed profiles need a manual update to follow the rollback.
+
+## Where the main pair is published
 
 The base URL is the single constant `FLIB_DICTIONARIES_BASE_URL`:
 
@@ -77,13 +131,14 @@ Updates go through this manifest only.
 
 ## What the extension does
 
-Every run (welcome or settings) is two-phase, so the installed pair never ends up half new,
-half old:
+Each run verifies all downloads before replacement. An interruption during import
+can leave mixed revisions until the next repair.
 
 - **Phase A — download, nothing changes.** For every title not installed at the manifest
   revision (or half-imported): download (`cache: 'no-cache'`, aborted after 60 s without data,
-  `size` capped at 512 MB) and check the exact size and SHA-256. Every planned zip must pass
-  before phase B starts; any failure ends the run with the installed dictionaries untouched and
+  `size` capped at 512 MB) and check the exact size and SHA-256. Check that each ZIP has one
+  root `index.json` matching the expected title and revision. Every planned ZIP must pass
+  before phase B starts. Any failure ends the run with the installed dictionaries untouched and
   the marker unchanged.
 - **Phase B — destructive.** The marker becomes `'in-progress'`, then per title the verified
   bytes go to the import controller (`importDictionaryFromFile`; a `blob:` URL would be blocked
@@ -127,7 +182,7 @@ Where it runs:
 - **Settings → Dictionaries → «Установить / обновить словари Flib».** The same flow, ignoring
   the marker and `flibDictionariesRetryAfter`.
 - **When the backend opens the welcome page by itself** (even with `showGuide` off, at most once
-  per browser session): never when the marker is `true`; otherwise (no marker or `'in-progress'`)
+  per browser session): for each eligible pair whose marker is missing or `'in-progress'`,
   unless `flibDictionariesRetryAfter` is in the future (`shouldForceWelcome`). Every recorded
   failure sets it to now + 24 h, so a deterministic failure does not re-download the pair on
   every start; a tab closed mid-install records nothing and reopens on the next start.
@@ -139,7 +194,7 @@ Where it runs:
   `importSuccess: false` before the data and flips it to `true` at the end
   (`DictionaryImporter.importDictionary`), so the next run sees the flag and replaces that title.
   The marker stays `'in-progress'`, so the backend reopens the welcome page on the next browser
-  start and the repair happens without user action.
+  start and the repair happens without user action. Failed batch writes also leave the title incomplete.
 - **Failure in phase B** (import errors, shown as «ошибка импорта <title> (<importer text>)»;
   or a revision mismatch after import «версии словарей не совпадают…»): the marker stays
   `'in-progress'` and `flibDictionariesRetryAfter` = now + 24 h.

@@ -121,6 +121,7 @@ export type ProfileOptions = {
 };
 
 export type FlibTranslationOptions = {
+    trapsEnabled: boolean;
     translationDictionary: string;
     hostDictionary: string;
     /** Размывать колонку перевода везде, а не только на flib.club. */

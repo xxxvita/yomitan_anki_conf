@@ -26,13 +26,13 @@ To install Node, use <https://nodejs.org/en/download/> or
 
 ## Build
 
-From the root of the unzipped source archive, using the version you are
-reviewing (here `0.6.2`, always written with 4 segments):
+From the root of the unzipped source archive, set VERSION to the four-part version
+from the submitted manifest.json before running the following commands.
 
 ```bash
 npm ci
 npm run license-report:html
-npm run build -- --target firefox --version 0.6.2.0
+npm run build -- --target firefox --version "$VERSION"
 ```
 
 The AMO submission is `builds/yomitan-firefox.zip`.
@@ -63,7 +63,7 @@ from `git archive` on Node 24 and Node 26 matched the CI build on Node 22 in all
 - `npm run build`:
   - generates `ext/lib/`, which is not in the repository, from `node_modules`
     (`dev/build-libs.js`, esbuild) and builds the YouTube subtitle panel into
-    `ext/lib/flib-youtube/` (see «The YouTube subtitle panel (beta)» below);
+    `ext/lib/flib-youtube/` (see «The YouTube subtitle panel» below);
   - applies the `firefox` patches from `dev/data/manifest-variants.json` to the
     base manifest;
   - zips `ext/` into `builds/yomitan-firefox.zip`.
@@ -71,7 +71,7 @@ from `git archive` on Node 24 and Node 26 matched the CI build on Node 22 in all
 The `version` in `package.json` is `0.0.0` by design. The real version comes from
 `--version`.
 
-## The YouTube subtitle panel (beta)
+## The YouTube subtitle panel
 
 `npm run build:libs` (also run by `npm run build`) calls
 `dev/build-flib-youtube.js`. It bundles, with the same esbuild (0.25.1 in

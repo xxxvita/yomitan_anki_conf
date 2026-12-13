@@ -1,6 +1,6 @@
 # Privacy Policy — Flib-club
 
-_Last updated: 2026-11-26 (version 0.6.2)_
+_Last updated: 2026-12-13 (version 0.8.0)_
 
 Flib-club is a browser extension for learning English: it shows the meaning
 of a word under the mouse, finds video examples with that word, and saves
@@ -13,9 +13,10 @@ flashcards to Anki. It is a fork of
   visit and does **not** sell or share data with advertisers.
 - By default, the address of a page leaves the browser only when you save a
   card (for the site name inside the YouTube player, see «YouTube» below): it
-  goes to your Anki service as tags on that card. The one exception is the route
-  player page of flib.club / flibooster.ru: there the id of the route video,
-  taken from the page address, is sent with route events (see below).
+  goes to your Anki service as tags on that card. On the route
+  player page of flib.club / flibooster.ru the id of the route video,
+  taken from the page address, is sent with route events. On YouTube an open
+  Flib-club panel also uses the video ID from the address (see below).
 - Page text is read **locally** to find the word under the mouse. While you
   just read, nothing from the page is sent to the internet, except route
   events on the Flib route player page: the word shown in the card or whose
@@ -25,7 +26,7 @@ flashcards to Anki. It is a fork of
   to the Anki service **on your own computer**; for the same reason the
   phrase window passes its phrase there (see below).
 - Data goes to the internet only for these features: downloading the
-  dictionaries, finding video examples on our server when you press
+  dictionaries, using the YouTube subtitle panel, finding video examples on our server when you press
   «Примеры», «С учётом моих знаний» or «Понятные», finding the part of
   speech and translating the sentence when you press «?», or translating the
   phrase in the phrase window (the text and its translation are then kept on
@@ -38,9 +39,10 @@ flashcards to Anki. It is a fork of
   when you press «Открыть в плеере», pronunciation audio, and dictionaries or
   audio sources you add yourself. Other sites open only when you click a link to
   them (for example IMDb under a film clip).
-- The beta «Панель субтитров под YouTube» is off by default. While it is off,
-  nothing of it is loaded on youtube.com and nothing is sent. What it sends when
-  you turn it on is in its own section «YouTube subtitle panel (beta)» below.
+- The Flib-club player on YouTube is enabled by default. Its panel starts
+  closed. When displayed, it sends the video ID for subtitles. Playback errors
+  stay local. Translate contributes Russian subtitles to a shared
+  database. See «YouTube subtitle panel» below for all requests.
 
 ## What is stored on your computer
 
@@ -68,10 +70,10 @@ In the browser's extension storage, local storage and IndexedDB:
   set up there, so that it is done once; and, with a short version mark of our
   card template, once you were told that your own «Phrases» template does not show
   the saved videos, so that you are told once;
-- only with the YouTube subtitle panel beta: its own settings and working state
+- only with the YouTube subtitle panel: its own settings and working state
   (theme, view mode, loop and playback choices, a random anonymous id), kept
-  under keys that start with `flibYt:` (see «YouTube subtitle panel (beta)»);
-- only with the YouTube subtitle panel beta, after «Перевести»: which subtitle
+  under keys that start with `flibYt:` (see «YouTube subtitle panel»);
+- only with the YouTube subtitle panel, after «Перевести»: which subtitle
   lines were already added to the shared subtitle base, under the key
   `flibYoutubeContributed`: the video id and the start and end time of each
   line (the last 50 videos; for private windows it is kept only in memory while
@@ -88,8 +90,11 @@ it and deletes it when the extension starts.
 ## Network requests
 
 **Dictionaries — `pub-5cf47e052a1b41d0ad8c4ddf5fc03c1e.r2.dev` (our storage).**
-Automatically after installation, and when you press «Установить / обновить
-словари Flib» in Settings. A plain download request, no personal data.
+The extension downloads the main dictionaries at installation. It then downloads
+English pitfalls if enabled (on by default), including after an extension
+update adds this source. Failed installations can retry on later starts.
+Each source also has an install or update button in Settings. These requests
+fetch public files and contain no lookup text or personal data.
 
 **Video examples — `cache.flib.club` (the Flib server; the address can be
 changed in Settings).** Only when you press «Примеры» on a word, or
@@ -302,18 +307,18 @@ its own credentials.
 type.** Only when you import or update a dictionary yourself. A plain
 download request.
 
-## YouTube subtitle panel (beta)
+## YouTube subtitle panel
 
-This is a beta feature. It is **off by default** and is turned on in Settings
-(Advanced on → General → «Панель субтитров под YouTube (бета)»). It shows the
-subtitle panel of flib.club under the player on a YouTube video page
-(`https://www.youtube.com`), and only after you press the «C» button in the
-extension's popup.
+The Flib-club player on YouTube is **enabled by default**. Its scripts are
+registered for `https://www.youtube.com`. The panel starts closed. Use the panel
+button in the extension popup on a video page to show or hide it. The extension
+remembers that choice. To disable the feature, open Settings → YouTube and turn
+off “Enable the Flib-club player on YouTube pages”.
 
-**With the beta off:** no script or style of the panel is registered or injected
-into youtube.com, and nothing is sent.
+**With the player disabled**, the extension unregisters the panel scripts and
+the panel sends no requests.
 
-**With the beta on and the panel shown**, these requests go to `https://flib.club`
+**With the panel shown**, these requests go to `https://flib.club`
 (not to the Flib server of video examples). They are made by the extension's
 background, not by the page, without cookies (`credentials: 'omit'`) and without
 your personal key:
@@ -329,11 +334,8 @@ your personal key:
   the 0 to 10 match rating (`score`) from the dislike form only; and the
   comment: what you typed (the flag form requires one) or the text the dislike
   form composes («Оценка соответствия: N/10. Причины: …»). A plain like and the
-  quick dislike reason send an empty comment. It is also sent **without any
-  action of yours** when YouTube's player reports an error for the video
-  (the video does not play). Sent then: the random anonymous id, the video id,
-  the verdict «unplayable» and a comment with the player's error code or reason
-  and the name of your browser family.
+  quick dislike reason send an empty comment. The extension handles the player's
+  automatic error reports locally. It sends no such report to Flib.
 - `/api/session`: the panel does not request it by itself. The request is
   allowed by the proxy only to keep the copied code working; it carries no body,
   no cookies and no key.
@@ -379,7 +381,7 @@ After a request is answered, the Flib server may keep some of what it received:
   the same sound is not made twice;
 - «Перевести» in the YouTube panel: the Russian translations of the lines, with
   their times and the video id, in the shared subtitle base, shown to every user
-  of the site and the extension (see «YouTube subtitle panel (beta)»).
+  of the site and the extension (see «YouTube subtitle panel»).
 
 ## Permissions
 
@@ -393,7 +395,7 @@ After a request is answered, the Flib server may keep some of what it received:
   текст» (checks the copied text for words you do not know yet) and for the
   card field that stores the current clipboard text when you save a card.
 - **`scripting`** — to show the card on web pages and, only while the YouTube
-  subtitle panel beta is on, to register its scripts on `https://www.youtube.com`.
+  subtitle panel is on, to register its scripts on `https://www.youtube.com`.
 - **`offscreen`** — a hidden extension page for work a Manifest V3 service
   worker cannot do itself: clipboard access, the local dictionary database
   and word search, CSS sanitizing, adding videos to those already in a phrase
@@ -444,7 +446,10 @@ Flib-club не собирает статистику, не следит за п�
 колода и тип заметки; окно фразы для того же передаёт
 туда фразу. Если вы задали ключ AnkiConnect, он уходит с каждым запросом к
 AnkiConnect. В интернет уходит только
-нужное для функций: загрузка словарей (при установке и по кнопке обновления), поиск видеопримеров на
+нужное для функций: загрузка словарей при установке, после добавления нового источника при обновлении
+расширения, при повторе после сбоя или по кнопке в настройках. «Ловушки английского»
+включены по умолчанию, их можно отключить в профиле. Для загрузки словарей слова
+из поиска не передаются. Также предусмотрен поиск видеопримеров на
 нашем сервере (по кнопкам «Примеры», «С учётом моих знаний» и «Понятные»;
 передаются слово — в окне фразы выделенный текст или весь текст, если ничего не
 выделено, — и ваш личный ключ, а для «Понятных» ещё идентификаторы уже
@@ -519,19 +524,19 @@ Anki сохраняет Flibooster, если он запущен: он сам п
 компьютере. До версии 1.0.108 Flibooster может так же записать фразу и типы заметок.
 Подробности — выше.
 
-Бета «Панель субтитров под YouTube» по умолчанию выключена; пока она выключена, на
-youtube.com ничего не подключается и ничего не отправляется. Когда она включена и
+Плеер Flib-club на страницах YouTube включён по умолчанию. Панель изначально
+закрыта. Откройте или скройте её кнопкой в меню расширения. Расширение запомнит
+ваш выбор. Отключить плеер можно в настройках в разделе YouTube. Когда
 панель показана, на `https://flib.club` без cookie и без вашего ключа уходят: id
 ролика (субтитры), слово, по которому вы
-нажали (примеры), и в двух случаях оценка ролика (кнопки нравится, не нравится и пожаловаться в
-панели). Первый случай — вы оценили ролик сами: случайный анонимный номер, id
+нажали (примеры), и ваша оценка ролика, только если вы сами
+нажали «Нравится», «Не нравится» или «Пожаловаться». В оценку входят случайный анонимный номер, id
 ролика, ваш выбор, время и доля просмотра; выбранные причины (из формы «не
 нравится» или «пожаловаться» или быстрая причина дизлайка); оценка соответствия
 от 0 до 10 — только из формы «не нравится»; комментарий (ваш, в жалобе он
 обязателен, или собранный формой «не нравится»: «Оценка соответствия: N/10.
-Причины: …»; при простом «нравится» и быстрой причине комментарий пустой). Второй случай — без вашего действия,
-когда плеер YouTube сообщил об ошибке и ролик не играет: анонимный номер, id
-ролика, «unplayable», код или причина ошибки и название браузера. Аналитика не
+Причины: …»; при простом «нравится» и быстрой причине комментарий пустой). Расширение обрабатывает
+автоматические отчёты о сбоях плеера локально и не отправляет их в Flib. Аналитика не
 отправляется. Пункт «Мой маршрут» левого меню панели — только по вашему нажатию и
 только если введён личный ключ Flib — спрашивает у сервера Flib (адрес из настроек,
 по умолчанию `cache.flib.club`) состояние вашего маршрута с вашим личным ключом; на

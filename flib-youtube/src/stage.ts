@@ -88,6 +88,8 @@ function place(host: HTMLElement, player: Element, gap: number | null): number |
     const height = panelTop !== null ?
         Math.max(0, Math.min(r.height, panelTop - r.top)) :
         (kept !== null && kept > 0 && kept < r.height ? r.height - kept : r.height);
+    // A small video still has to fit two plates above the controls and beside the vote buttons.
+    host.toggleAttribute('data-yt-compact', r.width > 0 && r.width < 600 && !host.hasAttribute(FS_FLAG));
     const s = host.style;
     s.setProperty('--flib-yt-stage-left', `${r.left}px`);
     s.setProperty('--flib-yt-stage-top', `${r.top}px`);

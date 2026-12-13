@@ -367,6 +367,19 @@ describe('DisplayTranslation — раскрытие колонки и событ
         expect(calls.length).toBe(0);
     });
 
+    test.each(['group', 'split', 'merge'])('trap translation is removed from cached results in %s', (resultOutputMode) => {
+        harness = makeHarness(() => {}, {resultOutputMode});
+        const el = makeEntryElement();
+        const item = document.createElement('li');
+        item.className = 'definition-item';
+        item.dataset.dictionary = 'flibooster-traps-ru';
+        el.querySelector('.definition-list')?.appendChild(item);
+        const dictionaryEntry = makeOrphanEntry('actually', 1);
+        dictionaryEntry.definitions[0].dictionary = 'flibooster-traps-ru';
+        harness.onContentUpdateEntry({dictionaryEntry, element: el, index: 0});
+        expect(el.querySelector('.definition-item')).toBeNull();
+    });
+
     test('EN и RU одной статьи — потомки одного .definition-item', () => {
         const el = makeEntryElement();
         const list = /** @type {HTMLElement} */ (el.querySelector('.definition-list'));

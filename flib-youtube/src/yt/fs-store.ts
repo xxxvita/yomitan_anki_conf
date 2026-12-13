@@ -26,6 +26,7 @@ import {useSyncExternalStore} from 'react';
 
 const ROOT_ID = 'flib-yt-root';
 const FS_FLAG = 'data-yt-fs';
+const COMPACT_FLAG = 'data-yt-compact';
 
 const listeners = new Set<() => void>();
 let stopObserving: (() => void) | null = null;
@@ -42,7 +43,7 @@ function observe(): () => void {
         if (root === watched) { return; }
         attributes.disconnect();
         watched = root;
-        if (root !== null) { attributes.observe(root, {attributes: true, attributeFilter: [FS_FLAG]}); }
+        if (root !== null) { attributes.observe(root, {attributes: true, attributeFilter: [FS_FLAG, COMPACT_FLAG]}); }
         notify();
     };
     const tree = new MutationObserver(attach);
@@ -83,4 +84,12 @@ export function isYtFullscreen(): boolean {
  */
 export function useYtFullscreen(): boolean {
     return useSyncExternalStore(subscribeYtFullscreen, isYtFullscreen, () => false);
+}
+
+/** Small videos reuse the full-screen plate stack without switching the timeline to full screen. */
+export function useStackedPlates(): boolean {
+    return useSyncExternalStore(subscribeYtFullscreen, () => {
+        const root = document.getElementById(ROOT_ID);
+        return root !== null && (root.hasAttribute(FS_FLAG) || root.hasAttribute(COMPACT_FLAG));
+    }, () => false);
 }

@@ -605,6 +605,7 @@ export class OptionsUtil {
             this._updateVersion84,
             this._updateVersion85,
             this._updateVersion86,
+            this._updateVersion87,
         ];
         /* eslint-enable @typescript-eslint/unbound-method */
         if (typeof targetVersion === 'number' && targetVersion < result.length) {
@@ -2022,11 +2023,12 @@ export class OptionsUtil {
     }
 
     /**
-     * - Added global.flibYoutube = {beta: false, theme: 'site'}: the YouTube subtitle panel beta switch.
+     * Enable the YouTube player for users without a saved preference.
      * @type {import('options-util').UpdateFunction}
      */
     _updateVersion85(options) {
-        options.global.flibYoutube = {beta: false, theme: 'site'};
+        if (!isObjectNotArray(options.global)) { return; }
+        options.global.flibYoutube ??= {beta: true, theme: 'site'};
     }
 
     /**
@@ -2035,9 +2037,23 @@ export class OptionsUtil {
      * @type {import('options-util').UpdateFunction}
      */
     _updateVersion86(options) {
+        if (!isObjectNotArray(options.global)) { return; }
         const block = options.global.flibYoutube;
         const hotkeys = {subtitleMode: 'KeyE', panel: 'KeyZ', abLoop: 'KeyA', lineLoop: 'KeyB', mute: 'KeyM', shadowKey: 'KeyS', shadowToggle: 'KeyR'};
-        options.global.flibYoutube = (typeof block === 'object' && block !== null) ? {...block, hotkeys} : {beta: false, theme: 'site', hotkeys};
+        // Version 85 of the dictionary release has no player settings.
+        options.global.flibYoutube = {beta: true, theme: 'site', ...block, hotkeys: {...hotkeys, ...block?.hotkeys}};
+    }
+
+    /**
+     * Enable the optional bilingual usage dictionary in existing profiles.
+     * @type {import('options-util').UpdateFunction}
+     */
+    _updateVersion87(options) {
+        for (const {options: profile} of options.profiles) {
+            if (isObjectNotArray(profile?.flibTranslation)) {
+                profile.flibTranslation.trapsEnabled ??= true;
+            }
+        }
     }
 
     /**

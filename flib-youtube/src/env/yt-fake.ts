@@ -279,8 +279,8 @@ function createPlayerClass(bridge: BridgeClient) {
             }
             if (e.name === 'error') {
                 // The adapter's onError does not touch the player, so it may precede onReady.
-                // Once only (I2): each onError makes the copy POST /api/feedback/video
-                // (UnplayableOverlay.tsx), and a page script can forge bridge events in a loop.
+                // Once only (I2): a page can forge bridge events in a loop. The background
+                // handles the overlay's automatic error report locally.
                 // A real player that failed does not report again for the same video.
                 if (!gated && !this.errorFired) {
                     this.errorFired = true;

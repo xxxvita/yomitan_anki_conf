@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import {TRAPS_PAIR, isTrapsDictionary} from '../data/flib-traps.js';
 import {translate} from '../i18n/ui-language.js';
 import {log} from '../core/log.js';
 import {isFlibHost} from '../data/flib-host.js';
@@ -129,6 +130,17 @@ function setSwitchLabel(button, label) {
     button.replaceChildren(label, track);
 }
 
+/**
+ * @param {{title: string, revision: string, importSuccess?: boolean}[]} info
+ * @param {import('settings').ProfileOptions} options
+ * @returns {boolean}
+ */
+function trapsAvailable(info, options) {
+    if (options.flibTranslation.trapsEnabled === false) { return false; }
+    if (!isStrictPairingAvailable(info.filter((d) => d.importSuccess !== false), TRAPS_PAIR)) { return false; }
+    return Object.values(TRAPS_PAIR).every((title) => options.dictionaries.some((d) => d.enabled && d.name === title));
+}
+
 export class DisplayTranslation {
     /**
      * @param {import('./display.js').Display} display
@@ -154,6 +166,8 @@ export class DisplayTranslation {
         this._layout = 'stack';
         /** @type {boolean} */
         this._strict = false;
+        /** @type {boolean} */
+        this._trapsStrict = false;
         /** @type {?HTMLButtonElement} */
         this._button = null;
         /** «Перевод ⚠» — русского словаря нет. @type {?HTMLButtonElement} */
@@ -190,6 +204,8 @@ export class DisplayTranslation {
             this._revealed.clear();
             this._reported.clear();
             this._entries.clear();
+            this._trapsStrict = false;
+            this._contentUpdateToken = null;
         });
         // ⚠️ contentUpdateEntry (display.js:2417) даёт {dictionaryEntry, element,
         // index} — узел и его статью, без сопоставления по порядковому номеру.
@@ -209,9 +225,22 @@ export class DisplayTranslation {
             void this._applyState();
         });
         void this._loadOpenState();
-        // Словарь поставили / удалили, пока окно открыто: «Перевод ⚠» и кнопка
-        // «Перевод» должны поменяться местами без нового поиска.
-        this._display.application.on('databaseUpdated', () => { void this._onContentUpdateComplete(); });
+        this._display.application.on('databaseUpdated', ({type}) => {
+            if (type === 'dictionary') {
+                // A newly matching revision cannot authorize rows from a previous
+                // lookup. Drop history snapshots and reload the current article.
+                this._display.history.clear();
+                if ([...this._entries.values()].some(({definitions}) => definitions.some(({dictionary}) => isTrapsDictionary(dictionary)))) {
+                    this._contentUpdateToken = null;
+                    this._applyStateToken = null;
+                    this._trapsStrict = false;
+                    this._renderColumns(false);
+                    this._display.searchLast(false);
+                    return;
+                }
+            }
+            void this._onContentUpdateComplete();
+        });
     }
 
     /** @returns {Promise<void>} */
@@ -245,7 +274,7 @@ export class DisplayTranslation {
             return false;
         }
         const info = await this._display.application.api.getDictionaryInfo();
-        return info.some((d) => d.title === options.flibTranslation.translationDictionary);
+        return info.some((d) => d.title === options.flibTranslation.translationDictionary) || trapsAvailable(info, options);
     }
 
     /**
@@ -365,7 +394,10 @@ export class DisplayTranslation {
             return;
         }
         if (!shouldShow) {
-            await this._removeButton();
+            this._trapsStrict = false;
+            this._renderColumns(false);
+            await this._removeButton(token);
+            if (this._contentUpdateToken !== token) { return; }
             // Карточка Flib-club: нет русского словаря при английском — показать
             // это, а не молча прятать «Перевод» (макет, NoRuCallout).
             const missing = await this._isTranslationMissing();
@@ -379,7 +411,8 @@ export class DisplayTranslation {
             return;
         }
         this._strict = isStrictPairingAvailable(info, options.flibTranslation);
-        if (!this._strict) {
+        this._trapsStrict = trapsAvailable(info, options);
+        if (!this._strict && info.some((d) => d.title === options.flibTranslation.translationDictionary)) {
             log.warn(new Error('flib: dictionary build fingerprints differ, translations shown unpaired'));
         }
         this._ensureButton(translate('translation.button'));
@@ -394,7 +427,7 @@ export class DisplayTranslation {
      */
     async _applyState() {
         const options = this._display.getOptions();
-        if (options === null || this._button === null) {
+        if (options === null || this._button === null || this._button.hidden) {
             return;
         }
         /** @type {import('core').TokenObject} */
@@ -491,9 +524,10 @@ export class DisplayTranslation {
      * фронтенда, попап остаётся раздутым, а UI для отката больше нет.
      * `_applyState` тут не спасает: он выходит по `this._button === null`
      * ещё до попытки релиза.
+     * @param {import('core').TokenObject} token
      * @returns {Promise<void>}
      */
-    async _removeButton() {
+    async _removeButton(token) {
         // ⚠️ Инвалидирует токен _applyState: если рядом ещё летит запрос
         // размера (например, только что нажали Ru, а сюда уже пришёл
         // следующий contentUpdateComplete с kanji-выдачей), его отложенный
@@ -503,6 +537,7 @@ export class DisplayTranslation {
         if (this._open) {
             await this._display.invokeContentOrigin('frontendReleasePopupSize', {owner: 'translation-column'}).catch(() => {});
         }
+        if (this._contentUpdateToken !== token) { return; }
         this._layout = 'stack';
         if (this._button !== null) {
             this._button.hidden = true;
@@ -546,7 +581,7 @@ export class DisplayTranslation {
      * на узел `.definition-item`), а не позиционно — иначе рискуем задеть
      * английскую статью, вставленную рядом.
      *
-     * ⚠️ Гейт по `resultOutputMode === 'group'` — тому же условию, что решает,
+     * Для основного словаря действует гейт по `resultOutputMode === 'group'` — тому же условию, что решает,
      * может ли колонка вообще существовать (`_shouldShowButton`). Вне group
      * статьи не сливаются в одну сущность, хозяина для перевода не найти
      * никогда, и колонки, которая вернула бы спрятанный перевод, не будет —
@@ -562,9 +597,9 @@ export class DisplayTranslation {
      */
     _hideTranslationSourceDefinitions(entryNode) {
         const options = this._display.getOptions();
-        if (options === null || options.general.resultOutputMode !== 'group') {
-            return;
-        }
+        // History may still contain grouped rows after a settings change.
+        const grouped = options?.general.resultOutputMode === 'group';
+        const hideTraps = options?.flibTranslation.trapsEnabled === false;
         // ⚠️ Уборка РВЁТ позиционное соответствие «i-й узел = definitions[i]»:
         // после неё узлов меньше, чем определений, и считать, что удалённые
         // всегда стоят в хвосте, нельзя — порядок определений задаёт
@@ -575,10 +610,11 @@ export class DisplayTranslation {
         // `display.js` (`_getDictionaryEntryVisibleDefinitionIndex`); она
         // переведена на `data-index` узла. Если появится второй такой
         // читатель — он обязан делать то же самое.
-        const {translationDictionary} = options.flibTranslation;
+        const translationDictionary = options?.flibTranslation.translationDictionary;
         let removedAny = false;
         for (const item of entryNode.querySelectorAll('.definition-item')) {
-            if (/** @type {HTMLElement} */ (item).dataset.dictionary === translationDictionary) {
+            const {dictionary} = /** @type {HTMLElement} */ (item).dataset;
+            if ((grouped && dictionary === translationDictionary) || dictionary === TRAPS_PAIR.translationDictionary || (hideTraps && dictionary === TRAPS_PAIR.hostDictionary)) {
                 item.remove();
                 removedAny = true;
             }
@@ -628,8 +664,9 @@ export class DisplayTranslation {
     /**
      * ⚠️ Ряд = статья: правая ячейка живёт в ОДНОМ узле со своим определением.
      * Отдельная колонка-сиблинг дала бы второй скролл и разъезд по вертикали.
+     * @param {boolean} [open] Render translations or just clear stale cells.
      */
-    _renderColumns() {
+    _renderColumns(open = this._open) {
         const options = this._display.getOptions();
         if (options === null) { return; }
         const blurred = options.flibTranslation.blur === true || isFlibHost(this._display.getOptionsContext().url ?? '');
@@ -645,11 +682,12 @@ export class DisplayTranslation {
                 delete (/** @type {HTMLElement} */ (node)).dataset.translationLayout;
             }
 
-            if (this._open) {
+            if (open) {
                 const rows = pairDefinitions(dictionaryEntry, {
                     translationDictionary: options.flibTranslation.translationDictionary,
                     hostDictionary: options.flibTranslation.hostDictionary,
                     strict: this._strict,
+                    trapsStrict: this._trapsStrict,
                 });
                 const headword = dictionaryEntry.headwords[0]?.term ?? '';
                 for (const row of rows) {

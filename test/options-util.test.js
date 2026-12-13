@@ -624,6 +624,7 @@ function createProfileOptionsUpdatedTestData1() {
         flibTranslation: {
             translationDictionary: 'flibooster-en-ru',
             hostDictionary: 'wty-en-en',
+            trapsEnabled: true,
             blur: false,
         },
         flibService: {
@@ -723,14 +724,14 @@ function createOptionsUpdatedTestData1() {
             },
         ],
         profileCurrent: 0,
-        version: 86,
+        version: 87,
         global: {
             database: {
                 prefixWildcardsSupported: false,
             },
             dataTransmissionConsentShown: false,
             flibYoutube: {
-                beta: false,
+                beta: true,
                 theme: 'site',
                 hotkeys: {subtitleMode: 'KeyE', panel: 'KeyZ', abLoop: 'KeyA', lineLoop: 'KeyB', mute: 'KeyM', shadowKey: 'KeyS', shadowToggle: 'KeyR'},
             },
@@ -786,6 +787,20 @@ describe('OptionsUtil', () => {
         expect(updated.profiles[0].options.flibService.enrichCards).toBe(true);
     });
 
+    test('version 87 enables traps for existing profiles without losing a saved opt-out', async () => {
+        const optionsUtil = new OptionsUtil();
+        await optionsUtil.prepare();
+        const options = await optionsUtil.update(createOptionsTestData1(), 84);
+        for (const {options: profile} of options.profiles) {
+            delete (/** @type {Partial<import('settings').FlibTranslationOptions>} */ (profile.flibTranslation)).trapsEnabled;
+        }
+        const updated = await optionsUtil.update(options);
+        expect(updated.version).toBe(87);
+        expect(updated.profiles.every(({options: profile}) => profile.flibTranslation.trapsEnabled)).toBe(true);
+        updated.profiles[0].options.flibTranslation.trapsEnabled = false;
+        expect((await optionsUtil.update(updated)).profiles[0].options.flibTranslation.trapsEnabled).toBe(false);
+    });
+
     test('миграция 84: обе доп. карточки включены, остальное не тронуто', async () => {
         const optionsUtil = new OptionsUtil();
         await optionsUtil.prepare();
@@ -803,7 +818,7 @@ describe('OptionsUtil', () => {
         });
     });
 
-    test('миграция 85: бета YouTube выключена, тема site', async () => {
+    test('миграция 85: плеер YouTube включён, тема site', async () => {
         const optionsUtil = new OptionsUtil();
         await optionsUtil.prepare();
         const options = await optionsUtil.update(createOptionsTestData1(), 84);
@@ -812,7 +827,53 @@ describe('OptionsUtil', () => {
         const updated = await optionsUtil.update(options, 85);
         expect(updated.version).toBe(85);
         // toMatchObject: hotkeys come from version 86 (the schema fills its default here).
-        expect(updated.global.flibYoutube).toMatchObject({beta: false, theme: 'site'});
+        expect(updated.global.flibYoutube).toMatchObject({beta: true, theme: 'site'});
+    });
+
+    test('version 87 repairs an incomplete inactive profile without losing the active opt-out', async () => {
+        const optionsUtil = new OptionsUtil();
+        await optionsUtil.prepare();
+        const options = await optionsUtil.update(createOptionsTestData1(), 86);
+        options.profiles[0].options.flibTranslation.trapsEnabled = false;
+        options.profiles.unshift({...options.profiles[0]});
+        delete (/** @type {Partial<import('settings').Profile>} */ (options.profiles[0])).options;
+        options.profileCurrent = 1;
+        const updated = await optionsUtil.update(options);
+        optionsUtil.validate(updated);
+        expect(updated.profileCurrent).toBe(1);
+        expect(updated.profiles[0].options.flibTranslation.trapsEnabled).toBe(true);
+        expect(updated.profiles[1].options.flibTranslation.trapsEnabled).toBe(false);
+    });
+
+    test.each([84, 85])('version %i without global settings falls back to schema defaults', async (version) => {
+        const optionsUtil = new OptionsUtil();
+        await optionsUtil.prepare();
+        const options = await optionsUtil.update(createOptionsTestData1(), version);
+        delete (/** @type {Partial<import('settings').Options>} */ (options)).global;
+        const updated = await optionsUtil.update(options);
+        optionsUtil.validate(updated);
+        expect(updated.global.flibYoutube.beta).toBe(true);
+    });
+
+    test('upgrade from the dictionary release without player settings preserves opt-out', async () => {
+        const optionsUtil = new OptionsUtil();
+        await optionsUtil.prepare();
+        const options = await optionsUtil.update(createOptionsTestData1(), 85);
+        delete (/** @type {Partial<import('settings').GlobalOptions>} */ (options.global)).flibYoutube;
+        options.profiles[0].options.flibTranslation.trapsEnabled = false;
+        const updated = await optionsUtil.update(options);
+        expect(updated.global.flibYoutube).toStrictEqual({beta: true, theme: 'site', hotkeys: {...FLIB_YOUTUBE_DEFAULT_HOTKEYS}});
+        expect(updated.profiles[0].options.flibTranslation.trapsEnabled).toBe(false);
+    });
+
+    test.each([85, 86])('preserve disabled player, theme and shortcuts from version %i', async (version) => {
+        const optionsUtil = new OptionsUtil();
+        await optionsUtil.prepare();
+        const options = await optionsUtil.update(createOptionsTestData1(), version);
+        const saved = {beta: false, theme: 'mono', hotkeys: {...FLIB_YOUTUBE_DEFAULT_HOTKEYS, panel: 'KeyQ'}};
+        options.global.flibYoutube = {...saved, theme: 'mono'};
+        const updated = await optionsUtil.update(options);
+        expect(updated.global.flibYoutube).toStrictEqual(saved);
     });
 
     test('миграция 86: горячие клавиши панели YouTube по умолчанию, бета и тема не тронуты', async () => {
