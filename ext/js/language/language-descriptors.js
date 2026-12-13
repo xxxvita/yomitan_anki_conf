@@ -171,7 +171,22 @@ const languageDescriptors = [
         iso639_3: 'eng',
         name: 'English',
         exampleText: 'read',
-        textPreprocessors: capitalizationPreprocessors,
+        textPreprocessors: {
+            decapitalize,
+            capitalizeFirstLetter: {
+                ...capitalizeFirstLetter,
+                process: (str) => {
+                    const variants = capitalizeFirstLetter.process(str);
+                    const pronouns = str.replace(/(^| )i(?= |$|['’](?:m|d|ll|ve)\b)/g, '$1I');
+                    if (!variants.includes(pronouns)) { variants.push(pronouns); }
+                    if (str.includes('’')) {
+                        const straight = variants.map((variant) => variant.replaceAll('’', "'"));
+                        return [...new Set([...variants, ...straight])];
+                    }
+                    return variants;
+                },
+            },
+        },
         languageTransforms: englishTransforms,
     },
     {

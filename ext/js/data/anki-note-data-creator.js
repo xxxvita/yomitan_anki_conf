@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import {TRAPS_PAIR} from './flib-traps.js';
 import {getAnkiCompactGlossStyles} from '../../data/anki-compact-gloss-style.js';
 import {addScopeToCssLegacy} from '../core/utilities.js';
 import {getDisambiguations, getGroupedPronunciations, getPronunciationsOfType, getTermFrequency, groupTermTags} from '../dictionary/dictionary-data-util.js';
@@ -36,6 +37,11 @@ export function createAnkiNoteData(marker, {
     media,
     dictionaryStylesMap,
 }) {
+    // The optional Russian warning is a revealable hint, not a second
+    // definition for the glossary. Keep the display entry intact.
+    if (dictionaryEntry.type === 'term' && dictionaryEntry.definitions.some((d) => d.dictionary === TRAPS_PAIR.translationDictionary)) {
+        dictionaryEntry = {...dictionaryEntry, definitions: dictionaryEntry.definitions.filter((d) => d.dictionary !== TRAPS_PAIR.translationDictionary)};
+    }
     const definition = createCachedValue(getDefinition.bind(null, dictionaryEntry, context, resultOutputMode, dictionaryStylesMap, glossaryLayoutMode));
     const uniqueExpressions = createCachedValue(getUniqueExpressions.bind(null, dictionaryEntry));
     const uniqueReadings = createCachedValue(getUniqueReadings.bind(null, dictionaryEntry));

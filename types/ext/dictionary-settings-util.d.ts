@@ -19,6 +19,8 @@ import type * as Settings from './settings';
 
 /** What an import asks the backend to do with the profiles' settings (applyDictionarySettingsReconcile). */
 export type DictionarySettingsReconcile = {
+    /** Interrupted import. Preserve edits made since the snapshot and retry persistence. */
+    recover?: boolean;
     title: string;
     styles: string;
     /** `null`: a new dictionary. Otherwise the entry (and index) to restore per profile id. */

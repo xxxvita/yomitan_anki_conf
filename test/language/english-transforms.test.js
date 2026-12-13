@@ -17,6 +17,8 @@
  */
 
 import {englishTransforms} from '../../ext/js/language/en/english-transforms.js';
+import {expect, test} from 'vitest';
+import {languageDescriptorMap} from '../../ext/js/language/language-descriptors.js';
 import {LanguageTransformer} from '../../ext/js/language/language-transformer.js';
 import {testLanguageTransformer} from '../fixtures/language-transformer-test.js';
 
@@ -177,3 +179,17 @@ const tests = [
 const languageTransformer = new LanguageTransformer();
 languageTransformer.addDescriptor(englishTransforms);
 testLanguageTransformer(languageTransformer, tests);
+
+test('English lookup includes uppercase pronoun variants without changing other languages', () => {
+    const english = languageDescriptorMap.get('en');
+    const italian = languageDescriptorMap.get('it');
+    if (english?.iso !== 'en' || italian?.iso !== 'it') { throw new Error('Missing language descriptor'); }
+    const en = english.textPreprocessors?.capitalizeFirstLetter;
+    expect(en?.process('as far as i know')).toContain('as far as I know');
+    expect(en?.process('i’m over it')).toEqual(expect.arrayContaining(['i’m over it', "I'm over it"]));
+    expect(en?.process('I’m over it')).toContain("I'm over it");
+    expect(en?.process("i'm over it")).toContain("I'm over it");
+    expect(en?.process("as i'm leaving")).toContain("as I'm leaving");
+    expect(en?.process('a bit ill')).toEqual(['a bit ill', 'A bit ill']);
+    expect(italian.textPreprocessors?.capitalizeFirstLetter.process('per i bambini')).not.toContain('per I bambini');
+});

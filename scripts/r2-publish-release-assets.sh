@@ -4,6 +4,7 @@
 # credentials live as GitHub secrets; the developer machine has none.
 #
 # Usage:
+#   r2-publish-release-assets.sh traps <traps-16hex> <assets-dir>
 #   r2-publish-release-assets.sh dictionaries <dict-REVISION> <assets-dir>
 #   r2-publish-release-assets.sh firefox-xpi  <vX.Y.Z> <assets-dir> <firefox-updates.json from the tag>
 #   r2-publish-release-assets.sh cors
@@ -186,6 +187,25 @@ publish_dictionaries() {
     rm -f "$latest"
 }
 
+publish_traps() {
+    local tag="$1" dir="$2" latest file sha
+    [[ "$tag" =~ ^traps-[0-9a-f]{16}$ ]] || die "invalid traps tag"
+    latest="$(python3 "$(dirname "$0")/traps_assets.py" manifest "$dir" "$tag" "$R2_PUBLIC_BASE_URL")" || die "invalid traps pair"
+    echo "$latest"
+    for file in flibooster-traps-en.zip flibooster-traps-ru.zip; do
+        assert_immutable_ok "dictionaries/traps/$tag/$file" "$(sha256_of "$dir/$file")"
+    done
+    for file in flibooster-traps-en.zip flibooster-traps-ru.zip; do
+        sha="$(sha256_of "$dir/$file")"
+        r2_put "$dir/$file" "dictionaries/traps/$tag/$file" application/zip "$CACHE_IMMUTABLE" "$sha"
+    done
+    local tmp
+    tmp="$(mktemp)"
+    printf '%s\n' "$latest" > "$tmp"
+    r2_put "$tmp" dictionaries/traps/latest.json application/json "$CACHE_SHORT"
+    rm -f "$tmp"
+}
+
 # --- firefox-xpi ------------------------------------------------------------
 
 publish_firefox_xpi() {
@@ -312,7 +332,7 @@ JSON
 # --- main -------------------------------------------------------------------
 
 main() {
-    [ "$#" -ge 1 ] || die "usage: $0 dictionaries|firefox-xpi|cors ..."
+    [ "$#" -ge 1 ] || die "usage: $0 dictionaries|traps|firefox-xpi|cors ..."
     local kind="$1"
     shift
     require_env R2_BUCKET R2_ENDPOINT_URL R2_PUBLIC_BASE_URL
@@ -321,6 +341,10 @@ main() {
     fi
     R2_PUBLIC_BASE_URL="${R2_PUBLIC_BASE_URL%/}"
     case "$kind" in
+        traps)
+            [ "$#" -eq 2 ] || die "usage: $0 traps <tag> <assets-dir>"
+            publish_traps "$1" "$2"
+            ;;
         dictionaries)
             [ "$#" -eq 2 ] || die "usage: $0 dictionaries <tag> <assets-dir>"
             publish_dictionaries "$1" "$2"

@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+
+import {TRAPS_PAIR, isTrapsDictionary} from '../data/flib-traps.js';
 import {AccessibilityController} from '../accessibility/accessibility-controller.js';
 import {AnkiConfClient} from '../comm/anki-conf-client.js';
 import {AnkiConnect} from '../comm/anki-connect.js';
@@ -34,7 +36,7 @@ import {clone, deferPromise, promiseTimeout} from '../core/utilities.js';
 import {generateAnkiNoteMediaFileName, INVALID_NOTE_ID, isNoteDataValid} from '../data/anki-util.js';
 import {arrayBufferToBase64} from '../data/array-buffer-util.js';
 import {applyDictionarySettingsReconcile, applyEnsuredDictionarySettings} from '../data/dictionary-settings-util.js';
-import {FLIB_PROVISIONED_MARKER_KEY, FLIB_RETRY_AFTER_KEY, shouldForceWelcome} from '../data/flib-dictionary-provisioning.js';
+import {FLIB_PROVISIONED_MARKER_KEY, FLIB_RETRY_AFTER_KEY, FLIB_SETTINGS_SNAPSHOT_KEY, TRAPS_MARKER_KEY, TRAPS_RETRY_KEY, shouldForceWelcome} from '../data/flib-dictionary-provisioning.js';
 import {buildOutboxRecord} from '../data/flib-event-envelope.js';
 import {FlibEventsDatabase} from '../data/flib-events-database.js';
 import {FLIB_SENTENCE_MAX_CHARS, normalizeSentenceKey} from '../data/flib-pos.js';
@@ -50,6 +52,12 @@ import {mayUseSentenceCache} from './flib-sentence-cache-policy.js';
 import {isTrustedFlibGatewayUrl, normalizeFlibGatewayUrl, normalizeFlibPersonalKey, resolveFlibGatewayBase} from '../data/flib-service-config.js';
 import {parseRoutePuzzleId, pickSenderUrl} from '../data/flib-host.js';
 import {FlibEventsSender} from './flib-events-sender.js';
+import {FlibYoutubeContribute} from './flib-youtube-contribute.js';
+import {FlibYoutubeBeta} from './flib-youtube-beta.js';
+import {FlibYoutubeProxy} from './flib-youtube-proxy.js';
+import {FlibYoutubeRoute} from './flib-youtube-route.js';
+import {FlibYoutubeTranslate} from './flib-youtube-translate.js';
+import {FlibYoutubeStorage} from './flib-youtube-storage.js';
 import {OptionsUtil} from '../data/options-util.js';
 import {getAllPermissions, hasPermissions, hasRequiredPermissionsForOptions} from '../data/permissions-util.js';
 import {getFlibAnkiMediaErrorCode} from '../data/flib-anki-media.js';
@@ -200,6 +208,35 @@ export class Backend {
             getBase: async () => (await this._getFlibSecrets()).gatewayUrl,
             getKey: async () => (await this._getFlibSecrets()).personalKey,
         });
+        /**
+         * Бета «панель субтитров на youtube.com»: регистрация сценариев, видимость панели, тема.
+         * @type {FlibYoutubeBeta}
+         */
+        this._flibYoutubeBeta = new FlibYoutubeBeta();
+        /** @type {() => boolean} Прокси и хранилище слоя — только при включённой бете (I1). */
+        const flibYoutubeEnabled = () => this._flibYoutubeBeta.isEnabled();
+        /** @type {FlibYoutubeStorage} */
+        this._flibYoutubeStorage = new FlibYoutubeStorage(chrome.storage.local, flibYoutubeEnabled);
+        /** @type {FlibYoutubeRoute} */
+        this._flibYoutubeRoute = new FlibYoutubeRoute({gateway: this._flibGateway, isEnabled: flibYoutubeEnabled});
+        /**
+         * Вклад «Перевести» в общую базу субтитров шлюза личным ключом; отметки отправленного — в
+         * chrome.storage.local `flibYoutubeContributed` (инкогнито — в памяти).
+         * @type {FlibYoutubeContribute}
+         */
+        this._flibYoutubeContribute = new FlibYoutubeContribute({
+            post: async (videoId, cues) => await this._flibGateway.contributeSubtitles(videoId, cues),
+            storage: chrome.storage.local,
+            log,
+        });
+        /** @type {FlibYoutubeTranslate} */
+        this._flibYoutubeTranslate = new FlibYoutubeTranslate({
+            translate: async (key, sender) => await this._translateSentenceCached(key, mayUseSentenceCache(true, sender)),
+            isEnabled: flibYoutubeEnabled,
+            contribute: async (videoId, cues, options) => await this._flibYoutubeContribute.contribute(videoId, cues, options),
+        });
+        /** @type {FlibYoutubeProxy} */
+        this._flibYoutubeProxy = new FlibYoutubeProxy({fetchImpl: (url, init) => fetch(url, init), isEnabled: flibYoutubeEnabled});
         /**
          * Отправщик очереди событий маршрута. flush() не бросает; пауза
          * живёт в chrome.storage.local, остальное состояние — в памяти.
@@ -417,6 +454,14 @@ export class Backend {
             ['flibGatewayGetClip',           this._onApiFlibGatewayGetClip.bind(this)],
             ['flibGatewayClipData',          this._onApiFlibGatewayClipData.bind(this)],
             ['flibGatewayStatus',            this._onApiFlibGatewayStatus.bind(this)],
+            ['flibYoutubeFetch',             this._onApiFlibYoutubeFetch.bind(this)],
+            ['flibYoutubeGetState',          this._onApiFlibYoutubeGetState.bind(this)],
+            ['flibYoutubeSetPanelVisible',   this._onApiFlibYoutubeSetPanelVisible.bind(this)],
+            ['flibYoutubeRouteClip',         this._onApiFlibYoutubeRouteClip.bind(this)],
+            ['flibYoutubeTranslateLines',    this._onApiFlibYoutubeTranslateLines.bind(this)],
+            ['flibYoutubeStorageGetAll',     this._onApiFlibYoutubeStorageGetAll.bind(this)],
+            ['flibYoutubeStorageSet',        this._onApiFlibYoutubeStorageSet.bind(this)],
+            ['flibYoutubeStorageRemove',     this._onApiFlibYoutubeStorageRemove.bind(this)],
             ['flibKeyAccess',                this._onApiFlibKeyAccess.bind(this)],
             ['flibSecretsGet',               this._onApiFlibSecretsGet.bind(this)],
             ['flibSecretsSet',               this._onApiFlibSecretsSet.bind(this)],
@@ -599,6 +644,11 @@ export class Backend {
             this._defaultAnkiFieldTemplates = (await fetchText('/data/templates/default-anki-field-templates.handlebars')).trim();
             this._options = await this._optionsUtil.load();
 
+            await this._flibYoutubeBeta.prepare();
+            // Хранилище слоя панели YouTube: изменения ключей flibYt: — во вкладки (другие вкладки, тема).
+            chrome.storage.onChanged.addListener((changes, area) => {
+                void this._flibYoutubeBeta.forwardStorageChanges(changes, area);
+            });
             this._applyOptions('background');
 
             // C1: ключ и адрес шлюза живут вне chrome.storage.local. Сбой
@@ -614,7 +664,7 @@ export class Backend {
             this._attachOmniboxListener();
 
             const options = this._getProfileOptions({current: true}, false);
-            if (options.general.showGuide || await this._isProvisioningPending()) {
+            if (options.general.showGuide || await this._isProvisioningPending(options.flibTranslation.trapsEnabled)) {
                 void this._openWelcomeGuidePageOnce();
             }
 
@@ -775,6 +825,8 @@ export class Backend {
      * @param {chrome.runtime.InstalledDetails} event
      */
     _onInstalled({reason}) {
+        // Бета панели YouTube: сценарии прошлой версии регистрируются заново (M2).
+        if (reason === 'update') { void this._flibYoutubeBeta.onExtensionUpdated(); }
         if (reason !== 'install') { return; }
         void this._requestPersistentStorage();
     }
@@ -1009,6 +1061,49 @@ export class Backend {
     /** @type {import('api').ApiHandler<'lexiconClipsRecut'>} */
     async _onApiLexiconClipsRecut(params) {
         return await this._ankiConf.recutClip(params);
+    }
+
+    /** @type {import('api').ApiHandler<'flibYoutubeFetch'>} */
+    async _onApiFlibYoutubeFetch(params, sender) {
+        return await this._flibYoutubeProxy.handle({...params, action: 'flibYoutubeFetch'}, {url: sender.url, tabId: sender.tab?.id});
+    }
+
+    /** @type {import('api').ApiHandler<'flibYoutubeRouteClip'>} */
+    async _onApiFlibYoutubeRouteClip(_params, sender) {
+        return await this._flibYoutubeRoute.getClip({url: sender.url});
+    }
+
+    /**
+     * «Перевести» панели на youtube.com: строки субтитров личным ключом, путём перевода фразы.
+     * @type {import('api').ApiHandler<'flibYoutubeTranslateLines'>}
+     */
+    async _onApiFlibYoutubeTranslateLines(params, sender) {
+        return await this._flibYoutubeTranslate.translateLines(params, sender);
+    }
+
+    /** @type {import('api').ApiHandler<'flibYoutubeGetState'>} */
+    _onApiFlibYoutubeGetState() {
+        return this._flibYoutubeBeta.getState();
+    }
+
+    /** @type {import('api').ApiHandler<'flibYoutubeSetPanelVisible'>} */
+    async _onApiFlibYoutubeSetPanelVisible({visible}) {
+        await this._flibYoutubeBeta.setPanelVisible(visible);
+    }
+
+    /** @type {import('api').ApiHandler<'flibYoutubeStorageGetAll'>} */
+    async _onApiFlibYoutubeStorageGetAll(_params, sender) {
+        return await this._flibYoutubeStorage.getAll({url: sender.url});
+    }
+
+    /** @type {import('api').ApiHandler<'flibYoutubeStorageSet'>} */
+    async _onApiFlibYoutubeStorageSet({items}, sender) {
+        await this._flibYoutubeStorage.set(items, {url: sender.url});
+    }
+
+    /** @type {import('api').ApiHandler<'flibYoutubeStorageRemove'>} */
+    async _onApiFlibYoutubeStorageRemove({keys}, sender) {
+        await this._flibYoutubeStorage.remove(keys, {url: sender.url});
     }
 
     /** @type {import('api').ApiHandler<'lexiconClipsStats'>} */
@@ -1403,12 +1498,25 @@ export class Backend {
         /** @type {import('dictionary-importer').Summary[]} */
         let installed = [];
         let stable = false;
+        const pending = new Set(/** @type {string[]} */ ([]));
         for (let attempt = 0; attempt < ENSURE_DICTIONARY_SETTINGS_ATTEMPTS && !stable; ++attempt) {
             const generation = this._settingsGeneration;
             installed = await this._dictionaryDatabase.getDictionaryInfo();
+            // During replacement, leave the previous entry in place. Otherwise an
+            // automatic default would be indistinguishable from a real edit.
+            const stored = await chrome.storage.local.get([TRAPS_MARKER_KEY, FLIB_SETTINGS_SNAPSHOT_KEY]);
+            pending.clear();
+            if (stored[TRAPS_MARKER_KEY] === 'in-progress') {
+                const snapshots = /** @type {unknown} */ (stored[FLIB_SETTINGS_SNAPSHOT_KEY]);
+                if (snapshots && typeof snapshots === 'object') {
+                    for (const title of Object.values(TRAPS_PAIR)) {
+                        if (Object.hasOwn(snapshots, title)) { pending.add(title); }
+                    }
+                }
+            }
             stable = generation === this._settingsGeneration;
         }
-        const changed = applyEnsuredDictionarySettings(this._getOptionsFull(true), installed, newDictionariesEnabled, {removeAbsent: stable});
+        const changed = applyEnsuredDictionarySettings(this._getOptionsFull(true), installed, newDictionariesEnabled, {removeAbsent: stable, pending});
         if (changed) { await this._saveOptions(source); }
         return changed;
     }
@@ -1422,7 +1530,13 @@ export class Backend {
     async _onApiReconcileDictionarySettings({request, source}, sender) {
         if (!this._canSenderReadFlibSecrets(sender)) { throw new Error('reconcileDictionarySettings is only available to extension pages'); }
         const changed = applyDictionarySettingsReconcile(this._getOptionsFull(true), request);
-        if (changed) { await this._saveOptions(source); }
+        // A previous storage write may have failed after updating the live options.
+        if (changed || request.recover) {
+            await this._saveOptions(source);
+        } else if (isTrapsDictionary(request.title)) {
+            // Even a no-op replacement invalidates reads taken during the deletion gap.
+            ++this._settingsGeneration;
+        }
         return changed;
     }
 
@@ -1780,14 +1894,25 @@ export class Backend {
         const key = normalizeSentenceKey(sentence);
         if (key === '') { throw createFlibError('flib_word_empty'); }
         if (key.length > FLIB_SENTENCE_MAX_CHARS) { throw createFlibError('flib_sentence_too_long'); }
-        const cacheAllowed = mayUseSentenceCache(useCache, sender);
+        return {translation: await this._translateSentenceCached(key, mayUseSentenceCache(useCache, sender))};
+    }
+
+    /**
+     * Перевод одной нормализованной фразы: кэш предложений (если можно), иначе шлюз и запись в кэш.
+     * Общий для flibSentenceTranslate и flibYoutubeTranslateLines.
+     * @param {string} key Уже нормализованный ключ в пределах FLIB_SENTENCE_MAX_CHARS.
+     * @param {boolean} cacheAllowed
+     * @returns {Promise<string>}
+     * @throws {Error} Ошибки шлюза (коды flib-gateway-client).
+     */
+    async _translateSentenceCached(key, cacheAllowed) {
         if (cacheAllowed) {
             const cached = await this._readFlibSentenceCache(key);
-            if (cached !== null) { return {translation: cached}; }
+            if (cached !== null) { return cached; }
         }
-        const result = await this._flibGateway.translateSentence(key);
-        if (cacheAllowed) { await this._writeFlibSentenceCache(key, result.translation); }
-        return result;
+        const {translation} = await this._flibGateway.translateSentence(key);
+        if (cacheAllowed) { await this._writeFlibSentenceCache(key, translation); }
+        return translation;
     }
 
     /**
@@ -3134,6 +3259,8 @@ export class Backend {
 
         void this._accessibilityController.update(this._getOptionsFull(false));
 
+        void this._flibYoutubeBeta.applyOptions(this._getOptionsFull(false).global);
+
         this._textParseCache.clear();
 
         this._sendMessageAllTabsIgnoreResponse({action: 'applicationOptionsUpdated', params: {source}});
@@ -3709,7 +3836,8 @@ export class Backend {
      * @returns {boolean}
      */
     _isAnyDictionaryEnabled(options) {
-        for (const {enabled} of options.dictionaries) {
+        for (const {enabled, name} of options.dictionaries) {
+            if (!options.flibTranslation.trapsEnabled && isTrapsDictionary(name)) { continue; }
             if (enabled) {
                 return true;
             }
@@ -4413,6 +4541,11 @@ export class Backend {
         if (typeof deinflect !== 'boolean') { deinflect = true; }
         if (typeof primaryReading !== 'string') { primaryReading = ''; }
         const enabledDictionaryMap = this._getTranslatorEnabledDictionaryMap(options);
+        // Only grouped results have a translation column. Never surface a
+        // standalone Russian usage warning when its English host is disabled.
+        if (mode !== 'group' || !enabledDictionaryMap.has(TRAPS_PAIR.hostDictionary)) {
+            enabledDictionaryMap.delete(TRAPS_PAIR.translationDictionary);
+        }
         const {
             general: {mainDictionary, sortFrequencyDictionary, sortFrequencyDictionaryOrder, language},
             scanning: {alphanumeric},
@@ -4423,7 +4556,7 @@ export class Backend {
         } = options;
         const textReplacements = this._getTranslatorTextReplacements(textReplacementsOptions);
         let excludeDictionaryDefinitions = null;
-        if (mode === 'merge' && !enabledDictionaryMap.has(mainDictionary)) {
+        if (mode === 'merge' && !isTrapsDictionary(mainDictionary) && !enabledDictionaryMap.has(mainDictionary)) {
             enabledDictionaryMap.set(mainDictionary, {
                 index: enabledDictionaryMap.size,
                 alias: mainDictionary,
@@ -4472,6 +4605,7 @@ export class Backend {
         for (const dictionary of options.dictionaries) {
             if (!dictionary.enabled) { continue; }
             const {name, alias, allowSecondarySearches, partsOfSpeechFilter, useDeinflections} = dictionary;
+            if (!options.flibTranslation.trapsEnabled && isTrapsDictionary(name)) { continue; }
             enabledDictionaryMap.set(name, {
                 index: enabledDictionaryMap.size,
                 alias,
@@ -4520,13 +4654,16 @@ export class Backend {
      * when `showGuide` is off. Decided by shouldForceWelcome: never once installed (marker true);
      * otherwise (never installed or 'in-progress') not before flibDictionariesRetryAfter, which
      * every recorded failure sets 24 h ahead. At most once per browser session
-     * (_openWelcomeGuidePageOnce).
+     * (_openWelcomeGuidePageOnce). An installed base can separately need the optional pair.
+     * @param {boolean} trapsEnabled
      * @returns {Promise<boolean>}
      */
-    async _isProvisioningPending() {
+    async _isProvisioningPending(trapsEnabled) {
         try {
-            const store = await chrome.storage.local.get([FLIB_PROVISIONED_MARKER_KEY, FLIB_RETRY_AFTER_KEY]);
-            return shouldForceWelcome(store[FLIB_PROVISIONED_MARKER_KEY], store[FLIB_RETRY_AFTER_KEY], Date.now());
+            const store = await chrome.storage.local.get([FLIB_PROVISIONED_MARKER_KEY, FLIB_RETRY_AFTER_KEY, TRAPS_MARKER_KEY, TRAPS_RETRY_KEY]);
+            const marker = /** @type {unknown} */ (store[FLIB_PROVISIONED_MARKER_KEY]);
+            if (marker !== true) { return shouldForceWelcome(marker, store[FLIB_RETRY_AFTER_KEY], Date.now()); }
+            return trapsEnabled && shouldForceWelcome(store[TRAPS_MARKER_KEY], store[TRAPS_RETRY_KEY], Date.now());
         } catch (e) {
             return false;
         }

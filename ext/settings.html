@@ -28,6 +28,7 @@
             <a href="#about-flib-club"  class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="question-mark"></span></span><span class="outline-item-label" data-i18n="settings.flibAbout">About Flib-club</span></a>
             <a href="#flib-server"      class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="key"></span></span><span class="outline-item-label" data-i18n="settings.flibKey">Key and access</span></a>
             <a href="#flib-dictionaries" class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="book"></span></span><span class="outline-item-label" data-i18n="settings.flibDictionaries">Flib dictionaries</span></a>
+            <a href="#flib-youtube"     class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="monitor"></span></span><span class="outline-item-label" data-i18n="settings.flibYoutube">YouTube</span></a>
             <a href="#flib-cards"       class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="note-card"></span></span><span class="outline-item-label" data-i18n="settings.flibCards">Anki cards</span></a>
             <a href="#flib-view"        class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="palette"></span></span><span class="outline-item-label" data-i18n="settings.flibView">Card view</span></a>
             <div class="outline-group">Yomitan</div>
@@ -105,19 +106,19 @@
         <div class="settings-item"><div class="settings-item-inner settings-item-inner-wrappable">
             <div class="settings-item-left">
                 <div class="settings-item-description">
-                    <p data-i18n="about.intro">Flib-club is an English-Russian popup dictionary built on Yomitan. Hover over a word to see its meanings, a Russian translation of each meaning and whole phrases.</p>
-                    <p data-i18n="about.adds">What it adds:</p>
+                    <p data-i18n="about.intro">Learn English with Flib-club while you read or watch YouTube. Hold Shift and hover over a phrase to see its meaning. Open Translation to compare the English and Russian explanations where available.</p>
+                    <p data-i18n="about.adds">Try it with a phrase you want to remember</p>
                     <ul>
-                        <li data-i18n="about.examples">Video examples: short clips from YouTube and films where the word is spoken. They need a personal key; the free trial key opens the YouTube examples.</li>
-                        <li data-i18n="about.cards">Anki cards in one click, with a translation, an example, audio and the chosen videos. They need Anki and AnkiConnect.</li>
-                        <li data-i18n="about.words">Word check (needs the Flibooster app): mark the words you know in copied text and see only the new ones.</li>
+                        <li data-i18n="about.examples">Open the subtitle panel from the extension menu to replay a line on YouTube. With a personal Flib key, search for more clips from YouTube or films. Your Flib learning route helps you find videos that match your vocabulary.</li>
+                        <li data-i18n="about.cards">Select a sentence and press Alt+Shift+A. Choose the words to leave blank in an Anki card and save the clips you want to review. Requires Anki and AnkiConnect.</li>
+                        <li data-i18n="about.words">Use Check text with the Flibooster desktop app to mark words you know and see which ones are new.</li>
                     </ul>
-                    <p data-i18n="about.free">The dictionary works for free and without a key.</p>
+                    <p data-i18n="about.free">After the free download, the dictionaries work offline without a key. Try actually in English pitfalls. Online features have usage limits and some require paid access.</p>
                     <p><strong data-i18n="about.support">Like the project?</strong> <a href="https://boosty.to/worldin/donate" target="_blank" rel="noopener noreferrer" data-i18n="about.supportLink">Thank the author on Boosty</a></p>
                     <p><img class="donate-qr" src="/images/donate-qr.png" width="150" height="150" alt="QR: boosty.to/worldin/donate"></p>
                     <p><strong data-i18n="about.community">Community:</strong> <a href="https://t.me/flibclub" target="_blank" rel="noopener" data-i18n="about.channel">Telegram channel</a> &middot; <a href="https://t.me/flibclub_bot" target="_blank" rel="noopener" data-i18n="about.bot">Telegram bot</a> &middot; <a href="https://flib.club" target="_blank" rel="noopener">flib.club</a> &middot; <a href="https://github.com/xxxvita/yomitan_anki_conf" target="_blank" rel="noopener">GitHub</a></p>
                     <p><strong data-i18n="about.contact">Contact:</strong> <a href="mailto:help@flib.club">help@flib.club</a> <span data-i18n="about.contactHelp">(support)</span> &middot; <a href="mailto:partners@flib.club">partners@flib.club</a> <span data-i18n="about.contactPartners">(partnership)</span></p>
-                    <p class="text-muted"><em><span data-i18n="about.base">Built on</span> <a href="https://github.com/yomidevs/yomitan" target="_blank" rel="noopener">Yomitan</a> (GPL-3.0).</em></p>
+                    <p class="text-muted"><em><span data-i18n="about.base">Flib-club is a fork of</span> <a href="https://github.com/yomidevs/yomitan" target="_blank" rel="noopener">Yomitan</a> (GPL-3.0).</em></p>
                 </div>
             </div>
         </div></div>
@@ -196,6 +197,131 @@
                 <button type="button" class="low-emphasis dictionary-database-mutating-input" id="flib-dictionaries-button" data-i18n="settings.dictionariesButton">Install or update Flib dictionaries</button>
             </div>
         </div></div>
+        <div class="settings-item" id="flib-traps-provisioning"><div class="settings-item-inner settings-item-inner-wrappable">
+            <div class="settings-item-left">
+                <div class="settings-item-label" id="flib-traps-label" data-i18n="settings.traps">English pitfalls</div>
+                <div class="settings-item-description" id="flib-traps-description" data-i18n="settings.trapsHint">Show usage notes for easily confused words and phrases in this profile. Turning this off keeps the files on your device.</div>
+                <div class="settings-item-description" id="flib-traps-status" role="status" aria-live="polite"></div>
+                <div class="dictionary-import-progress margin-above" id="flib-traps-progress" hidden>
+                    <div class="progress-labels"><div class="progress-status"></div></div>
+                    <div class="progress-bar-track"><div class="progress-bar"></div></div>
+                </div>
+            </div>
+            <div class="settings-item-right">
+                <label class="toggle"><input type="checkbox" aria-labelledby="flib-traps-label" aria-describedby="flib-traps-description" data-setting="flibTranslation.trapsEnabled"><span class="toggle-body"><span class="toggle-track"></span><span class="toggle-knob"></span></span></label>
+                <button type="button" class="low-emphasis dictionary-database-mutating-input" id="flib-traps-button" data-i18n="settings.trapsButton">Install or update English pitfalls</button>
+            </div>
+        </div></div>
+    </div>
+
+    <!-- Flib-club: YouTube -->
+    <div class="heading-container" data-flib>
+        <div class="heading-container-icon"><span class="icon" data-icon="monitor"></span></div>
+        <div class="heading-container-left"><h2 id="flib-youtube"><a href="#flib-youtube" data-i18n="settings.flibYoutube">YouTube</a></h2></div>
+    </div>
+    <div class="settings-group" data-flib>
+        <div class="settings-item"><div class="settings-item-inner">
+            <div class="settings-item-left">
+                <div class="settings-item-label" data-i18n="settings.flibYoutubePlayer">Enable the Flib-club player on YouTube pages</div>
+                <div class="settings-item-description" data-i18n="settings.flibYoutubePlayerHint">Use the panel button in the extension popup on a YouTube video page. Subtitles appear over the video and the timeline below it.</div>
+            </div>
+            <div class="settings-item-right">
+                <label class="toggle"><input type="checkbox" data-setting="global.flibYoutube.beta" data-scope="global"><span class="toggle-body"><span class="toggle-track"></span><span class="toggle-knob"></span></span></label>
+            </div>
+        </div></div>
+        <div class="settings-item"><div class="settings-item-inner">
+            <div class="settings-item-left">
+                <div class="settings-item-label" data-i18n="settings.flibYoutubeTheme">Subtitle panel theme</div>
+            </div>
+            <div class="settings-item-right">
+                <select data-setting="global.flibYoutube.theme" data-scope="global">
+                    <option value="site" data-i18n="settings.flibYoutubeThemeSite">Like the site</option>
+                    <option value="refined" data-i18n="settings.flibYoutubeThemeRefined">Refined</option>
+                    <option value="indigo" data-i18n="settings.flibYoutubeThemeIndigo">Indigo</option>
+                    <option value="mono" data-i18n="settings.flibYoutubeThemeMono">Mono</option>
+                </select>
+            </div>
+        </div></div>
+        <div class="settings-item" id="flib-youtube-hotkeys">
+            <div class="settings-item-inner">
+                <div class="settings-item-left">
+                    <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeys">YouTube panel hotkeys</div>
+                    <div class="settings-item-description" data-i18n="settings.flibYoutubeHotkeysHint">Click the letter in a row, then press the new key: a Latin letter without Ctrl, Alt or Shift, in any keyboard layout. Esc cancels. The keys work while the panel is shown and the focus is not in a text field.</div>
+                </div>
+            </div>
+            <div class="settings-item-children settings-item-children-group">
+            <div class="settings-item" data-flib-yt-hotkey="subtitleMode"><div class="settings-item-inner">
+                <div class="settings-item-left">
+                    <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeySubtitleMode">Subtitle mode (EN → EN+RU → hidden)</div>
+                    <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                </div>
+                <div class="settings-item-right flib-yt-hotkey-controls">
+                    <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">E</button>
+                    <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                </div>
+            </div></div>
+            <div class="settings-item" data-flib-yt-hotkey="panel"><div class="settings-item-inner">
+                <div class="settings-item-left">
+                    <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyPanel">Hide or show the panel</div>
+                    <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                </div>
+                <div class="settings-item-right flib-yt-hotkey-controls">
+                    <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">Z</button>
+                    <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                </div>
+            </div></div>
+            <div class="settings-item" data-flib-yt-hotkey="abLoop"><div class="settings-item-inner">
+                <div class="settings-item-left">
+                    <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyAbLoop">A-B loop on or off</div>
+                    <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                </div>
+                <div class="settings-item-right flib-yt-hotkey-controls">
+                    <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">A</button>
+                    <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                </div>
+            </div></div>
+            <div class="settings-item" data-flib-yt-hotkey="lineLoop"><div class="settings-item-inner">
+                <div class="settings-item-left">
+                    <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyLineLoop">Loop the current line</div>
+                    <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                </div>
+                <div class="settings-item-right flib-yt-hotkey-controls">
+                    <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">B</button>
+                    <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                </div>
+            </div></div>
+            <div class="settings-item" data-flib-yt-hotkey="mute"><div class="settings-item-inner">
+                <div class="settings-item-left">
+                    <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyMute">Mute the A-B region</div>
+                    <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                </div>
+                <div class="settings-item-right flib-yt-hotkey-controls">
+                    <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">M</button>
+                    <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                </div>
+            </div></div>
+            <div class="settings-item" data-flib-yt-hotkey="shadowKey"><div class="settings-item-inner">
+                <div class="settings-item-left">
+                    <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyShadowKey">Shadowing: hands-free step</div>
+                    <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                </div>
+                <div class="settings-item-right flib-yt-hotkey-controls">
+                    <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">S</button>
+                    <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                </div>
+            </div></div>
+            <div class="settings-item" data-flib-yt-hotkey="shadowToggle"><div class="settings-item-inner">
+                <div class="settings-item-left">
+                    <div class="settings-item-label" data-i18n="settings.flibYoutubeHotkeyShadowToggle">Shadowing: start or stop</div>
+                    <div class="settings-item-description flib-yt-hotkey-note" role="status" hidden></div>
+                </div>
+                <div class="settings-item-right flib-yt-hotkey-controls">
+                    <button type="button" class="low-emphasis flib-yt-hotkey-key" aria-pressed="false" data-i18n-title="settings.flibYoutubeHotkeyChange" title="Click, then press the new key">R</button>
+                    <button type="button" class="low-emphasis flib-yt-hotkey-default" data-i18n="settings.flibYoutubeHotkeyDefault">Default</button>
+                </div>
+            </div></div>
+            </div>
+        </div>
     </div>
 
     <!-- Flib-club: Anki cards -->

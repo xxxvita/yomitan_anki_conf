@@ -2544,7 +2544,7 @@ body:has(.entry[data-type='phrase']) #dictionary-entries {
 /* ===== Video examples (Ex) panel ===== */
 
 /* Design tokens — sourced from
-   /home/xxxvita/Work/English/services/anki_conf/temp/anki-conf/project/src/video-examples/theme.js
+   Flibooster desktop, src/video-examples/theme.js
    Exposed as custom properties on the panel root so each rule below can
    reference them without re-typing the palette. */
 .entry-video-examples {

@@ -65,7 +65,7 @@ describe('resolveExampleSourceContent', () => {
 
     test('другая разметка: остаётся текстом', () => {
         const text = `youtube::${VIDEO_ID}`;
-        expect(resolveExampleSourceContent(sourceNode(text, 'example-sentence-a'))).toBe(text);
+        expect(resolveExampleSourceContent(sourceNode(text, 'example-sentence-a'), 'wty-en-en')).toBe(text);
         expect(resolveExampleSourceContent(/** @type {import('structured-content').StyledElement} */ ({tag: 'div', content: text}))).toBe(text);
     });
 });
@@ -101,9 +101,44 @@ describe('StructuredContentGenerator: источник примера', () => {
         expect(element.textContent).not.toContain('youtube::');
     });
 
+    test('caption cleanup does not rewrite a third-party dictionary', () => {
+        expect(render(sourceNode('x >> Y [Music]', 'example-sentence-a')).textContent).toBe('x >> Y [Music]');
+    });
+
     test('обычный источник не становится ссылкой', () => {
         const node = render(sourceNode('Shakespeare, Hamlet'));
         expect(node.querySelector('a')).toBeNull();
         expect(node.textContent).toBe('Shakespeare, Hamlet');
+    });
+});
+
+describe('Stage 2 timestamps', () => {
+    test.each([['0', '&t=0s'], ['42', '&t=42s'], ['-2', ''], ['5&list=x', ''], ['1.5', '']])('start=%s', (start, suffix) => {
+        const source = {...sourceNode(`youtube::${VIDEO_ID}`), data: {content: 'example-sentence-c', start}};
+        expect(resolveExampleSourceContent(source)).toMatchObject({href: `https://www.youtube.com/watch?v=${VIDEO_ID}${suffix}`});
+    });
+});
+
+describe('Stage 2 English captions', () => {
+    test.each([
+        ['[Music] Look [APPLAUSE] here [laughter]', 'Look here'],
+        ['We[Music]can', 'We can'],
+        ['[music] >> Yes. >> No.', 'Yes. — No.'],
+        ['Go >> Stop >>', 'Go — Stop'],
+        ['x >> 2', 'x >> 2'],
+        ['x>>2', 'x>>2'],
+        ['Hello [Music], world!', 'Hello, world!'],
+        ['Hey [Music] [applause] there', 'Hey there'],
+        ['[Music] [Laughter]', '[Music] [Laughter]'],
+        ['  [] [noise]  ', '  [] [noise]  '],
+        ['[Other] [Music] hello', '[Other] hello'],
+        ['', ''],
+    ])('caption %j', (text, expected) => {
+        expect(resolveExampleSourceContent(sourceNode(text, 'example-sentence-a'), 'wty-en-en')).toBe(expected);
+    });
+
+    test.each(['example-sentence-b', 'example-sentence-c', 'gloss', ''])('preserve %j', (marker) => {
+        const text = '>> Wait [Music] >> Go';
+        expect(resolveExampleSourceContent(sourceNode(text, marker))).toBe(text);
     });
 });

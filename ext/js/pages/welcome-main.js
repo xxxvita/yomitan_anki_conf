@@ -112,7 +112,7 @@ await Application.main(true, async (application) => {
 
     await Promise.all(preparePromises);
 
-    void runDictionaryProvisioning(settingsController);
+    void runDictionaryProvisioning(settingsController, dictionaryImportController);
 
     document.documentElement.dataset.loaded = 'true';
 });

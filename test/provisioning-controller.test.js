@@ -15,8 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import {describe, expect, test} from 'vitest';
-import {describeProvisioningStatus} from '../ext/js/pages/common/provisioning-controller.js';
+import {describe, expect, test, vi} from 'vitest';
+import {setupDomTest} from './fixtures/dom-test.js';
+import {describeProvisioningStatus, runDictionaryProvisioning} from '../ext/js/pages/common/provisioning-controller.js';
 
 describe('describeProvisioningStatus', () => {
     test('downloading shows «Загружаю словари Flib… (1 из 2)» with a percentage', () => {
@@ -46,4 +47,25 @@ describe('describeProvisioningStatus', () => {
     test('a zero-length total does not divide by zero', () => {
         expect(describeProvisioningStatus({state: 'downloading', index: 1, count: 1, title: 'x', loaded: 0, total: 0}).progress).toBe(0);
     });
+});
+
+test.each([false, true])('welcome uses the active profile after base installation, enabled=%s', async (enabled) => {
+    const {teardown} = await setupDomTest('ext/welcome.html');
+    const current = {flibTranslation: {trapsEnabled: enabled}};
+    const optionsGet = vi.fn(async () => current);
+    const controller = {
+        application: {api: {optionsGet}},
+        getOptions: async () => ({flibTranslation: {trapsEnabled: !enabled}}),
+        preventPageExit: () => ({end: () => {}}),
+    };
+    const get = vi.fn(async () => ({flibDictionariesProvisioned: true, flibTrapsProvisioned: true}));
+    vi.stubGlobal('chrome', {storage: {local: {get}}});
+    try {
+        await runDictionaryProvisioning(/** @type {*} */ (controller), /** @type {*} */ ({}));
+        expect(optionsGet).toHaveBeenCalledWith({current: true});
+        expect(get).toHaveBeenCalledTimes(enabled ? 2 : 1);
+    } finally {
+        vi.unstubAllGlobals();
+        await teardown(global);
+    }
 });

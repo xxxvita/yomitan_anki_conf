@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import {TRAPS_PAIR} from './flib-traps.js';
 import {translate} from '../i18n/ui-language.js';
 import {createTimeoutSignal} from '../core/abort-signal-util.js';
 import {parseJson} from '../core/json.js';
@@ -81,8 +82,16 @@ export const FLIB_SETTINGS_SNAPSHOT_KEY = 'flibDictionarySettingsSnapshot';
 /** Upper bound on a manifest `size`, checked before the download buffer is allocated. */
 export const FLIB_MAX_ZIP_SIZE = 512 * 1024 * 1024;
 
-/** @type {Set<string>} */
-const FLIB_DICTIONARY_TITLE_SET = new Set(FLIB_DICTIONARY_TITLES);
+/** Separate install receipt and retry time for the optional pair. */
+export const TRAPS_MARKER_KEY = 'flibTrapsProvisioned';
+
+export const TRAPS_RETRY_KEY = 'flibTrapsRetryAfter';
+
+const TRAPS_BASE_URL = `${FLIB_DICTIONARIES_BASE_URL}traps/`;
+const sources = {
+    base: {titles: new Set(/** @type {ReadonlyArray<string>} */ (FLIB_DICTIONARY_TITLES)), url: FLIB_DICTIONARIES_MANIFEST_URL},
+    traps: {titles: new Set(/** @type {string[]} */ (Object.values(TRAPS_PAIR))), url: `${TRAPS_BASE_URL}latest.json`},
+};
 
 const MANIFEST_TIMEOUT_MS = 20000;
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60000;
@@ -102,14 +111,15 @@ function isObject(value) {
 /**
  * @param {unknown} value
  * @param {string} where
+ * @param {import('flib-dictionary-provisioning').DictionarySource} source
  * @returns {string|null} Error text, or null when valid.
  */
-function validateEntry(value, where) {
+function validateEntry(value, where, source) {
     if (!isObject(value)) { return `${where} must be an object`; }
     const {title, file, url, size, sha256} = value;
     if (typeof title !== 'string' || title.trim().length === 0) { return `${where}.title must be a non-empty string`; }
-    if (!FLIB_DICTIONARY_TITLE_SET.has(title)) {
-        return `${where}.title "${title}" is not one of ${FLIB_DICTIONARY_TITLES.join(', ')}`;
+    if (!sources[source].titles.has(title)) {
+        return `${where}.title "${title}" is not one of ${[...sources[source].titles].join(', ')}`;
     }
     if (typeof file !== 'string' || !FILE_PATTERN.test(file)) { return `${where}.file must be a bare *.zip file name`; }
     if (typeof url !== 'string') { return `${where}.url must be a string`; }
@@ -125,6 +135,9 @@ function validateEntry(value, where) {
     if (parsed.username !== '' || parsed.password !== '') { return `${where}.url must not carry credentials`; }
     if (parsed.host !== base.host) { return `${where}.url must be on ${base.host}`; }
     if (!parsed.pathname.startsWith(base.pathname)) { return `${where}.url must be under ${base.pathname}`; }
+    if (source === 'base' && (parsed.pathname.includes('%') || parsed.pathname.startsWith(new URL(TRAPS_BASE_URL).pathname))) {
+        return `${where}.url must use an unescaped main dictionary path`;
+    }
     if (parsed.search !== '' || parsed.hash !== '') { return `${where}.url must have no query or fragment`; }
     if (parsed.pathname.split('/').at(-1) !== file) { return `${where}.url must end with the file name ${file}`; }
     if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0 || size > FLIB_MAX_ZIP_SIZE) { return `${where}.size must be a positive integer of at most ${FLIB_MAX_ZIP_SIZE} bytes`; }
@@ -135,9 +148,10 @@ function validateEntry(value, where) {
 /**
  * Strictly validates a parsed remote manifest. Never throws.
  * @param {unknown} value
+ * @param {import('flib-dictionary-provisioning').DictionarySource} [source]
  * @returns {import('flib-dictionary-provisioning').ValidationResult}
  */
-export function validateRemoteManifest(value) {
+export function validateRemoteManifest(value, source = 'base') {
     if (!isObject(value)) { return {ok: false, error: 'manifest must be a JSON object'}; }
     const {schema, revision, published_at: publishedAt, dictionaries} = value;
     if (schema !== 1) { return {ok: false, error: `unsupported schema ${JSON.stringify(schema)} (expected 1)`}; }
@@ -149,13 +163,19 @@ export function validateRemoteManifest(value) {
     for (let i = 0; i < dictionaries.length; ++i) {
         /** @type {unknown} */
         const item = dictionaries[i];
-        const error = validateEntry(item, `dictionaries[${i}]`);
+        const error = validateEntry(item, `dictionaries[${i}]`, source);
         if (error !== null) { return {ok: false, error}; }
         const {title} = /** @type {import('flib-dictionary-provisioning').RemoteManifestEntry} */ (item);
+        if (source === 'traps') {
+            const {url, file} = /** @type {import('flib-dictionary-provisioning').RemoteManifestEntry} */ (item);
+            if (!/^[a-zA-Z0-9_-]+$/.test(revision) || file !== `${title}.zip` || url !== `${TRAPS_BASE_URL}${revision}/${file}`) {
+                return {ok: false, error: 'Invalid traps revision or file path'};
+            }
+        }
         if (titles.has(title)) { return {ok: false, error: `dictionaries[${i}].title "${title}" is listed twice (duplicate)`}; }
         titles.add(title);
     }
-    for (const title of FLIB_DICTIONARY_TITLES) {
+    for (const title of sources[source].titles) {
         if (!titles.has(title)) { return {ok: false, error: `dictionaries is missing "${title}"`}; }
     }
     return {ok: true, manifest: /** @type {import('flib-dictionary-provisioning').RemoteManifest} */ (value)};
@@ -211,15 +231,38 @@ export function checkInstalledPair(manifest, installed) {
 
 /**
  * @param {import('flib-dictionary-provisioning').ProvisioningDependencies} deps
+ * @param {import('flib-dictionary-provisioning').DictionarySource} source
  * @returns {Promise<import('flib-dictionary-provisioning').RemoteManifest>}
  * @throws {Error} On any network, HTTP, JSON or validation failure.
  */
-async function fetchManifest(deps) {
-    const response = await deps.fetch(FLIB_DICTIONARIES_MANIFEST_URL, {cache: 'no-cache', signal: createTimeoutSignal(MANIFEST_TIMEOUT_MS)});
+async function fetchManifest(deps, source) {
+    const response = await deps.fetch(sources[source].url, {cache: 'no-cache', signal: createTimeoutSignal(MANIFEST_TIMEOUT_MS)});
     if (!response.ok) { throw new Error(`manifest HTTP ${response.status}`); }
-    const result = validateRemoteManifest(parseJson(await response.text()));
+    const result = validateRemoteManifest(parseJson(await response.text()), source);
     if (!result.ok) { throw new Error(`invalid manifest: ${result.error}`); }
     return result.manifest;
+}
+
+/**
+ * Only the installation pages need ZIP support. Read just the index before any
+ * replacement, including when the server supplied the right hash for a wrong ZIP.
+ * @param {Uint8Array} data
+ * @param {string} title
+ * @param {string} revision
+ * @returns {Promise<boolean>}
+ */
+async function matchesArchiveIndex(data, title, revision) {
+    const {ZipReader, Uint8ArrayReader, TextWriter} = /** @type {typeof import('@zip.js/zip.js')} */ (/** @type {unknown} */ (await import('../../lib/zip.js')));
+    const reader = new ZipReader(new Uint8ArrayReader(data), {useWebWorkers: false});
+    try {
+        const indexes = (await reader.getEntries()).filter(({filename}) => filename === 'index.json');
+        const index = indexes[0];
+        if (indexes.length !== 1 || !index.getData || index.uncompressedSize > 1024 * 1024) { return false; }
+        const meta = parseJson(await index.getData(new TextWriter(), {checkSignature: true}));
+        return typeof meta === 'object' && meta !== null && 'title' in meta && meta.title === title && 'revision' in meta && meta.revision === revision;
+    } finally {
+        await reader.close();
+    }
 }
 
 /**
@@ -229,11 +272,12 @@ async function fetchManifest(deps) {
  * a hung download cannot hold the cross-tab lock forever.
  * @param {import('flib-dictionary-provisioning').RemoteManifestEntry} entry
  * @param {import('flib-dictionary-provisioning').ProvisioningDependencies} deps
+ * @param {string} revision
  * @param {(loaded: number) => void} onProgress
  * @returns {Promise<File>}
  * @throws {Error} With a user-facing (Russian) message.
  */
-async function downloadVerifiedZip(entry, deps, onProgress) {
+async function downloadVerifiedZip(entry, deps, revision, onProgress) {
     const controller = new AbortController();
     /** @type {?ReturnType<typeof setTimeout>} */
     let idleTimer = null;
@@ -294,6 +338,7 @@ async function downloadVerifiedZip(entry, deps, onProgress) {
     if (data.byteLength > FLIB_MAX_ZIP_SIZE) { throw sizeError(); }
     const digest = await deps.sha256Hex(data.buffer);
     if (digest !== entry.sha256) { throw new Error(translate('provision.checksum', {file: entry.file})); }
+    if (!await matchesArchiveIndex(data, entry.title, revision)) { throw new Error(translate('provision.indexMismatch', {file: entry.file})); }
     return new File([data], entry.file, {type: 'application/zip'});
 }
 
@@ -338,9 +383,10 @@ function describeImportErrors(title, errors) {
 /**
  * @param {import('flib-dictionary-provisioning').ProvisioningDependencies} deps
  * @param {(status: import('flib-dictionary-provisioning').ProvisioningStatus) => void} report
+ * @param {import('flib-dictionary-provisioning').DictionarySource} source
  * @returns {Promise<import('flib-dictionary-provisioning').ProvisioningOutcome>}
  */
-async function runLocked(deps, report) {
+async function runLocked(deps, report, source) {
     report({state: 'checking'});
 
     /** @type {import('flib-dictionary-provisioning').RemoteManifest} */
@@ -348,7 +394,7 @@ async function runLocked(deps, report) {
     /** @type {import('flib-dictionary-provisioning').InstalledDictionary[]} */
     let installed;
     try {
-        manifest = await fetchManifest(deps);
+        manifest = await fetchManifest(deps, source);
         installed = await deps.getDictionaryInfo();
     } catch (e) {
         log.warn(toError(e));
@@ -357,7 +403,15 @@ async function runLocked(deps, report) {
         return 'unavailable';
     }
 
-    const work = computeProvisioningPlan(manifest, installed).filter(({action}) => action !== 'skip');
+    const plan = computeProvisioningPlan(manifest, installed);
+    if (source === 'traps' && deps.recoverSettings && await deps.getMarker() !== true) {
+        // A newer release can appear during backoff. Restore a complete title before
+        // replacement captures its settings again. Incomplete imports reuse the snapshot directly.
+        for (const {entry, reason} of plan) {
+            if (reason === 'current' || reason === 'outdated') { await deps.recoverSettings(entry.title); }
+        }
+    }
+    const work = plan.filter(({action}) => action !== 'skip');
     if (work.length === 0) {
         await deps.setMarker(true);
         await deps.setRetryAfter(null);
@@ -372,23 +426,18 @@ async function runLocked(deps, report) {
     // buffer is local to downloadVerifiedZip and dropped as soon as the File exists.
     /** @type {(File|null)[]} */
     const files = [];
-    try {
-        for (let i = 0; i < count; ++i) {
-            const {entry} = work[i];
-            const index = i + 1;
-            let lastPercent = -1;
-            const onProgress = (/** @type {number} */ loaded) => {
-                const percent = Math.floor(loaded / entry.size * 100);
-                if (percent === lastPercent) { return; }
-                lastPercent = percent;
-                report({state: 'downloading', index, count, title: entry.title, loaded, total: entry.size});
-            };
-            onProgress(0);
-            files.push(await downloadVerifiedZip(entry, deps, onProgress));
-        }
-    } catch (e) {
-        await deferRetry(deps);
-        throw e;
+    for (let i = 0; i < count; ++i) {
+        const {entry} = work[i];
+        const index = i + 1;
+        let lastPercent = -1;
+        const onProgress = (/** @type {number} */ loaded) => {
+            const percent = Math.floor(loaded / entry.size * 100);
+            if (percent === lastPercent) { return; }
+            lastPercent = percent;
+            report({state: 'downloading', index, count, title: entry.title, loaded, total: entry.size});
+        };
+        onProgress(0);
+        files.push(await downloadVerifiedZip(entry, deps, manifest.revision, onProgress));
     }
 
     // Phase B: destructive. The marker says 'in-progress' until the post-import check passes.
@@ -397,20 +446,15 @@ async function runLocked(deps, report) {
     // failure (e.g. a zip whose revision differs from the manifest) would otherwise re-download
     // the whole pair on every start.
     await deps.setMarker('in-progress');
-    try {
-        for (let i = 0; i < count; ++i) {
-            const {entry: {title}, action} = work[i];
-            const file = files[i];
-            files[i] = null;
-            if (file === null) { throw new Error(translate('provision.noFile', {title})); }
-            const replace = action === 'replace';
-            report({state: 'importing', index: i + 1, count, title, replace});
-            const errors = await deps.importFile(file, title, replace);
-            if (errors.length > 0) { throw new Error(describeImportErrors(title, errors)); }
-        }
-    } catch (e) {
-        await deferRetry(deps);
-        throw e;
+    for (let i = 0; i < count; ++i) {
+        const {entry: {title}, action} = work[i];
+        const file = files[i];
+        files[i] = null;
+        if (file === null) { throw new Error(translate('provision.noFile', {title})); }
+        const replace = action === 'replace';
+        report({state: 'importing', index: i + 1, count, title, replace});
+        const errors = await deps.importFile(file, title, replace);
+        if (errors.length > 0) { throw new Error(describeImportErrors(title, errors)); }
     }
 
     const check = checkInstalledPair(manifest, await deps.getDictionaryInfo());
@@ -428,9 +472,10 @@ async function runLocked(deps, report) {
 /**
  * @param {import('flib-dictionary-provisioning').ProvisioningDependencies} deps
  * @param {import('flib-dictionary-provisioning').ProvisioningMode} mode
+ * @param {import('flib-dictionary-provisioning').DictionarySource} source
  * @returns {Promise<import('flib-dictionary-provisioning').ProvisioningOutcome>}
  */
-async function runGuarded(deps, mode) {
+async function runGuarded(deps, mode, source) {
     const report = (/** @type {import('flib-dictionary-provisioning').ProvisioningStatus} */ status) => {
         try {
             deps.onStatus(status);
@@ -440,7 +485,14 @@ async function runGuarded(deps, mode) {
     };
     try {
         if (mode === 'first-run' && await readMarker(deps) === true) { return 'already-done'; }
-        const outcome = await deps.withExclusiveLock(() => runLocked(deps, report));
+        const outcome = await deps.withExclusiveLock(async () => {
+            try {
+                return await runLocked(deps, report, source);
+            } catch (e) {
+                await deferRetry(deps);
+                throw e;
+            }
+        });
         if (outcome === null) {
             report({state: 'busy'});
             return 'busy';
@@ -477,19 +529,34 @@ export function shouldForceWelcome(marker, retryAfter, now) {
 
 /** @type {?Promise<import('flib-dictionary-provisioning').ProvisioningOutcome>} */
 let inFlight = null;
+/** @type {import('flib-dictionary-provisioning').DictionarySource|null} */
+let activeSource = null;
 
 /**
  * Installs or repairs the pair. `first-run` returns at once when the marker is set; `repair`
  * always checks the manifest. Module-level single flight: while a run is in progress on this
- * page, every call (any mode) gets that run's promise. Cross-tab exclusion is
+ * page, calls for the same pair share its promise. The other pair gets busy. Cross-tab exclusion is
  * `deps.withExclusiveLock`. Never throws, never rejects.
  * @param {import('flib-dictionary-provisioning').ProvisioningDependencies} deps
  * @param {import('flib-dictionary-provisioning').ProvisioningMode} mode
+ * @param {import('flib-dictionary-provisioning').DictionarySource} [source]
  * @returns {Promise<import('flib-dictionary-provisioning').ProvisioningOutcome>}
  */
-export function provisionFlibDictionaries(deps, mode) {
-    if (inFlight !== null) { return inFlight; }
-    const run = runGuarded(deps, mode).finally(() => { inFlight = null; });
+export function provisionFlibDictionaries(deps, mode, source = 'base') {
+    if (inFlight !== null) {
+        if (source === activeSource) { return inFlight; }
+        try {
+            deps.onStatus({state: 'busy'});
+        } catch (e) {
+            log.error(e);
+        }
+        return Promise.resolve('busy');
+    }
+    activeSource = source;
+    const run = runGuarded(deps, mode, source).finally(() => {
+        inFlight = null;
+        activeSource = null;
+    });
     inFlight = run;
     return run;
 }

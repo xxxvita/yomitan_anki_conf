@@ -63,6 +63,23 @@ const focusSpy = vi.spyOn(queryInput, 'focus');
 describe('Keyboard Event Handling', () => {
     afterAll(() => teardown(global));
 
+    test('changing settings after clearing the input discards cached search results', async () => {
+        const update = vi.spyOn(display, 'updateOptions').mockResolvedValue();
+        const query = vi.spyOn(display, 'query', 'get').mockReturnValue('lowkey');
+        const content = vi.spyOn(display, 'setContent').mockImplementation(() => {});
+        try {
+            queryInput.value = '';
+            // eslint-disable-next-line no-underscore-dangle
+            await searchDisplayController._onOptionsUpdated();
+            expect(content).toHaveBeenCalledWith(expect.objectContaining({historyMode: 'clear', params: {query: '', lookup: 'false'}}));
+            expect(queryInput.value).toBe('');
+        } finally {
+            update.mockRestore();
+            query.mockRestore();
+            content.mockRestore();
+        }
+    });
+
     const validKeypressEvents = [
         new KeyboardEvent('keydown', {key: 'a', ctrlKey: false, metaKey: false, altKey: false}),
         new KeyboardEvent('keydown', {key: 'Backspace'}),

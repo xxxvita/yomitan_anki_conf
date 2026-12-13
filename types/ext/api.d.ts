@@ -581,6 +581,47 @@ type ApiSurface = {
      * Права и расход ключа (GET /v1/me/access). Коды ошибок — FlibGatewayClient.getKeyAccess и flib_key_changed.
      * `params` — что страница прочитала перед вызовом.
      */
+    flibYoutubeFetch: {
+        params: Omit<import('../../ext/js/background/flib-youtube-proxy.js').ProxyRequest, 'action'>;
+        return: import('../../ext/js/background/flib-youtube-proxy.js').ProxyResponse;
+    };
+    flibYoutubeGetState: {
+        params: void;
+        return: {
+            beta: boolean;
+            panelVisible: boolean;
+            theme: string;
+            hotkeys: import('settings').GlobalFlibYoutubeHotkeys;
+        };
+    };
+    flibYoutubeSetPanelVisible: {
+        params: {visible: boolean};
+        return: void;
+    };
+    flibYoutubeRouteClip: {
+        params: void;
+        return: {kind: 'clip', videoId: string} | {kind: 'site'} | {kind: 'error'};
+    };
+    flibYoutubeTranslateLines: {
+        /**
+         * `videoId` + `cues` (one EN-track timing per line, integers, from_ms < to_ms): the lines translated by this
+         * call are contributed to the gateway's shared subtitle base; missing or invalid — no contribution.
+         */
+        params: {lines: string[], videoId?: string, cues?: Array<{seg_index: number, from_ms: number, to_ms: number}>};
+        return: {results: Array<{ru: string} | {error: string}>, stopCode?: string, retryAfterSec?: number, stopStatus?: number};
+    };
+    flibYoutubeStorageGetAll: {
+        params: void;
+        return: {items: Record<string, string>};
+    };
+    flibYoutubeStorageSet: {
+        params: {items: Record<string, string>};
+        return: void;
+    };
+    flibYoutubeStorageRemove: {
+        params: {keys: string[]};
+        return: void;
+    };
     flibKeyAccess: {
         params: import('flib-secret-store').FlibSecretsIdentity;
         return: import('flib-gateway').KeyAccessAnswer;

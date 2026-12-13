@@ -1,0 +1,399 @@
+/*
+ * Copyright (C) 2023-2025  Yomitan Authors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * The copy on youtube.com: layout only (spec §3 items 4-5). Nothing of the copy is hidden and no
+ * behaviour changes. The build scopes these selectors like the copy's own (dev/flib-css-scope.js:
+ * `#root` -> the container and the portal node, `.x` -> `.x` inside them); the two rules that
+ * name a layer node itself are written already scoped. mount.ts imports this file after every
+ * stylesheet of the copy, so equal-specificity rules here come later and win.
+ */
+
+/*
+ * What the container and the portal node would otherwise inherit from YouTube (html font-size
+ * 10px, Roboto, line-height, colour ...): back to browser defaults, as on flib.club. In a cascade
+ * layer, so that every rule of the copy (unlayered) wins over it - the copy's own `body` rule
+ * sets font-family, colour and background on the same nodes.
+ */
+@layer flib-yt-reset {
+  #root {
+    font-family: initial;
+    font-size: 16px;
+    font-style: normal;
+    font-weight: 400;
+    font-variant: normal;
+    font-stretch: normal;
+    font-kerning: auto;
+    font-feature-settings: normal;
+    font-variation-settings: normal;
+    line-height: normal;
+    letter-spacing: normal;
+    word-spacing: normal;
+    color: CanvasText;
+    color-scheme: normal;
+    text-align: start;
+    text-indent: 0;
+    text-transform: none;
+    text-shadow: none;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: normal;
+    hyphens: manual;
+    tab-size: 8;
+    direction: ltr;
+    writing-mode: horizontal-tb;
+    visibility: visible;
+    cursor: auto;
+    list-style: disc outside none;
+    quotes: auto;
+    border-collapse: separate;
+    border-spacing: 0;
+    -webkit-font-smoothing: auto;
+  }
+}
+
+/* The container sits in YouTube's column above #below; its height is its content. */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root {
+  display: block;
+  height: auto;
+}
+
+/*
+ * The portal node only hosts position:fixed menus (RegionMenu, TranslateMenu, TrackCombo); it takes
+ * no room at the end of <body>. Its own stacking context sits above the stage (z-index 1000 below):
+ * on the site the stage is z-index 0 and the menus, opened at the click point over a plate, paint on
+ * top of it. position: relative does not change the containing block of the fixed menus (still the
+ * viewport).
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-portals {
+  display: block;
+  position: relative;
+  z-index: 1300; /* the site's menus are z-index 300: 1000 + 300, see the overlay shift below */
+  height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+/* app.css: `.player-shell { height: 100vh; height: 100dvh }` - under the video it is as tall as its content. */
+.player-shell {
+  height: auto;
+}
+
+/*
+ * Normal mode: no top bar and no progress strip; the left menu (yt/YtRail.tsx) holds their controls.
+ * In YouTube's full screen (data-yt-fs on the container, fs-flag.ts) the progress strip comes back, the top
+ * bar stays hidden and the left menu goes (spec «Полный экран»). Written already scoped: the rules name the
+ * container itself.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root .video-topbar {
+  display: none;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .controls-bar {
+  display: none;
+}
+
+/*
+ * Normal mode: no button row under the timeline either (spec «Нижняя строка кнопок уходит в меню» item 1; the build
+ * names it data-yt-transport-row, patches/index.mjs): its Перевести, A-B, Шадоуинг and Fit are in the left menu.
+ * The row stays mounted, its state and handlers are the copy's. Full screen keeps it (the menu is hidden there).
+ * !important: the row's display is an inline style.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-transport-row] {
+  display: none !important;
+}
+
+/*
+ * Normal mode: the SUB boxes are pills in two rows (spec «Боксы реплик в две дорожки», designer's variant C; the
+ * geometry and the colours' values are yt/lanes.ts cueRowsTheme, the attributes the box patch in patches/index.mjs).
+ * The inline fill names --yt-cue-idle / --yt-cue-range, so these rules change the variable, not the fill:
+ * - the odd row is paler;
+ * - hover (on the pill or on its click band right before it) is solid accent;
+ * - the current cue glows (no inline box-shadow: the theme has no gloss here);
+ * - the pills stack above every cue's click band (z-index 1), so where two cues overlap in time each pill still
+ *   takes its own clicks.
+ * Full screen has none of the attributes (the copy's boxes).
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-cue-row] {
+  z-index: 1;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-cue-row='1'] {
+  --yt-cue-idle: var(--yt-cue-idle-odd);
+  --yt-cue-range: var(--yt-cue-range-odd);
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-cue-row]:hover,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-cue-hit]:hover + [data-yt-cue-row] {
+  --yt-cue-idle: var(--yt-cue-hover);
+  --yt-cue-range: var(--yt-cue-hover);
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) [data-yt-cue-state='on'] {
+  box-shadow: 0 0 12px var(--yt-cue-glow);
+}
+
+/*
+ * «Диктант» and «Пазлы» are not on YouTube yet (owner 2026-11-29): hidden in both modes (the copy only toasts «Скоро»).
+ * !important: the pills' inline styles.
+ */
+[data-tour='player-dictation'],
+[data-tour='player-drill'] {
+  display: none !important;
+}
+
+/*
+ * Normal mode: the panel starts right at the player's bottom (spec «Дорожка помещается под плеером» item 1): the
+ * copy's 16 px top padding of .player-page goes.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .player-page {
+  padding-top: 0;
+}
+
+/*
+ * Normal mode, the timeline fitted under the player (yt/fit.ts sets data-yt-fit and --flib-yt-fit): the whole
+ * .workspace-lift (the lane; no ruler and no button row in normal mode) is zoomed; its width stays the panel's, its height and details
+ * shrink. The left menu no longer stretches the panel (yt-rail.css lays it out in --flib-yt-rail-h): the row
+ * keeps each side at its own height, so the panel's height is measured without the menu.
+ * Off in full screen.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .player-shell {
+  align-items: flex-start;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) .workspace-lift {
+  zoom: var(--flib-yt-fit, 1);
+}
+
+/*
+ * The timeline bar's backdrop blur (WorkspacePanelThemed inline backdrop-filter) is off while fitted. Under
+ * zoom, Chrome sometimes shows the bar without its content (cue boxes, ruler, button row) after a width change
+ * of the panel (expanding the menu, opening the settings drawer): stand, 3 runs each with full-viewport
+ * screenshots, blank frames in 5 of 6 with the blur and in 0 of 6 without it. Behind the bar is the panel's
+ * own opaque background, so the blur showed nothing here. Nothing inside the bar is position: fixed (its menus
+ * portal out), so the containing block it made is not missed; position + z-index keep its stacking context.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fit]:not([data-yt-fs]) [data-workspace-bar] {
+  backdrop-filter: none !important;
+}
+
+/*
+ * Normal mode: the settings drawer and «Чат: Видео» are absolute in .fs-root (from under the hidden top bar
+ * down to its bottom), which here is only the panel under the player, a strip as short as the fitted timeline.
+ * They open over the video instead, at its right edge, from the top of the stage (the video, stage.ts) to the
+ * top of YouTube's control bar, at their own size (340 px, at most 85 % of the video's width). Not zoomed:
+ * neither is inside .workspace-lift.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .settings-drawer,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .video-chat-panel {
+  --flib-yt-drawer-w: min(340px, calc(var(--flib-yt-stage-width, 0px) * 0.85));
+  position: fixed;
+  top: var(--flib-yt-stage-top, 0px);
+  bottom: auto;
+  left: calc(var(--flib-yt-stage-left, 0px) + var(--flib-yt-stage-width, 0px) - var(--flib-yt-drawer-w));
+  right: auto;
+  width: var(--flib-yt-drawer-w);
+  max-width: none;
+  height: var(--flib-yt-stage-height, 0px);
+}
+
+/*
+ * Over a short video the settings drawer's header, mode buttons and search no longer fit: the drawer scrolls as a
+ * whole, and its list (the copy scrolls only .cue-list inside .sd-body) keeps at least 200 px. A tall drawer
+ * does not overflow, so nothing changes there.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .settings-drawer {
+  overflow-y: auto;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .settings-drawer > * {
+  flex-shrink: 0;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root:not([data-yt-fs]) .settings-drawer .sd-body {
+  flex: 1 0 200px;
+}
+
+/*
+ * YouTube's full screen: our panel (the copy's .player-page without the left menu: progress strip, timeline,
+ * bottom buttons) is pinned to the bottom of the screen over the video. stage.ts ends the stage at its top,
+ * so the plates sit just above it; yt/fs-chrome.ts hides YouTube's own bar meanwhile (our strip does its
+ * job). position: fixed makes the panel a stacking context; z-index 1000 is the stage's (below), so the stage
+ * inside it stays above YouTube's player and the copy's overlays inside it (timeline bar 1005, drawers
+ * 1070/1071, word window 1080) keep their order over the stage.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs] [data-testid='left-rail'] {
+  display: none;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs] .player-page {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+}
+
+/*
+ * The settings drawer and «Чат: Видео» are absolute in .fs-root (top under the top bar, down to its bottom);
+ * with .fs-root pinned to the bottom of the screen they would be squeezed into the panel. In full screen they
+ * take the right edge of the screen instead.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs] .settings-drawer,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs] .video-chat-panel {
+  position: fixed;
+  top: 0;
+}
+
+/*
+ * Z in full screen (the copy's timelineCollapsed: no timeline workspace, so no data-yt-fs-panel from
+ * yt/fs-chrome.ts): the whole panel goes and YouTube's bar comes back. What the copy leaves in the panel
+ * (progress strip, «▸ Таймлайн», route info, notes) would cover the bar: hidden, and the panel's own box
+ * takes no room. The stage inside stays (it is position: fixed itself).
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs]:not([data-yt-fs-panel]) .player-page {
+  padding: 0;
+  background: transparent;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs]:not([data-yt-fs-panel]) .player-page > :not(.fs-root),
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs]:not([data-yt-fs-panel]) .fs-root > .controls-bar,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs]:not([data-yt-fs-panel]) .fs-root > .timeline-reopen,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-fs]:not([data-yt-fs-panel]) .fs-root > .plv2-info {
+  display: none;
+}
+
+/*
+ * Z in normal mode (the copy's timelineCollapsed: no timeline workspace, so data-yt-collapsed from yt/fs-chrome.ts;
+ * owner 2026-11-30): the whole panel under the player goes - the menu, the copy's «▸ Таймлайн» strip, the route
+ * block and every other in-flow part of .player-page - and takes 0 px, so YouTube's title comes right under the
+ * player. Z again brings it all back. Only in-flow boxes are hidden, never an ancestor of .player-stage: the stage
+ * (plates, vote buttons) and the drawers over the video are position: fixed and stay.
+ */
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) [data-testid='left-rail'],
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) .player-page > :not(.fs-root),
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) .fs-root > .controls-bar,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) .fs-root > .timeline-reopen,
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) .fs-root > .plv2-info {
+  display: none;
+}
+
+:where(#flib-yt-root, #flib-yt-portals)#flib-yt-root[data-yt-collapsed]:not([data-yt-fs]) .player-page {
+  padding: 0;
+  background: transparent;
+}
+
+/*
+ * The stage leaves the flow: position: fixed on the rectangle of #movie_player, which stage.ts keeps
+ * in custom properties of the container, so the copy's .overlay (EN/RU plates, countdown, vote
+ * bar ...) is drawn over YouTube's video. It is
+ * transparent and lets clicks through to YouTube; the copy itself gives `pointer-events: auto`
+ * to the plates and other interactive children of .overlay (subtitle-overlay.css and others).
+ * z-index: above the player's own layers, below YouTube's masthead (2020) and pop-ups.
+ */
+.player-stage {
+  /* The rectangle of #movie_player, kept on the container by stage.ts (never on the copy's node). */
+  position: fixed;
+  left: var(--flib-yt-stage-left, 0px);
+  top: var(--flib-yt-stage-top, 0px);
+  width: var(--flib-yt-stage-width, 0px);
+  height: var(--flib-yt-stage-height, 0px);
+  background: transparent;
+  pointer-events: none;
+  z-index: 1000;
+}
+
+/*
+ * The copy's own overlays outside the stage, shifted by +1000 (stand, Task 11 fix round 1).
+ * On flib.club the stage is z-index 0 and these paint above it; here the stage is 1000 (above
+ * YouTube's player), so each z-index of the copy that takes part in the page's root stacking
+ * context moves by the same 1000: the site's order among them stays as it is (bar 5 < mic consent
+ * 60 < settings drawer 70 < video chat 71 < word window 80 < toast 200 < menus 300) and all of
+ * them come above the plates. The list (every positioned element with a z-index outside the stage
+ * that is not inside another stacking context, measured in the stand, plus the ones the stand
+ * cannot open) is in the Task 11 report. Inline z-indexes need !important.
+ */
+/* WorkspacePanelThemed.tsx: the timeline bar (inline z-index 5, backdrop-filter): it holds the
+   shadowing card, its menus and snap hints (ShadowCardLifted.tsx, fixed 29/30/40/41). */
+[data-workspace-bar] {
+  z-index: 1005 !important;
+}
+
+/* PlayerPage.tsx: the microphone consent prompt (inline fixed, z-index 60). */
+[data-testid='shadow-mic-consent'] {
+  z-index: 1060 !important;
+}
+
+/* app.css: the subtitle settings drawer (absolute, 70). */
+.settings-drawer {
+  z-index: 1070;
+}
+
+/* video-chat-panel.css: «Чат: Видео» (absolute, 71; 90 on coarse pointers). */
+.video-chat-panel {
+  z-index: 1071;
+}
+
+/* app.css and video-chat-panel.css on touch screens: top bar 45, controls bar 48, timeline sheet 55, chat 90. */
+@media (pointer: coarse) {
+  .video-topbar {
+    z-index: 1045;
+  }
+
+  .controls-bar {
+    z-index: 1048;
+  }
+
+  .workspace-lift {
+    z-index: 1055;
+  }
+
+  .video-chat-panel {
+    z-index: 1090;
+  }
+}
+
+/* word-popup.css: the word window's backdrop (fixed, 80); the window itself is its child. */
+.word-popup-backdrop {
+  z-index: 1080;
+}
+
+/* app.css: the toast (fixed, bottom of the viewport, 200). */
+.mini-toast {
+  z-index: 1200;
+}
+
+/* player-v2.css: the left rail on narrow windows (panel 5 / 81, scrim 79, rail 80). */
+@media (max-width: 1100px) {
+  .plv2 .pl-panel {
+    z-index: 1005;
+  }
+}
+
+@media (max-width: 760px) {
+  .plv2 .pl-rail {
+    z-index: 1080;
+  }
+
+  .plv2 .pl-scrim {
+    z-index: 1079;
+  }
+
+  .plv2 .pl-panel {
+    z-index: 1081;
+  }
+}

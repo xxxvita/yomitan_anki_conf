@@ -1694,3 +1694,52 @@ describe('getKeyAccess', () => {
         expect((await promise).code).toBe('flib_aborted');
     });
 });
+
+describe('contributeSubtitles (POST /v1/youtube/subtitles/contribute)', () => {
+    const cues = [{seg_index: 3, from_ms: 1000, to_ms: 2500, ru: 'Раз.'}, {seg_index: 7, from_ms: 4000, to_ms: 5250, ru: 'Два.'}];
+
+    test('the body: video_id, lang en, each cue with en "" and its ru, integer ms and seg_index; no source, no model; the key in Bearer', async () => {
+        const {fetch, calls} = makeFetch({'POST /v1/youtube/subtitles/contribute': () => json({run_id: 'r1', status: 'approved', lines: 2}, 202)});
+        await makeClient(fetch).contributeSubtitles('dQw4w9WgXcQ', cues);
+        expect(calls).toHaveLength(1);
+        expect(calls[0].headers.get('Authorization')).toBe(`Bearer ${FAKE_KEY}`);
+        expect(calls[0].headers.get('Content-Type')).toBe('application/json');
+        expect(calls[0].redirect).toBe('error');
+        expect(parseJson(/** @type {string} */ (calls[0].body))).toEqual({
+            video_id: 'dQw4w9WgXcQ',
+            lang: 'en',
+            cues: [{seg_index: 3, from_ms: 1000, to_ms: 2500, en: '', ru: 'Раз.'}, {seg_index: 7, from_ms: 4000, to_ms: 5250, en: '', ru: 'Два.'}],
+        });
+    });
+
+    test('an EN text a caller passes never goes: en is always ""', async () => {
+        const {fetch, calls} = makeFetch({'POST /v1/youtube/subtitles/contribute': () => json({}, 202)});
+        const withEn = /** @type {Array<{seg_index: number, from_ms: number, to_ms: number, ru: string}>} */ (/** @type {unknown} */ ([{...cues[0], en: 'One.'}]));
+        await makeClient(fetch).contributeSubtitles('dQw4w9WgXcQ', withEn);
+        expect(/** @type {{cues: Array<{en: string}>}} */ (parseJson(/** @type {string} */ (calls[0].body))).cues[0].en).toBe('');
+    });
+
+    test('a bad video id, no cues or more than 5000: flib_bad_request without a request', async () => {
+        const {fetch, calls} = makeFetch({});
+        const client = makeClient(fetch);
+        /** @type {Array<[unknown, unknown]>} */
+        const bad = [['short', cues], ['dQw4w9WgXc/', cues], ['dQw4w9WgXcQ', []], ['dQw4w9WgXcQ', null], ['dQw4w9WgXcQ', Array.from({length: 5001}, () => cues[0])]];
+        for (const [videoId, list] of bad) {
+            const args = /** @type {[string, Array<{seg_index: number, from_ms: number, to_ms: number, ru: string}>]} */ ([videoId, list]);
+            expect((await catchCode(() => client.contributeSubtitles(...args))).code).toBe('flib_bad_request');
+        }
+        expect(calls).toHaveLength(0);
+    });
+
+    test('403 without the flag, 404 with the axis off, 503: codes with their status', async () => {
+        const {fetch} = makeFetch({'POST /v1/youtube/subtitles/contribute': [
+            () => json({error: 'subtitle enrichment not permitted for this key'}, 403),
+            () => json({error: 'not found'}, 404),
+            () => new Response('down', {status: 503, headers: {'Retry-After': '30'}}),
+        ]});
+        const client = makeClient(fetch);
+        expect(await catchCode(() => client.contributeSubtitles('dQw4w9WgXcQ', cues))).toMatchObject({code: 'flib_forbidden', status: 403});
+        expect(await catchCode(() => client.contributeSubtitles('dQw4w9WgXcQ', cues))).toMatchObject({code: 'flib_http_error', status: 404});
+        expect(await catchCode(() => client.contributeSubtitles('dQw4w9WgXcQ', cues))).toMatchObject({code: 'flib_service_unavailable', status: 503});
+    });
+});

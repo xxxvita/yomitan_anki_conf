@@ -31,19 +31,19 @@
             <div class="settings-item-left">
                 <div class="settings-item-label"><strong data-i18n="about.whatIs">What Flib-club is</strong></div>
                 <div class="settings-item-description">
-                    <p data-i18n="about.intro">Flib-club is an English-Russian popup dictionary built on Yomitan. Hover over a word to see its meanings, a Russian translation of each meaning and whole phrases.</p>
-                    <p data-i18n="about.adds">What it adds:</p>
+                    <p data-i18n="about.intro">Learn English with Flib-club while you read or watch YouTube. Hold Shift and hover over a phrase to see its meaning. Open Translation to compare the English and Russian explanations where available.</p>
+                    <p data-i18n="about.adds">Try it with a phrase you want to remember</p>
                     <ul>
-                        <li data-i18n="about.examples">Video examples: short clips from YouTube and films where the word is spoken. They need a personal key; the free trial key opens the YouTube examples.</li>
-                        <li data-i18n="about.cards">Anki cards in one click, with a translation, an example, audio and the chosen videos. They need Anki and AnkiConnect.</li>
-                        <li data-i18n="about.words">Word check (needs the Flibooster app): mark the words you know in copied text and see only the new ones.</li>
+                        <li data-i18n="about.examples">Open the subtitle panel from the extension menu to replay a line on YouTube. With a personal Flib key, search for more clips from YouTube or films. Your Flib learning route helps you find videos that match your vocabulary.</li>
+                        <li data-i18n="about.cards">Select a sentence and press Alt+Shift+A. Choose the words to leave blank in an Anki card and save the clips you want to review. Requires Anki and AnkiConnect.</li>
+                        <li data-i18n="about.words">Use Check text with the Flibooster desktop app to mark words you know and see which ones are new.</li>
                     </ul>
-                    <p data-i18n="about.free">The dictionary works for free and without a key.</p>
+                    <p data-i18n="about.free">After the free download, the dictionaries work offline without a key. Try actually in English pitfalls. Online features have usage limits and some require paid access.</p>
                     <p><strong data-i18n="about.support">Like the project?</strong> <a href="https://boosty.to/worldin/donate" target="_blank" rel="noopener noreferrer" data-i18n="about.supportLink">Thank the author on Boosty</a></p>
                     <p><img class="donate-qr" src="/images/donate-qr.png" width="150" height="150" alt="QR: boosty.to/worldin/donate"></p>
                     <p><strong data-i18n="about.community">Community:</strong> <a href="https://t.me/flibclub" target="_blank" rel="noopener" data-i18n="about.channel">Telegram channel</a> &middot; <a href="https://t.me/flibclub_bot" target="_blank" rel="noopener" data-i18n="about.bot">Telegram bot</a> &middot; <a href="https://flib.club" target="_blank" rel="noopener">flib.club</a> &middot; <a href="https://github.com/xxxvita/yomitan_anki_conf" target="_blank" rel="noopener">GitHub</a></p>
                     <p><strong data-i18n="about.contact">Contact:</strong> <a href="mailto:help@flib.club">help@flib.club</a> <span data-i18n="about.contactHelp">(support)</span> &middot; <a href="mailto:partners@flib.club">partners@flib.club</a> <span data-i18n="about.contactPartners">(partnership)</span></p>
-                    <p class="text-muted"><em><span data-i18n="about.base">Built on</span> <a href="https://github.com/yomidevs/yomitan" target="_blank" rel="noopener">Yomitan</a> (GPL-3.0).</em></p>
+                    <p class="text-muted"><em><span data-i18n="about.base">Flib-club is a fork of</span> <a href="https://github.com/yomidevs/yomitan" target="_blank" rel="noopener">Yomitan</a> (GPL-3.0).</em></p>
                 </div>
             </div>
         </div></div>
@@ -63,6 +63,24 @@
             </div>
             <div class="settings-item-right">
                 <button type="button" class="low-emphasis" id="flib-dictionaries-button" hidden data-i18n="settings.retry">Retry</button>
+            </div>
+        </div></div>
+    </div>
+
+    <div class="settings-group" id="flib-traps-provisioning" hidden>
+        <div class="settings-item"><div class="settings-item-inner">
+            <div class="settings-item-left">
+                <div class="settings-item-label"><strong data-i18n="settings.traps">English pitfalls</strong></div>
+                <div class="settings-item-description">
+                    <div id="flib-traps-status" role="status" aria-live="polite"></div>
+                    <div class="dictionary-import-progress margin-above" id="flib-traps-progress" hidden>
+                        <div class="progress-labels"><div class="progress-status"></div></div>
+                        <div class="progress-bar-track"><div class="progress-bar"></div></div>
+                    </div>
+                </div>
+            </div>
+            <div class="settings-item-right">
+                <button type="button" class="low-emphasis" id="flib-traps-button" hidden data-i18n="settings.retry">Retry</button>
             </div>
         </div></div>
     </div>
