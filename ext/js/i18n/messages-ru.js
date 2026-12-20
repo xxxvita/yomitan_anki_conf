@@ -92,6 +92,8 @@ export const messagesRu = {
     'route.examplesCoreUnavailable': 'Сбор примеров через Flibooster недоступен: Flibooster не запущен',
     'route.examplesUnavailable': 'Для примеров нужен личный ключ',
     'search.results': {one: 'Результаты для «{query}» · {count} статья', few: 'Результаты для «{query}» · {count} статьи', many: 'Результаты для «{query}» · {count} статей'},
+    'sense.here': 'В этом месте',
+    'sense.notExpression': 'Здесь это не выражение: слова просто стоят рядом',
     'skeleton.searching': 'Идёт поиск',
     'pos.badAnswer': 'Сервер вернул непонятный ответ — попробуйте ещё раз',
     'pos.button': 'Перевести фразу и определить часть речи здесь',

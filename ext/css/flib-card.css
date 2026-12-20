@@ -406,6 +406,34 @@ button.action-button-examples>.action-icon-text {
     content: '•';
 }
 
+/* Значение, которое слово имеет в этом месте ролика (display-sense-here.js):
+ * первым его ставит только order, номер остаётся прежним. */
+.entry ol[data-sc-content=glosses]>li.fc-sense-here {
+    order: -1;
+    color: var(--fc-ink);
+    background: var(--fc-acc-soft);
+    border-radius: 4px;
+    box-shadow: 0 0 0 0.35em var(--fc-acc-soft);
+    margin-bottom: 0.45em;
+}
+.entry .fc-sense-here-label {
+    color: var(--fc-acc);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+/* Пометка стоит над английским толкованием: перевод — на одной строке с ним. */
+.entry ol[data-sc-content=glosses]>li.fc-sense-here[data-translation-layout=columns]>.translation-cell-gloss {
+    padding-top: 1.35rem;
+}
+.entry .fc-sense-none {
+    order: -1;
+    padding: 0.3em 0.6em;
+    color: var(--fc-warn);
+    background: var(--fc-warn-soft);
+    border: 1px solid var(--fc-warn-line);
+    border-radius: 4px;
+}
+
 /* Метки значения (vt, inf…) — мелкие рамки перед текстом */
 .entry [data-sc-content=tags] {
     display: inline-flex;

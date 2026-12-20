@@ -92,6 +92,8 @@ export const messagesEn = {
     'route.examplesCoreUnavailable': 'Examples through Flibooster are unavailable: Flibooster is not running',
     'route.examplesUnavailable': 'Examples need a personal key',
     'search.results': {one: 'Results for “{query}” · {count} entry', other: 'Results for “{query}” · {count} entries'},
+    'sense.here': 'In this place',
+    'sense.notExpression': 'Not an expression here: the words just stand together',
     'skeleton.searching': 'Searching',
     'pos.badAnswer': 'The server sent an unclear answer — try again',
     'pos.button': 'Translate the phrase and find the part of speech here',

@@ -22,6 +22,7 @@ import {EventListenerCollection} from '../core/event-listener-collection.js';
 import {log} from '../core/log.js';
 import {promiseAnimationFrame} from '../core/promise-animation-frame.js';
 import {safePerformance} from '../core/safe-performance.js';
+import {getSenseCodes} from '../data/flib-sense-code.js';
 import {setProfile} from '../data/profiles-util.js';
 import {addFullscreenChangeEventListener, getFullscreenElement} from '../dom/document-util.js';
 import {TextSourceElement} from '../dom/text-source-element.js';
@@ -1151,6 +1152,9 @@ export class Frontend {
         if (sentence !== null) { detailsState.sentence = sentence; }
         if (documentTitle !== null) { detailsState.documentTitle = documentTitle; }
         if (this._crumbsProvider !== null) { detailsState.crumbs = this._crumbsProvider(); }
+        // Код значения, который страница с субтитрами поставила на слово (display-sense-here.js).
+        const senseCodes = textSource instanceof TextSourceRange ? getSenseCodes(textSource.range) : [];
+        if (senseCodes.length > 0) { detailsState.senseCodes = senseCodes; }
         const {tabId, frameId} = this._application;
         /** @type {import('display').HistoryContent} */
         const detailsContent = {

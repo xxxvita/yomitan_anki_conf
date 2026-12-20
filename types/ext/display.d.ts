@@ -101,6 +101,8 @@ export type HistoryState = {
     phraseText?: string;
     /** Words of the parent cards, outermost first (nested popup «google › search»). */
     crumbs?: string[];
+    /** Codes of the dictionary meaning the word has at this place of the page (data-flib-sense). */
+    senseCodes?: string[];
 };
 
 /**
