@@ -18,6 +18,7 @@
 
 import {safePerformance} from '../core/safe-performance.js';
 import {applyTextReplacement} from '../general/regex-util.js';
+import {GAP_INFLECTION_RULE, getGapFirstWordForms, getGapLookupKeys, isGapHeadwordText, matchGapPattern, parseGapPattern, tokenizeGapText} from './gap-lookup.js';
 import {isCodePointJapanese} from './ja/japanese.js';
 import {isCodePointKorean} from './ko/korean.js';
 import {LanguageTransformer} from './language-transformer.js';
@@ -393,6 +394,10 @@ export class Translator {
         const dictionaryDeinflections = await this._getDictionaryDeinflections(language, deinflections, enabledDictionaryMap, matchType);
         deinflections.push(...dictionaryDeinflections);
 
+        if (options.deinflect) {
+            deinflections.push(...await this._getGapDeinflections(text, options, deinflections));
+        }
+
         for (const deinflection of deinflections) {
             for (const entry of deinflection.databaseEntries) {
                 entry.definitions = entry.definitions.filter((definition) => !Array.isArray(definition));
@@ -404,6 +409,56 @@ export class Translator {
         safePerformance.mark('translator:getDeinflections:end');
         safePerformance.measure('translator:getDeinflections', 'translator:getDeinflections:start', 'translator:getDeinflections:end');
         return deinflections;
+    }
+
+    /**
+     * Expressions with a gap: hidden rows keyed by the first words ("match *") hold the pattern
+     * ("match *1 energy") and the headword. See gap-lookup.js.
+     * @param {string} text
+     * @param {import('translation').FindTermsOptions} options
+     * @param {import('translation-internal').DatabaseDeinflection[]} found Ordinary deinflections, already with their entries.
+     * @returns {Promise<import('translation-internal').DatabaseDeinflection[]>}
+     */
+    async _getGapDeinflections(text, options, found) {
+        const {language, enabledDictionaryMap} = options;
+        if (language !== 'en') { return []; }
+        const tokens = tokenizeGapText(text);
+        // Like every other match, a gap match starts at the first character: never from a space or a bracket before the word.
+        if (tokens.length < 3 || tokens[0].start !== 0) { return []; }
+        const firstWordForms = new Set(getGapFirstWordForms(tokens[0].word));
+        const keys = getGapLookupKeys(tokens, firstWordForms);
+        if (keys.length === 0) { return []; }
+        const rows = await this._database.findTermsBulk(keys, enabledDictionaryMap, 'exact');
+        /** @type {import('translation-internal').DatabaseDeinflection[]} */
+        const results = [];
+        const seen = new Set();
+        for (const {reading, definitions} of rows) {
+            const pattern = parseGapPattern(reading);
+            if (pattern === null) { continue; }
+            const end = matchGapPattern(tokens, firstWordForms, pattern);
+            if (end === null) { continue; }
+            const originalText = text.substring(0, end);
+            for (const definition of definitions) {
+                if (!Array.isArray(definition)) { continue; }
+                const headword = definition[0];
+                if (typeof headword !== 'string' || headword.length === 0) { continue; }
+                // The headword itself as written ("match someone's energy") is an ordinary match, not an insertion.
+                if (isGapHeadwordText(originalText, headword)) { continue; }
+                const key = `${headword}\n${originalText}`;
+                if (seen.has(key)) { continue; }
+                seen.add(key);
+                // Same text processing as an ordinary match of the same text, so that the sort decides by the
+                // inflection chain: a headword spelled exactly like the text ("get my lashes done") stays first.
+                const textProcessorRuleChainCandidates = found
+                    .filter((deinflection) => deinflection.originalText === originalText && deinflection.databaseEntries.length > 0)
+                    .flatMap((deinflection) => deinflection.textProcessorRuleChainCandidates);
+                results.push(this._createDeinflection(originalText, originalText, headword, 0, textProcessorRuleChainCandidates.length > 0 ? textProcessorRuleChainCandidates : [[]], [{source: 'algorithm', inflectionRules: [GAP_INFLECTION_RULE]}]));
+            }
+        }
+        if (results.length > 0) {
+            await this._addEntriesToDeinflections(language, results, enabledDictionaryMap, 'exact');
+        }
+        return results;
     }
 
     /**
@@ -428,6 +483,8 @@ export class Translator {
                     if (Array.isArray(definition)) {
                         const [formOf, inflectionRules] = definition;
                         if (!formOf) { continue; }
+                        // Hidden rows of expressions with a gap are read only by _getGapDeinflections, never as a redirect (wildcard search finds them).
+                        if (Array.isArray(inflectionRules) && inflectionRules.includes(GAP_INFLECTION_RULE)) { continue; }
 
                         const inflectionRuleChainCandidates = algorithmChains.map(({inflectionRules: algInflections}) => {
                             return {
