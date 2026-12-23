@@ -50,6 +50,7 @@ import {installFullscreenRedirect} from './env/fullscreen';
 import {installHotkeyArbiter, setHotkeyMap} from './env/hotkeys';
 import {installLangGuard} from './env/lang-guard';
 import {createFlibFetch, createFlibSendBeacon, type ProxyRequest, type ProxyResponse} from './env/net';
+import {createPlayerCaptions} from './env/player-captions';
 import {chromeRuntimeStorageBackend, createSyncStorage, preloadSyncStorage, type StorageBackend} from './env/storage';
 import {createWindowBridgeClient, installFakeYT, type BridgeClient} from './env/yt-fake';
 import {interceptSiteLinks, openOnSite} from './OpenOnSite';
@@ -167,9 +168,12 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
         console.error('[flib-youtube] storage preload failed', e);
     }
     const send = deps.sendMessage ?? chromeSend;
+    const captions = createPlayerCaptions(bridge, (videoId) => mounted?.videoId === videoId);
     const proxy = async (request: ProxyRequest): Promise<ProxyResponse> => {
         const {action, ...params} = request;
-        const answer = await call(send, action, params) as ProxyResponse;
+        let answer = await call(send, action, params) as ProxyResponse;
+        // No subtitles in our base: YouTube's own, from its player (env/player-captions.ts).
+        if (isRecord(answer)) { answer = await captions.fill(request, answer); }
         // «Перевести» (yt/translate-api.ts) resolves its window to the cue texts of the copy's own subtitle answer.
         rememberSubtitles(request.method, request.path, answer?.status, answer?.body);
         return answer;
@@ -194,7 +198,11 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
     // personal key (flibYoutubeTranslateLines). An answer after a stop is dropped by the copy (unmounted).
     // With the contribution (video id and EN-track timings), the background also adds the translated RU to the
     // gateway's shared subtitle base, after it has answered.
-    installTranslateLines({translateLines: async (lines, contribution) => await call(send, 'flibYoutubeTranslateLines', {lines, ...contribution}) as TranslateLinesAnswer});
+    installTranslateLines({translateLines: async (lines, contribution) => {
+        // Lines of YouTube's own captions are not ours to share: translated, never contributed.
+        const shared = contribution !== undefined && !captions.isFromPlayer(contribution.videoId) ? contribution : {};
+        return await call(send, 'flibYoutubeTranslateLines', {lines, ...shared}) as TranslateLinesAnswer;
+    }});
     installMyRoute({
         get currentVideoId() { return videoIdOf(win.location); },
         fetchClip: async () => await call(send, 'flibYoutubeRouteClip') as RouteClipAnswer,
@@ -257,6 +265,7 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
         if (mounted !== null) {
             const m = mounted;
             mounted = null;
+            captions.cancel();
             // Unmount first: the copy's cleanups (adapter.destroy, countdown, loop timers) run now,
             // so none of its timers can reach the player afterwards.
             m.unrender();
@@ -368,6 +377,7 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
             stopFonts();
             stopLang();
             // The page-world bridge ends too (C1): no loop, timer or listener survives the beta.
+            captions.dispose();
             bridge.command({name: 'stop'});
             bridge.dispose?.();
         },

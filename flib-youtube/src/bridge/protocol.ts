@@ -28,6 +28,8 @@
 // off on that page only). Nothing from a message is ever evaluated, used as a
 // property name, or passed through unchecked.
 
+import type {CaptionLine, CaptionsResult} from './captions';
+
 export const BRIDGE_SOURCE = 'flib-yt-bridge';
 export const BRIDGE_VERSION = 1;
 
@@ -73,6 +75,10 @@ export type Command =
     | {name: 'unloadModule', module: CaptionsModule}
     /** Turn YouTube's captions back on if they were on before the first unloadModule. */
     | {name: 'restoreCaptions'}
+    /** Read the English captions of this video from the player; answered by one `captions` message with the same id. */
+    | {name: 'readCaptions', videoId: string, requestId: number}
+    /** Drop the running read; it is not answered. */
+    | {name: 'cancelCaptions'}
     /** Post a snapshot now (one snapshot; it does not start polling). */
     | {name: 'requestSnapshot'}
     /**
@@ -99,12 +105,18 @@ export type YtPlayerEvent =
 
 export type BridgeMessage =
     | {source: typeof BRIDGE_SOURCE, v: typeof BRIDGE_VERSION, from: 'bridge', kind: 'snapshot', snapshot: Snapshot}
-    | {source: typeof BRIDGE_SOURCE, v: typeof BRIDGE_VERSION, from: 'bridge', kind: 'event', event: YtPlayerEvent, snapshot: Snapshot};
+    | {source: typeof BRIDGE_SOURCE, v: typeof BRIDGE_VERSION, from: 'bridge', kind: 'event', event: YtPlayerEvent, snapshot: Snapshot}
+    | {source: typeof BRIDGE_SOURCE, v: typeof BRIDGE_VERSION, from: 'bridge', kind: 'captions', captions: CaptionsAnswer};
+
+/** The answer to `readCaptions`. */
+export type CaptionsAnswer = {videoId: string, requestId: number, result: CaptionsResult};
 
 export type LayerMessage = {source: typeof BRIDGE_SOURCE, v: typeof BRIDGE_VERSION, from: 'layer', kind: 'command', command: Command};
 
 export const MAX_RATE = 16;
 const MAX_RATES = 32;
+const MAX_CAPTION_LINES = 20000;
+const MAX_CAPTION_TEXT = 2000;
 const VIDEO_ID = /^[\w-]{1,64}$/;
 
 type Rec = Record<string, unknown>;
@@ -140,6 +152,8 @@ export function parseCommand(x: unknown): Command | null {
         case 'mute': return {name: 'mute'};
         case 'unMute': return {name: 'unMute'};
         case 'restoreCaptions': return {name: 'restoreCaptions'};
+        case 'readCaptions': return typeof x.videoId === 'string' && VIDEO_ID.test(x.videoId) && Number.isSafeInteger(x.requestId) ? {name: 'readCaptions', videoId: x.videoId, requestId: x.requestId as number} : null;
+        case 'cancelCaptions': return {name: 'cancelCaptions'};
         case 'requestSnapshot': return {name: 'requestSnapshot'};
         case 'fullscreen': return {name: 'fullscreen'};
         case 'subscribe': return {name: 'subscribe'};
@@ -160,11 +174,31 @@ export function parsePlayerEvent(x: unknown): YtPlayerEvent | null {
     }
 }
 
+export function parseCaptionsAnswer(x: unknown): CaptionsAnswer | null {
+    if (!isRec(x) || typeof x.videoId !== 'string' || !VIDEO_ID.test(x.videoId) || !Number.isSafeInteger(x.requestId) || !isRec(x.result)) { return null; }
+    const {videoId, result} = x;
+    const requestId = x.requestId as number;
+    if (result.ok === false) {
+        return result.reason === 'no_english' || result.reason === 'empty' ? {videoId, requestId, result: {ok: false, reason: result.reason}} : null;
+    }
+    if (result.ok !== true || typeof result.asr !== 'boolean' || !Array.isArray(result.cues) || result.cues.length > MAX_CAPTION_LINES) { return null; }
+    const cues: CaptionLine[] = [];
+    for (const c of result.cues) {
+        if (!isRec(c) || !isValidSeconds(c.start) || !isValidSeconds(c.end) || c.end <= c.start || typeof c.text !== 'string') { return null; }
+        cues.push({start: c.start, end: c.end, text: c.text.slice(0, MAX_CAPTION_TEXT)});
+    }
+    return {videoId, requestId, result: {ok: true, asr: result.asr, cues}};
+}
+
 const isOurs = (x: unknown, from: 'bridge' | 'layer'): x is Rec => isRec(x) && x.source === BRIDGE_SOURCE && x.v === BRIDGE_VERSION && x.from === from;
 
 /** For the layer: a message from the bridge, or null. */
 export function parseBridgeMessage(x: unknown): BridgeMessage | null {
     if (!isOurs(x, 'bridge')) { return null; }
+    if (x.kind === 'captions') {
+        const captions = parseCaptionsAnswer(x.captions);
+        return captions === null ? null : {source: BRIDGE_SOURCE, v: BRIDGE_VERSION, from: 'bridge', kind: 'captions', captions};
+    }
     const snapshot = parseSnapshot(x.snapshot);
     if (snapshot === null) { return null; }
     if (x.kind === 'snapshot') { return {source: BRIDGE_SOURCE, v: BRIDGE_VERSION, from: 'bridge', kind: 'snapshot', snapshot}; }
@@ -188,6 +222,10 @@ export function snapshotMessage(snapshot: Snapshot): BridgeMessage {
 
 export function eventMessage(event: YtPlayerEvent, snapshot: Snapshot): BridgeMessage {
     return {source: BRIDGE_SOURCE, v: BRIDGE_VERSION, from: 'bridge', kind: 'event', event, snapshot};
+}
+
+export function captionsMessage(captions: CaptionsAnswer): BridgeMessage {
+    return {source: BRIDGE_SOURCE, v: BRIDGE_VERSION, from: 'bridge', kind: 'captions', captions};
 }
 
 export function commandMessage(command: Command): LayerMessage {
