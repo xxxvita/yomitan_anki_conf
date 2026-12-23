@@ -51,6 +51,9 @@
             "dictionary-importer-media-loader": [
                 "../types/ext/dictionary-importer-media-loader"
             ],
+            "dom-text-scanner": [
+                "../types/ext/dom-text-scanner"
+            ],
             "dynamic-property": [
                 "../types/ext/dynamic-property"
             ],
