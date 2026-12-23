@@ -17,7 +17,7 @@
  */
 
 import {afterAll, beforeEach, describe, expect, test} from 'vitest';
-import {findQuoteCodes, getPageSenseCodes, getSenseCodes, parseSenseCodes, parseSenseList} from '../ext/js/data/flib-sense-code.js';
+import {getPageSenseCodes, getSenseCodes, parseSenseCodes} from '../ext/js/data/flib-sense-code.js';
 import {DisplaySenseHere, markSenseHere} from '../ext/js/display/display-sense-here.js';
 import {pairGlosses, wrapGlossItem} from '../ext/js/display/gloss-pairing.js';
 import {setupDomTest} from './fixtures/dom-test.js';
@@ -91,49 +91,21 @@ describe('flib-sense-code', () => {
 });
 
 describe('codes for ordinary text', () => {
-    const quote = 'I always match her energy';
-    const list = (/** @type {unknown[]} */ ...items) => JSON.stringify({items});
-
-    test.each([
-        ['not json', '{'],
-        ['no items', '{}'],
-        ['null', 'null'],
-        ['bad fields', list(null, 5, {quote: 5, at: 0, codes: ['f1011.1']}, {quote, at: -1, codes: ['f1011.1']}, {quote, at: 1.5, codes: ['f1011.1']}, {quote, at: 99, codes: ['f1011.1']}, {quote, at: 9}, {quote, at: 9, codes: ['x']})],
-        ['a quote too short to tell places apart', list({quote: 'go on', at: 0, codes: ['f1011.1']})],
-        ['a quote too long', list({quote: 'a'.repeat(301), at: 0, codes: ['f1011.1']})],
-    ])('parseSenseList refuses %s', (_, json) => { expect(parseSenseList(json)).toStrictEqual([]); });
-
-    test('the words around decide, not the word alone', () => {
-        const quotes = parseSenseList(list({quote, at: 9, codes: ['f3012.1']}, {quote: 'they match her energy', at: 5, codes: ['f3012.2']}));
-        expect(findQuoteCodes(quotes, 'Hi. I always ', 'match her energy, really')).toStrictEqual(['f3012.1']);
-        expect(findQuoteCodes(quotes, 'and they\n ', 'match  her\nenergy')).toStrictEqual(['f3012.2']);
-        expect(findQuoteCodes(quotes, 'You ', 'match her energy')).toStrictEqual([]);
-        expect(findQuoteCodes(quotes, 'I always match ', 'her energy')).toStrictEqual([]);
-    });
-
-    test('a quote ends and starts at whole words', () => {
-        const run = parseSenseList(list({quote: 'she said run', at: 9, codes: ['f1011.1']}));
-        expect(findQuoteCodes(run, 'she said ', 'running shoes')).toStrictEqual([]);
-        expect(findQuoteCodes(run, 'she said ', 'run!')).toStrictEqual(['f1011.1']);
-        const he = parseSenseList(list({quote: 'he can match her', at: 7, codes: ['f1011.1']}));
-        expect(findQuoteCodes(he, 'she can ', 'match her')).toStrictEqual([]);
-        expect(findQuoteCodes(he, 'he can ', 'match her')).toStrictEqual(['f1011.1']);
-        const here = parseSenseList(list({quote: 'he is now here today', at: 10, codes: ['f1011.1']}));
-        expect(findQuoteCodes(here, 'he is now', 'here today')).toStrictEqual([]);
-        expect(findQuoteCodes(here, 'he is now\n', 'here today')).toStrictEqual(['f1011.1']);
-        expect(parseSenseList(list({quote: 'match her energy', at: 2, codes: ['f1011.1']}, {quote: 'match her energy', at: 5, codes: ['f1011.1']}))).toStrictEqual([]);
-    });
-
-    test('a hostile list neither throws nor hangs', () => {
-        /** @type {unknown} */
-        let deep = [];
-        for (let i = 0; i < 5000; ++i) { deep = [deep]; }
-        expect(parseSenseList(list({quote, at: 9, codes: [{toString: 1, valueOf: 1}, deep]}))).toStrictEqual([]);
-        const codes = Array.from({length: 8}, (_, i) => `f1011.${i + 1}`);
-        const quotes = Array.from({length: 50000}, () => ({before: 'a a a a a a a ', after: 'a', codes}));
-        const start = Date.now();
-        expect(findQuoteCodes(quotes, 'a '.repeat(300), 'a')).toStrictEqual(codes);
-        expect(Date.now() - start).toBeLessThan(1000);
+    test('a tag may hold the whole expression, inside any other tags', () => {
+        const p = document.createElement('p');
+        p.innerHTML = 'I match her energy. <a href="#">They <em class="x" data-flib-sense="f3251.1">match <b>her</b> energy</em> too</a>';
+        document.body.append(p);
+        const codes = (/** @type {Node} */ start, /** @type {number} */ from, /** @type {Node} */ end, /** @type {number} */ to) => {
+            const range = document.createRange();
+            range.setStart(start, from);
+            range.setEnd(end, to);
+            return getPageSenseCodes(range);
+        };
+        const em = /** @type {Element} */ (p.querySelector('em'));
+        const they = /** @type {Text} */ (p.querySelector('a')?.firstChild);
+        expect(codes(/** @type {Text} */ (em.firstChild), 0, /** @type {Text} */ (em.lastChild), 7)).toStrictEqual(['f3251.1']);
+        expect(codes(they, 4, /** @type {Text} */ (em.lastChild), 7)).toStrictEqual(['f3251.1']);
+        expect(codes(/** @type {Text} */ (p.firstChild), 2, /** @type {Text} */ (p.firstChild), 18)).toStrictEqual([]);
     });
 
     test('no code for a range whose word the page has already replaced', () => {
@@ -148,36 +120,6 @@ describe('codes for ordinary text', () => {
         expect(getPageSenseCodes(range)).toStrictEqual(['f1011.2']);
         range.setStart(p, 3);
         expect(getPageSenseCodes(range)).toStrictEqual(['f1011.2']);
-    });
-
-    test('the longest quote wins, equal ones are joined', () => {
-        const quotes = parseSenseList(list({quote: 'match her energy', at: 0, codes: ['f3012.2']}, {quote, at: 9, codes: ['f3012.1']}, {quote, at: 9, codes: ['f4000.1']}));
-        expect(findQuoteCodes(quotes, 'I always ', 'match her energy')).toStrictEqual(['f3012.1', 'f4000.1']);
-    });
-
-    test('reads plain page text, also across elements; a label on the word is stronger', () => {
-        const script = document.createElement('script');
-        script.type = 'application/json';
-        script.dataset.flibSenses = '';
-        script.textContent = list({quote: 'you can’t match her energy', at: 10, codes: ['f3012.1']});
-        const p = document.createElement('p');
-        const link = document.createElement('a');
-        link.textContent = 'match her';
-        p.append('Description: you can\'t ', link, ' energy today');
-        document.body.append(script, p);
-        const text = /** @type {Text} */ (p.firstChild);
-        const range = document.createRange();
-        range.setStart(/** @type {Text} */ (link.firstChild), 0);
-        range.setEnd(/** @type {Text} */ (link.firstChild), 5);
-        expect(getPageSenseCodes(range)).toStrictEqual(['f3012.1']);
-        // The scan range may start at the space before the word.
-        range.setStart(text, text.data.length - 1);
-        expect(getPageSenseCodes(range)).toStrictEqual(['f3012.1']);
-        link.dataset.flibSense = 'f3012.2';
-        expect(getPageSenseCodes(range)).toStrictEqual(['f3012.2']);
-        delete link.dataset.flibSense;
-        script.remove();
-        expect(getPageSenseCodes(range)).toStrictEqual([]);
     });
 });
 

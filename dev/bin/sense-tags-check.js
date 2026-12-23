@@ -18,31 +18,29 @@
 
 import {readFileSync} from 'node:fs';
 import {parseJson} from '../../ext/js/core/json.js';
-import {checkSenseList} from '../sense-list-check.js';
+import {checkSenseTags} from '../sense-tags-check.js';
 
 /** */
 function main() {
-    const [listPath, textPath, registryPath] = process.argv.slice(2);
-    if (typeof textPath === 'undefined') {
-        console.log('Usage:\n  npm run senses:check -- <list.json> <page-text.txt> [sense-registry.jsonl]\nSee docs/development/sense-codes.md');
+    const [htmlPath, registryPath] = process.argv.slice(2);
+    if (typeof registryPath === 'undefined') {
+        console.log('Usage:\n  npm run senses:check -- <page.html> <sense-registry.jsonl>\nSee docs/development/sense-codes.md');
         process.exitCode = 2;
         return;
     }
-    /** @type {?Map<string, {expression: string, status: string}>} */
-    let registry = null;
-    if (typeof registryPath !== 'undefined') {
-        registry = new Map();
-        for (const line of readFileSync(registryPath, 'utf8').split('\n')) {
-            if (line.trim() === '') { continue; }
-            const {code, expression, status} = /** @type {{code: string, expression: string, status: string}} */ (parseJson(line));
-            registry.set(code, {expression, status});
-        }
+    /** @type {Map<string, {expression: string, status: string}>} */
+    const registry = new Map();
+    for (const line of readFileSync(registryPath, 'utf8').split('\n')) {
+        if (line.trim() === '') { continue; }
+        /** @type {{code: string, expression: string, status: string}} */
+        const {code, expression, status} = parseJson(line);
+        registry.set(code, {expression, status});
     }
-    const {errors, found} = checkSenseList(readFileSync(listPath, 'utf8'), readFileSync(textPath, 'utf8'), registry);
+    const {errors, found} = checkSenseTags(readFileSync(htmlPath, 'utf8'), registry);
     for (const line of found) { console.log(line); }
     for (const line of errors) { console.error(`ERROR ${line}`); }
-    console.log(`${found.length} items read, ${errors.length} errors`);
-    if (errors.length > 0) { process.exitCode = 1; }
+    console.log(`${found.length} tags, ${errors.length} errors`);
+    if (errors.length > 0 || found.length === 0) { process.exitCode = 1; }
 }
 
 main();
