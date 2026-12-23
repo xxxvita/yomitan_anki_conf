@@ -109,6 +109,21 @@ describe('TestWordsController — окно «Отметьте знакомые �
         }
     });
 
+    test('старое сообщение не стирает «Проверяю…» и не красит его', async () => {
+        const {host, api} = setup(result);
+        const trigger = /** @type {HTMLButtonElement} */ (host.querySelector('.test-words-trigger'));
+        api.lexiconAnalyzeText.mockRejectedValueOnce(new Error('boom'));
+        trigger.click();
+        await flush();
+        expect(trigger.textContent).toBe('Не получилось');
+        api.lexiconAnalyzeText.mockImplementation(async () => await new Promise(() => {}));
+        trigger.click();
+        await flush();
+        expect(trigger.classList.contains('error')).toBe(false);
+        await new Promise((resolve) => { setTimeout(resolve, 1900); });
+        expect(trigger.textContent).toBe('Проверяю…');
+    });
+
     test('подписи кнопки следуют за языком', () => {
         const {controller, host} = setup(result);
         const trigger = /** @type {HTMLButtonElement} */ (host.querySelector('.test-words-trigger'));

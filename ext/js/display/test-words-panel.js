@@ -90,6 +90,8 @@ export class TestWordsController {
         this._known = new Set();
         /** @type {boolean} */
         this._busy = false;
+        /** @type {?ReturnType<typeof setTimeout>} The label comes back when it fires. */
+        this._flashTimer = null;
         /** @type {boolean} */
         this._available = true;
         /** @type {string} */
@@ -160,6 +162,7 @@ export class TestWordsController {
             return;
         }
         this._setBusy(true);
+        this._clearFlash();
         this._triggerButton.textContent = translate('words.checking');
         /** @type {{text: string, isError: boolean}} */
         let outcome = {text: '', isError: false};
@@ -221,8 +224,15 @@ export class TestWordsController {
         this._sourceLabel = sourceLabel;
         if (typeof triggerTitle === 'string') { this._triggerTitle = triggerTitle; }
         if (typeof unavailableTitle === 'string' && !this._available) { this._unavailableTitle = unavailableTitle; }
-        if (this._triggerButton !== null && !this._busy) { this._triggerButton.textContent = this._triggerLabel; }
+        if (this._triggerButton !== null && !this._busy && this._flashTimer === null) { this._triggerButton.textContent = this._triggerLabel; }
         this._applyTriggerState();
+    }
+
+    /** An older message must not take the place of a newer label. */
+    _clearFlash() {
+        if (this._flashTimer !== null) { clearTimeout(this._flashTimer); }
+        this._flashTimer = null;
+        this._triggerButton?.classList.remove('error');
     }
 
     /**
@@ -232,9 +242,11 @@ export class TestWordsController {
      */
     _flashTrigger(text, isError) {
         if (this._triggerButton === null) { return; }
+        this._clearFlash();
         this._triggerButton.textContent = text;
         this._triggerButton.classList.toggle('error', isError);
-        setTimeout(() => {
+        this._flashTimer = setTimeout(() => {
+            this._flashTimer = null;
             if (this._triggerButton === null) { return; }
             this._triggerButton.textContent = this._triggerLabel;
             this._triggerButton.classList.remove('error');
