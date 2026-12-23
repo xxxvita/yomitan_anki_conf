@@ -111,6 +111,45 @@ describe('codes for ordinary text', () => {
         expect(findQuoteCodes(quotes, 'I always match ', 'her energy')).toStrictEqual([]);
     });
 
+    test('a quote ends and starts at whole words', () => {
+        const run = parseSenseList(list({quote: 'she said run', at: 9, codes: ['f1011.1']}));
+        expect(findQuoteCodes(run, 'she said ', 'running shoes')).toStrictEqual([]);
+        expect(findQuoteCodes(run, 'she said ', 'run!')).toStrictEqual(['f1011.1']);
+        const he = parseSenseList(list({quote: 'he can match her', at: 7, codes: ['f1011.1']}));
+        expect(findQuoteCodes(he, 'she can ', 'match her')).toStrictEqual([]);
+        expect(findQuoteCodes(he, 'he can ', 'match her')).toStrictEqual(['f1011.1']);
+        const here = parseSenseList(list({quote: 'he is now here today', at: 10, codes: ['f1011.1']}));
+        expect(findQuoteCodes(here, 'he is now', 'here today')).toStrictEqual([]);
+        expect(findQuoteCodes(here, 'he is now\n', 'here today')).toStrictEqual(['f1011.1']);
+        expect(parseSenseList(list({quote: 'match her energy', at: 2, codes: ['f1011.1']}, {quote: 'match her energy', at: 5, codes: ['f1011.1']}))).toStrictEqual([]);
+    });
+
+    test('a hostile list neither throws nor hangs', () => {
+        /** @type {unknown} */
+        let deep = [];
+        for (let i = 0; i < 5000; ++i) { deep = [deep]; }
+        expect(parseSenseList(list({quote, at: 9, codes: [{toString: 1, valueOf: 1}, deep]}))).toStrictEqual([]);
+        const codes = Array.from({length: 8}, (_, i) => `f1011.${i + 1}`);
+        const quotes = Array.from({length: 50000}, () => ({before: 'a a a a a a a ', after: 'a', codes}));
+        const start = Date.now();
+        expect(findQuoteCodes(quotes, 'a '.repeat(300), 'a')).toStrictEqual(codes);
+        expect(Date.now() - start).toBeLessThan(1000);
+    });
+
+    test('no code for a range whose word the page has already replaced', () => {
+        const p = document.createElement('p');
+        p.innerHTML = '<span data-flib-sense="f1011.1">match</span> her <style>x</style><b data-flib-sense="f1011.2">energy</b>';
+        document.body.append(p);
+        const range = document.createRange();
+        range.setStart(p, 0);
+        expect(getPageSenseCodes(range)).toStrictEqual([]);
+        range.setStart(/** @type {Text} */ (p.childNodes[1]), 4);
+        range.setEnd(p, 4);
+        expect(getPageSenseCodes(range)).toStrictEqual(['f1011.2']);
+        range.setStart(p, 3);
+        expect(getPageSenseCodes(range)).toStrictEqual(['f1011.2']);
+    });
+
     test('the longest quote wins, equal ones are joined', () => {
         const quotes = parseSenseList(list({quote: 'match her energy', at: 0, codes: ['f3012.2']}, {quote, at: 9, codes: ['f3012.1']}, {quote, at: 9, codes: ['f4000.1']}));
         expect(findQuoteCodes(quotes, 'I always ', 'match her energy')).toStrictEqual(['f3012.1', 'f4000.1']);

@@ -88,6 +88,8 @@ export class DisplaySenseHere {
             this._target ??= target;
         });
         this._display.on('contentUpdateComplete', () => {
+            // Перевод мог забрать отмеченный узел в свою колонку.
+            if (this._target !== null && !this._target.isConnected) { this._target = document.querySelector('.fc-sense-here'); }
             // Наша статья может стоять ниже длинной чужой.
             if (this._target !== null && this._target.getBoundingClientRect().top > window.innerHeight) {
                 this._target.scrollIntoView({block: 'center'});

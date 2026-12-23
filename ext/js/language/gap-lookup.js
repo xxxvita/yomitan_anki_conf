@@ -114,13 +114,21 @@ const IRREGULAR_FORMS = new Map(Object.entries({
 }).flatMap(([base, forms]) => forms.split(' ').map((form) => [form, base])));
 
 const SENTENCE_END_PATTERN = /[.!?;:…]/;
+/** A comma right before the next word is a part of a number (3,500). */
+const PAUSE_PATTERN = /,(?!$)|[()[\]—–]|\s-\s/;
 const WORD_PATTERN = /[\p{L}\p{N}][\p{L}\p{N}'’$%-]*/gu;
+
+/** Words that start a new clause: "get home when he's done" is not "get something done". */
+const CLAUSE_WORDS = new Set(['when', 'while', 'if', 'because', '\'cause', 'until', 'unless', 'since', 'although', 'though']);
+/** A subject with its verb inside the gap starts a new clause too: "get out he's done". */
+const CLAUSE_CONTRACTION_PATTERN = /^(?:i|you|he|she|it|we|they|there|that)'(?:s|m|re|ve|ll|d)$/;
 
 /**
  * @typedef {object} GapToken
  * @property {string} word The word, lowercased, with ’ written as '.
  * @property {number} start Offset of the word in the text.
  * @property {number} end Offset in the text just after the word.
+ * @property {boolean} comma Whether a comma, a bracket or a dash stands between the previous word and this one.
  */
 
 /**
@@ -140,7 +148,7 @@ function normalizeWord(word) {
 
 /**
  * Splits text into words up to the first sentence end.
- * Commas, quotes and brackets between words are ignored.
+ * Quotes between words are ignored, a comma or a bracket is marked on the word after it.
  * @param {string} text
  * @returns {GapToken[]}
  */
@@ -154,7 +162,7 @@ export function tokenizeGapText(text) {
         const word = normalizeWord(m[0]);
         if (word.length === 0) { continue; }
         const raw = m[0].replace(/['’-]+$/, '');
-        tokens.push({word, start: index, end: index + raw.length});
+        tokens.push({word, start: index, end: index + raw.length, comma: tokens.length > 0 && PAUSE_PATTERN.test(text.substring(last, index))});
         last = index + m[0].length;
     }
     return tokens;
@@ -181,6 +189,9 @@ export function parseGapPattern(reading) {
 
 /** Contractions whose verb part can stand for the first word of a pattern (I'm, there's, we've). */
 const CONTRACTION_BASES = new Map([['\'m', 'be'], ['\'re', 'be'], ['\'s', 'be'], ['\'ve', 'have']]);
+
+/** Words after which 's is "is", not a possessive. */
+const IS_SUBJECTS = new Set(['it', 'he', 'she', 'that', 'this', 'there', 'here', 'what', 'who', 'where', 'how', 'when', 'everything', 'something', 'nothing', 'everyone', 'everybody', 'someone', 'nobody']);
 
 /**
  * Base forms of a regular English verb or noun form, by suffix only.
@@ -218,7 +229,8 @@ export function getGapFirstWordForms(word) {
     const apostrophe = word.lastIndexOf('\'');
     if (apostrophe > 0) {
         const base = CONTRACTION_BASES.get(word.substring(apostrophe));
-        if (typeof base === 'string') { forms.add(base); }
+        // "mom's friend" is not "mom is friend".
+        if (typeof base === 'string' && (!word.endsWith('\'s') || IS_SUBJECTS.has(word.substring(0, apostrophe)))) { forms.add(base); }
     }
     for (const base of getRegularBases(word)) { forms.add(base); }
     return [...forms];
@@ -256,9 +268,18 @@ export function matchGapPattern(tokens, firstWordForms, pattern) {
     for (let i = 1; i < left.length; ++i) {
         if (tokens[i].word !== left[i]) { return null; }
     }
+    // "the more you read, the more you know": such a pattern spans two clauses by itself.
+    const twoClauses = left.join(' ') === right.join(' ');
+    if (!twoClauses && tokens.slice(1, left.length).some(({comma}) => comma)) { return null; }
     for (let gap = 1; gap <= max; ++gap) {
         const start = left.length + gap;
         if (start + right.length > tokens.length) { break; }
+        if (!twoClauses) {
+            const {word, comma} = tokens[start - 1];
+            // "how far I've come": the contraction alone may fill the gap.
+            const newClause = CLAUSE_CONTRACTION_PATTERN.test(tokens[left.length].word) ? gap > 1 : CLAUSE_CONTRACTION_PATTERN.test(word);
+            if (comma || tokens[start].comma || CLAUSE_WORDS.has(word) || newClause) { break; }
+        }
         let ok = true;
         for (let i = 0; i < right.length; ++i) {
             if (tokens[start + i].word !== right[i]) {

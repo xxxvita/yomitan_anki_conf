@@ -432,7 +432,8 @@ export class Translator {
         /** @type {import('translation-internal').DatabaseDeinflection[]} */
         const results = [];
         const seen = new Set();
-        for (const {reading, definitions} of rows) {
+        for (const {reading, definitions, dictionary} of rows) {
+            if (enabledDictionaryMap.get(dictionary)?.useDeinflections === false) { continue; }
             const pattern = parseGapPattern(reading);
             if (pattern === null) { continue; }
             const end = matchGapPattern(tokens, firstWordForms, pattern);
@@ -457,6 +458,11 @@ export class Translator {
         }
         if (results.length > 0) {
             await this._addEntriesToDeinflections(language, results, enabledDictionaryMap, 'exact');
+            for (const result of results) {
+                // Words are inserted into the verb ("cut the cake out"), not into the adjective or noun spelled the same.
+                const verbs = result.databaseEntries.filter(({rules}) => rules.some((rule) => rule.startsWith('v')));
+                if (verbs.length > 0) { result.databaseEntries = result.databaseEntries.filter(({rules}) => rules.length === 0 || rules.some((rule) => rule.startsWith('v'))); }
+            }
         }
         return results;
     }

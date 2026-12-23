@@ -153,6 +153,15 @@ describe('matchGapPattern', () => {
     test('a sentence end inside the gap stops the match', () => {
         expect(match('get it. Then done', 'get *5 done')).toBeNull();
     });
+    test('a new clause inside the gap stops the match', () => {
+        expect(match('get out, he is done', 'get *5 done')).toBeNull();
+        expect(match('get home when he\'s done', 'get *5 done')).toBeNull();
+        expect(match('get your hair and makeup done', 'get *5 done')).toBe('get your hair and makeup done');
+        expect(match('put 3,500 aside', 'put *4 aside')).toBe('put 3,500 aside');
+        expect(match('how far I\'ve come', 'how far *1 come')).toBe('how far I\'ve come');
+        expect(match('get out he\'s done', 'get *5 done')).toBeNull();
+        expect(match('mom\'s friend is left', 'be *3 left')).toBeNull();
+    });
     test('an inflected first word matches through its forms', () => {
         expect(match('gets things done', 'get *5 done', ['get'])).toBe('gets things done');
         expect(match('got it done', 'get *5 done')).toBe('got it done');

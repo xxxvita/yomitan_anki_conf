@@ -17,6 +17,7 @@
  */
 
 import {parseJson} from '../core/json.js';
+import {log} from '../core/log.js';
 import {DOMTextScanner} from '../dom/dom-text-scanner.js';
 
 /*
@@ -49,28 +50,48 @@ export function parseSenseCodes(value) {
 }
 
 /**
- * Коды слова, с которого начинается найденный текст.
+ * Первая непробельная буква диапазона.
  * ⚠️ Начало диапазона — граница слова, и оно часто стоит ПЕРЕД пробелом, то
  * есть в конце предыдущего слова (в плеере пробел лежит внутри его <span>).
  * Поэтому берётся первая непробельная буква, а не startContainer.
  * @param {Range} range
- * @returns {string[]}
+ * @returns {?{node: Text, offset: number}}
  */
-export function getSenseCodes(range) {
+function getFirstLetter(range) {
+    // Страница сменила строку, пока шёл поиск: слова под диапазоном уже нет.
+    if (range.collapsed) { return null; }
     const {startContainer, startOffset, endContainer, endOffset, commonAncestorContainer: root} = range;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     /** @type {?Node} */
-    let node = root.nodeType === Node.TEXT_NODE ? root : walker.nextNode();
+    let node = null;
+    if (startContainer.nodeType === Node.TEXT_NODE) {
+        walker.currentNode = startContainer;
+        node = startContainer;
+    } else {
+        node = walker.nextNode();
+    }
     for (; node !== null; node = walker.nextNode()) {
-        if (!range.intersectsNode(node)) { continue; }
+        const position = range.comparePoint(node, 0);
+        if (position > 0) { return null; }
+        if (position < 0 && node !== startContainer) { continue; }
         const text = node.nodeValue ?? '';
         const from = node === startContainer ? startOffset : 0;
         const to = node === endContainer ? endOffset : text.length;
-        if (text.slice(from, to).trim() === '') { continue; }
-        const element = node.parentElement?.closest(`[${SENSE_ATTRIBUTE}]`);
-        return parseSenseCodes(element?.getAttribute(SENSE_ATTRIBUTE));
+        const index = text.slice(from, to).search(/[^\s\u200B-\u200D\u2060\u00AD]/);
+        if (index < 0 || node.parentElement?.closest('script, style, noscript, template, [hidden]')) { continue; }
+        return {node: /** @type {Text} */ (node), offset: from + index};
     }
-    return [];
+    return null;
+}
+
+/**
+ * Коды из атрибута слова, с которого начинается найденный текст.
+ * @param {Range} range
+ * @returns {string[]}
+ */
+export function getSenseCodes(range) {
+    const element = getFirstLetter(range)?.node.parentElement?.closest(`[${SENSE_ATTRIBUTE}]`);
+    return parseSenseCodes(element?.getAttribute(SENSE_ATTRIBUTE));
 }
 
 /** Элемент со списком кодов для обычного текста страницы. */
@@ -86,8 +107,8 @@ const MIN_QUOTE_LENGTH = 8;
 
 /**
  * @typedef {object} SenseQuote
- * @property {string} before Буквы цитаты до слова.
- * @property {string} after Буквы цитаты от слова.
+ * @property {string} before Текст цитаты до слова, пробел в конце сохранён.
+ * @property {string} after Текст цитаты от слова.
  * @property {string[]} codes
  */
 
@@ -97,8 +118,18 @@ const MIN_QUOTE_LENGTH = 8;
  * @returns {string}
  */
 function normalizeQuote(text) {
-    const letters = text.toLowerCase().replace(/[\s\u200B-\u200D\u2060]+/g, '');
+    const letters = text.toLowerCase().replace(/[\u200B-\u200D\u2060\u00AD]+/g, '').replace(/\s+/g, ' ');
     return letters.replace(/[‘’]/g, '\'').replace(/[“”]/g, '"');
+}
+
+/**
+ * Стоит ли между двумя кусками граница слова.
+ * @param {string} left
+ * @param {string} right
+ * @returns {boolean}
+ */
+function isWordBoundary(left, right) {
+    return !/[\p{L}\p{N}]$/u.test(left) || !/^[\p{L}\p{N}]/u.test(right);
 }
 
 /**
@@ -125,10 +156,11 @@ export function parseSenseList(json) {
         if (typeof quote !== 'string' || quote.length > MAX_QUOTE_LENGTH) { continue; }
         if (typeof at !== 'number' || !Number.isInteger(at) || at < 0 || at >= quote.length) { continue; }
         if (!Array.isArray(codes)) { continue; }
-        const validCodes = parseSenseCodes(codes.join(' '));
-        const before = normalizeQuote(quote.slice(0, at));
-        const after = normalizeQuote(quote.slice(at));
-        if (validCodes.length === 0 || after === '' || before.length + after.length < MIN_QUOTE_LENGTH) { continue; }
+        const validCodes = parseSenseCodes(codes.slice(0, MAX_CODES).filter((code) => typeof code === 'string').join(' '));
+        const before = normalizeQuote(quote.slice(0, at)).trimStart();
+        const after = normalizeQuote(quote.slice(at)).trimEnd();
+        // `at` указывает на начало слова: не на пробел и не в середину.
+        if (validCodes.length === 0 || !/^[\p{L}\p{N}]/u.test(after) || !isWordBoundary(before, after) || before.length + after.length < MIN_QUOTE_LENGTH) { continue; }
         quotes.push({before, after, codes: validCodes});
     }
     return quotes;
@@ -146,16 +178,20 @@ export function findQuoteCodes(quotes, before, after) {
     const pageBefore = normalizeQuote(before);
     const pageAfter = normalizeQuote(after);
     let longest = 0;
-    /** @type {string[]} */
-    let codes = [];
+    /** @type {Set<string>} */
+    const codes = new Set();
     for (const quote of quotes) {
-        if (!pageBefore.endsWith(quote.before) || !pageAfter.startsWith(quote.after)) { continue; }
         const length = quote.before.length + quote.after.length;
-        if (length < longest) { continue; }
-        codes = length > longest ? quote.codes : [...codes, ...quote.codes];
+        if (length < longest || (length === longest && codes.size >= MAX_CODES)) { continue; }
+        if (!pageBefore.endsWith(quote.before) || !pageAfter.startsWith(quote.after)) { continue; }
+        // «run» из цитаты — не «running» на странице.
+        if (!isWordBoundary(pageBefore.slice(0, pageBefore.length - quote.before.length), quote.before + quote.after)) { continue; }
+        if (!isWordBoundary(quote.after, pageAfter.slice(quote.after.length))) { continue; }
+        if (length > longest) { codes.clear(); }
+        for (const code of quote.codes) { codes.add(code); }
         longest = length;
     }
-    return parseSenseCodes(codes.join(' '));
+    return [...codes].slice(0, MAX_CODES);
 }
 
 /**
@@ -169,20 +205,27 @@ export function getListedSenseCodes(range) {
     if (lists.length === 0) { return []; }
     const quotes = lists.flatMap((list) => parseSenseList(list.textContent ?? ''));
     if (quotes.length === 0) { return []; }
-    const {startContainer, startOffset} = range;
+    const first = getFirstLetter(range);
+    if (first === null) { return []; }
     // Запас вдвое: пробелы и переносы в цитату не входят.
     const length = MAX_QUOTE_LENGTH * 2;
-    const before = new DOMTextScanner(startContainer, startOffset).seek(-length).content;
-    const after = new DOMTextScanner(startContainer, startOffset).seek(length).content;
+    const before = new DOMTextScanner(first.node, first.offset).seek(-length).content;
+    const after = new DOMTextScanner(first.node, first.offset).seek(length).content;
     return findQuoteCodes(quotes, before, after);
 }
 
 /**
  * Коды слова из всех источников страницы. Метка на самом слове точнее списка.
+ * Карточка важнее подсказки: при любой ошибке кодов нет, а карточка открывается.
  * @param {Range} range
  * @returns {string[]}
  */
 export function getPageSenseCodes(range) {
-    const codes = getSenseCodes(range);
-    return codes.length > 0 ? codes : getListedSenseCodes(range);
+    try {
+        const codes = getSenseCodes(range);
+        return codes.length > 0 ? codes : getListedSenseCodes(range);
+    } catch (e) {
+        log.warn(e);
+        return [];
+    }
 }
