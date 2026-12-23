@@ -415,6 +415,7 @@ export const messagesRu = {
     'words.new': 'новое',
     'words.newCount': 'Новые слова · {count}',
     'words.newCountShort': 'Новые слова {count}',
+    'words.noneNew': 'Новых слов нет',
     'words.noneLeft': 'Новых слов в тексте не осталось.',
     'words.panelTitle': 'Отметьте знакомые слова',
     'words.regexTitle': 'Flibooster проверил слова по простым правилам',

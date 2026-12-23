@@ -139,7 +139,8 @@ export class DisplayMoreEntries {
         this._container.appendChild(this._line);
         // History restore («Назад») may already have made a folded entry current
         // (_focusEntry runs before contentUpdateComplete): then stay open.
-        this._setExpanded(this._isCurrentFolded());
+        // The page marked its meaning in a folded entry (display-sense-here.js): show it.
+        this._setExpanded(this._isCurrentFolded() || this._hiddenNodes.some((node) => node.querySelector('.fc-sense-here') !== null));
     }
 
     /** @returns {boolean} The current entry is one of the foldable ones. */

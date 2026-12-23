@@ -160,8 +160,9 @@ export class TestWordsController {
             return;
         }
         this._setBusy(true);
-        const previousLabel = this._triggerButton.textContent;
         this._triggerButton.textContent = translate('words.checking');
+        /** @type {{text: string, isError: boolean}} */
+        let outcome = {text: '', isError: false};
         try {
             const result = await this._display.application.api.lexiconAnalyzeText(text);
             this._lastNewWords = [...new Set(result.newWords)];
@@ -178,16 +179,19 @@ export class TestWordsController {
             this._lastWritten = [];
             ++this._analysisGeneration;
             this._updateCountButton(this._lastNewWords, result.source);
+            if (this._lastNewWords.length === 0) { outcome = {text: translate('words.noneNew'), isError: false}; }
             if (this._modalOverlay !== null) {
                 this._rebuildModalList();
             }
         } catch (e) {
             log.error(e);
             const status = this._readStatusCode(e);
-            this._flashTrigger(status === 503 ? translate('words.coreOff') : translate('words.failed'), true);
+            outcome = {text: status === 503 ? translate('words.coreOff') : translate('words.failed'), isError: true};
         } finally {
             this._setBusy(false);
-            this._triggerButton.textContent = previousLabel;
+            // The label comes back first, then the message: the other way round the label erased it.
+            this._triggerButton.textContent = this._triggerLabel;
+            if (outcome.text.length > 0) { this._flashTrigger(outcome.text, outcome.isError); }
         }
     }
 

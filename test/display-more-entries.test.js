@@ -93,9 +93,10 @@ describe('DisplayMoreEntries — «Ещё N статей» (макет flib-stat
     /**
      * @param {string[]} terms
      * @param {number} [selectedIndex] Текущая статья в момент отрисовки (восстановление истории).
+     * @param {(nodes: HTMLElement[]) => void} [beforeComplete] Что другие модули успели сделать со статьями.
      * @returns {{display: FakeDisplay, nodes: HTMLElement[]}}
      */
-    const render = (terms, selectedIndex = 0) => {
+    const render = (terms, selectedIndex = 0, beforeComplete = () => {}) => {
         const nodes = terms.map(() => {
             const node = document.createElement('div');
             node.className = 'entry';
@@ -105,6 +106,7 @@ describe('DisplayMoreEntries — «Ещё N статей» (макет flib-stat
         const display = new FakeDisplay(terms.map((t) => termEntry(t)), nodes);
         display.selectedIndex = selectedIndex;
         new DisplayMoreEntries(/** @type {*} */ (display), container).prepare();
+        beforeComplete(nodes);
         display.trigger('contentUpdateComplete', {type: 'terms'});
         return {display, nodes};
     };
@@ -142,6 +144,16 @@ describe('DisplayMoreEntries — «Ещё N статей» (макет flib-stat
         const {nodes} = render(['google', 'google']);
         expect(more()).toBeNull();
         expect(nodes.some((n) => n.hidden)).toBe(false);
+    });
+
+    test('помеченное страницей значение в сворачиваемой статье: группа раскрыта сразу', () => {
+        const {nodes} = render(['call it a day', 'call it', 'call'], 0, (list) => {
+            const mark = document.createElement('li');
+            mark.className = 'fc-sense-here';
+            list[2].appendChild(mark);
+        });
+        expect(nodes.map((n) => n.hidden)).toStrictEqual([false, false, false]);
+        expect(moreButton().textContent).toContain('Свернуть');
     });
 
     test('новая выдача: строка от прошлой убрана', () => {

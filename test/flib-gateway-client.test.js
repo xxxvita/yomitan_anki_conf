@@ -1698,7 +1698,7 @@ describe('getKeyAccess', () => {
 describe('contributeSubtitles (POST /v1/youtube/subtitles/contribute)', () => {
     const cues = [{seg_index: 3, from_ms: 1000, to_ms: 2500, ru: 'Раз.'}, {seg_index: 7, from_ms: 4000, to_ms: 5250, ru: 'Два.'}];
 
-    test('the body: video_id, lang en, each cue with en "" and its ru, integer ms and seg_index; no source, no model; the key in Bearer', async () => {
+    test('the body: video_id, lang en, each cue with en "" and its ru, integer ms and seg_index; source ai_translate with the model; the key in Bearer', async () => {
         const {fetch, calls} = makeFetch({'POST /v1/youtube/subtitles/contribute': () => json({run_id: 'r1', status: 'approved', lines: 2}, 202)});
         await makeClient(fetch).contributeSubtitles('dQw4w9WgXcQ', cues);
         expect(calls).toHaveLength(1);
@@ -1708,6 +1708,8 @@ describe('contributeSubtitles (POST /v1/youtube/subtitles/contribute)', () => {
         expect(parseJson(/** @type {string} */ (calls[0].body))).toEqual({
             video_id: 'dQw4w9WgXcQ',
             lang: 'en',
+            source: 'ai_translate',
+            model: 'gpt-4o-mini',
             cues: [{seg_index: 3, from_ms: 1000, to_ms: 2500, en: '', ru: 'Раз.'}, {seg_index: 7, from_ms: 4000, to_ms: 5250, en: '', ru: 'Два.'}],
         });
     });

@@ -22,7 +22,7 @@ import {ExtensionError} from '../core/extension-error.js';
 import {parseJson} from '../core/json.js';
 import {ttsText} from '../data/flib-enrich.js';
 import {parseKeyAccess} from '../data/flib-key-access.js';
-import {buildPosRequestBody, buildPosTranslateRequestBody, buildTranslateRequestBody, parsePosAnswer, parsePosTranslateAnswer, parseTranslateAnswer} from '../data/flib-pos.js';
+import {FLIB_POS_MODEL, buildPosRequestBody, buildPosTranslateRequestBody, buildTranslateRequestBody, parsePosAnswer, parsePosTranslateAnswer, parseTranslateAnswer} from '../data/flib-pos.js';
 import {isLocalGatewayHost, normalizeFlibPersonalKey, resolveFlibGatewayBase} from '../data/flib-service-config.js';
 import {capCodePoints} from '../data/string-util.js';
 
@@ -998,7 +998,8 @@ export class FlibGatewayClient {
      * Вклад перевода в общую базу субтитров (POST /v1/youtube/subtitles/contribute): русские строки к EN-дорожке
      * видео. `en` всегда пустой: шлюз выбирает EN и RU раздельно, пустой EN в выборе EN не участвует, а RU
      * прикрепляется к EN-реплике, с которой больше всего пересекается по времени. Поэтому тайминги — те самые,
-     * что у реплик EN-дорожки. `source` и `model` не отправляются. Тело ответа (202) не читается: дальше
+     * что у реплик EN-дорожки. `source: 'ai_translate'` — перевод GPT, как у вклада сайта: шлюз ставит его ниже
+     * человеческого перевода и может убрать разом. Без `source` шлюз счёл бы строки источником рангом выше. Тело ответа (202) не читается: дальше
      * никому не нужно.
      * @param {string} videoId
      * @param {Array<{seg_index: number, from_ms: number, to_ms: number, ru: string}>} cues
@@ -1015,6 +1016,8 @@ export class FlibGatewayClient {
         const body = {
             video_id: videoId,
             lang: 'en',
+            source: 'ai_translate',
+            model: FLIB_POS_MODEL,
             cues: cues.map((c) => ({seg_index: c.seg_index, from_ms: c.from_ms, to_ms: c.to_ms, en: '', ru: c.ru})),
         };
         const {response} = await this._send('POST', '/v1/youtube/subtitles/contribute', {body, signal});

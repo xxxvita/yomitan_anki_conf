@@ -415,6 +415,7 @@ export const messagesEn = {
     'words.new': 'new',
     'words.newCount': 'New words · {count}',
     'words.newCountShort': 'New words {count}',
+    'words.noneNew': 'No new words',
     'words.noneLeft': 'No new words are left in the text.',
     'words.panelTitle': 'Mark the words you know',
     'words.regexTitle': 'Flibooster checked the words by simple rules',
