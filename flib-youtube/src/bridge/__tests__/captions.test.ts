@@ -126,7 +126,7 @@ describe('createCaptionReader', () => {
         const el = document.createElement('div');
         el.id = 'movie_player';
         el.classList.toggle('ad-showing', ad);
-        const p = {state, videoId: ID, responseId: ID};
+        const p = {state, videoId: ID, responseId: ID, current: true};
         let n = 0;
         const log: string[] = [];
         Object.assign(el, {
@@ -145,7 +145,7 @@ describe('createCaptionReader', () => {
         const fetched = vi.fn(async (_url: string) => new Response(bodies[Math.min(fetched.mock.calls.length, bodies.length) - 1] ?? ''));
         window.fetch = fetched as unknown as typeof fetch;
         const onBeforeLoad = vi.fn();
-        reader = createCaptionReader(window, {getPlayer: () => document.getElementById('movie_player'), onBeforeLoad});
+        reader = createCaptionReader(window, {getPlayer: () => document.getElementById('movie_player'), onBeforeLoad, isCurrent: () => p.current});
         return {el, p, log, fetched, onBeforeLoad, read: () => { reader?.read(ID, (r) => { results.push(r); }); }};
     }
     const pass = async (ms: number) => { await vi.advanceTimersByTimeAsync(ms); };
@@ -217,6 +217,28 @@ describe('createCaptionReader', () => {
         await pass(300);
         expect(lines()).toEqual(['no_english']);
         expect(none.log).toEqual([]);
+    });
+    it('a request that hangs does not hold the read; the tab closing or another video ends it, the choice is back', async () => {
+        const hang = () => { window.fetch = vi.fn(async () => await new Promise<Response>(() => {})) as unknown as typeof fetch; };
+        const clean = () => [reader?.busy(), document.getElementById('flib-yt-hide-captions'), localStorage.getItem('yt-player-caption-persistence'), localStorage.getItem('yt-player-caption-sticky-language')];
+        const t = setup();
+        hang();
+        t.read();
+        await pass(16000);
+        expect(lines()).toEqual(['empty']);
+        expect(clean()).toEqual([false, null, 'no', null]);
+        t.read();
+        await pass(2000);
+        expect(reader?.busy()).toBe(true);
+        window.dispatchEvent(new Event('pagehide'));
+        expect(clean()).toEqual([false, null, 'no', null]);
+        results = [];
+        t.read();
+        await pass(2000);
+        t.p.current = false;
+        await pass(300);
+        expect(lines()).toEqual(['empty']);
+        expect(clean()).toEqual([false, null, 'no', null]);
     });
     it('cancel() while the text is on its way: no answer, the player is left alone', async () => {
         const t = setup();

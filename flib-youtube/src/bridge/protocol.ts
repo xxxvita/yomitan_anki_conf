@@ -181,9 +181,9 @@ export function parseCaptionsAnswer(x: unknown): CaptionsAnswer | null {
     if (result.ok === false) {
         return result.reason === 'no_english' || result.reason === 'empty' ? {videoId, requestId, result: {ok: false, reason: result.reason}} : null;
     }
-    if (result.ok !== true || typeof result.asr !== 'boolean' || !Array.isArray(result.cues) || result.cues.length > MAX_CAPTION_LINES) { return null; }
+    if (result.ok !== true || typeof result.asr !== 'boolean' || !Array.isArray(result.cues)) { return null; }
     const cues: CaptionLine[] = [];
-    for (const c of result.cues) {
+    for (const c of result.cues.slice(0, MAX_CAPTION_LINES)) {
         if (!isRec(c) || !isValidSeconds(c.start) || !isValidSeconds(c.end) || c.end <= c.start || typeof c.text !== 'string') { return null; }
         cues.push({start: c.start, end: c.end, text: c.text.slice(0, MAX_CAPTION_TEXT)});
     }

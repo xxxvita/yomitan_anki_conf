@@ -347,6 +347,51 @@ describe('page-world bridge', () => {
         expect(mp.api.loadModule).toHaveBeenCalledWith('captions');
     });
 
+    describe('reading the captions of the player', () => {
+        /** A player with an English track that never gets its text; the viewer watches with Russian ones. */
+        const reading = () => {
+            history.replaceState(null, '', '/watch?v=vid1');
+            const mp = makeMoviePlayer({captionsOn: true});
+            const setOption = vi.fn();
+            Object.assign(mp.el, {
+                setOption,
+                getOption: vi.fn(() => (mp.p.captionsOn ? {languageCode: 'ru', kind: ''} : {})),
+                getPlayerResponse: () => ({videoDetails: {videoId: 'vid1'}, captions: {playerCaptionsTracklistRenderer: {captionTracks: [{languageCode: 'en'}]}}}),
+            });
+            document.body.appendChild(mp.el);
+            start();
+            return {mp, setOption};
+        };
+        it('the adapter\'s unload does not turn our track off; hiding the panel ends the read and puts the viewer\'s track back', () => {
+            const {mp, setOption} = reading();
+            command({name: 'readCaptions', videoId: 'vid1', requestId: 1});
+            vi.advanceTimersByTime(2000);
+            expect(setOption).toHaveBeenLastCalledWith('captions', 'track', {languageCode: 'en'});
+            command({name: 'unloadModule', module: 'captions'});
+            expect(mp.api.unloadModule).not.toHaveBeenCalled();
+            command({name: 'restoreCaptions'});
+            expect(mp.api.unloadModule).toHaveBeenCalledTimes(1);
+            expect(setOption).toHaveBeenLastCalledWith('captions', 'track', {languageCode: 'ru', kind: ''});
+            vi.advanceTimersByTime(20000);
+            expect(posted.filter((m) => m.kind === 'captions')).toEqual([]);
+        });
+        it('without a read the player\'s track is never chosen by us', () => {
+            const {mp, setOption} = reading();
+            command({name: 'unloadModule', module: 'captions'});
+            command({name: 'restoreCaptions'});
+            expect(mp.api.loadModule).toHaveBeenCalledTimes(1);
+            expect(setOption).not.toHaveBeenCalled();
+        });
+        it('a bridge injected again takes over the viewer\'s track', () => {
+            const {setOption} = reading();
+            command({name: 'readCaptions', videoId: 'vid1', requestId: 1});
+            vi.advanceTimersByTime(2000);
+            stop = startBridge(window).stop;
+            command({name: 'restoreCaptions'});
+            expect(setOption).toHaveBeenLastCalledWith('captions', 'track', {languageCode: 'ru', kind: ''});
+        });
+    });
+
     it('volume and speed changed in the YouTube interface reach the next snapshot (Review Focus 3)', () => {
         const mp = makeMoviePlayer();
         document.body.appendChild(mp.el);

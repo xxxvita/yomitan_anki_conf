@@ -46,7 +46,7 @@ import {
     type Snapshot,
     type YtPlayerEvent,
 } from './protocol';
-import {createCaptionReader} from './captions';
+import {createCaptionChoice, createCaptionReader} from './captions';
 
 declare const __FLIB_YT_BRIDGE_AUTOSTART__: boolean | undefined;
 
@@ -120,20 +120,20 @@ function captionTrackOf(p: PagePlayer): Record<string, unknown> | null {
 export type BridgeHandle = {stop(): void};
 
 /** What a bridge hands over to the one that replaces it. */
-type BridgeState = {subscribed: boolean, captionsWereOn: boolean, userTrack: Record<string, unknown> | null};
+type BridgeState = {subscribed: boolean, captionsWereOn: boolean, userTrack: Record<string, unknown> | null, trackChanged: boolean};
 /** The handle on window. A page script can put anything there: every use is guarded. */
 type InstalledHandle = BridgeHandle & {state(): BridgeState};
 
 /** Stops the bridge running in `win`, if any, and returns its state. */
 function takeOver(win: Window): BridgeState {
-    const fallback: BridgeState = {subscribed: false, captionsWereOn: false, userTrack: null};
+    const fallback: BridgeState = {subscribed: false, captionsWereOn: false, userTrack: null, trackChanged: false};
     try {
         const prev = (win as unknown as Record<string, unknown>)[HANDLE_KEY] as Partial<InstalledHandle> | undefined;
         if (typeof prev !== 'object' || prev === null) { return fallback; }
         let state = fallback;
         if (typeof prev.state === 'function') {
             const s = prev.state();
-            state = {subscribed: s?.subscribed === true, captionsWereOn: s?.captionsWereOn === true, userTrack: typeof s?.userTrack === 'object' ? s.userTrack : null};
+            state = {subscribed: s?.subscribed === true, captionsWereOn: s?.captionsWereOn === true, userTrack: typeof s?.userTrack === 'object' ? s.userTrack : null, trackChanged: s?.trackChanged === true};
         }
         if (typeof prev.stop === 'function') { prev.stop(); }
         return state;
@@ -155,6 +155,8 @@ export function startBridge(win: Window): BridgeHandle {
     let captionsWereOn = inherited.captionsWereOn;
     /** The viewer's own track: reading ours changes the player's choice, restoreCaptions puts it back. */
     let userTrack = inherited.userTrack;
+    /** The reader has chosen its own track since the last restore. */
+    let trackChanged = inherited.trackChanged;
     const noteCaptions = (el: PagePlayer) => {
         if (!captionsAreOn(el)) { return; }
         captionsWereOn = true;
@@ -275,7 +277,9 @@ export function startBridge(win: Window): BridgeHandle {
         onBeforeLoad: () => {
             const el = findPlayer();
             if (el !== null) { noteCaptions(el); }
+            trackChanged = true;
         },
+        isCurrent: (videoId) => new URLSearchParams(win.location.search).get('v') === videoId,
     });
 
     const execute = (c: Command) => {
@@ -315,10 +319,16 @@ export function startBridge(win: Window): BridgeHandle {
                 reader.cancel();
                 if (captionsWereOn) {
                     call(el, 'loadModule', 'captions');
-                    if (userTrack !== null) { call(el, 'setOption', 'captions', 'track', userTrack); }
+                    if (trackChanged && userTrack !== null) {
+                        const choice = createCaptionChoice(win);
+                        choice.keep();
+                        call(el, 'setOption', 'captions', 'track', userTrack);
+                        choice.putBack();
+                    }
                 }
                 captionsWereOn = false;
                 userTrack = null;
+                trackChanged = false;
                 break;
         }
         postNow();
@@ -342,7 +352,7 @@ export function startBridge(win: Window): BridgeHandle {
                 if (own[HANDLE_KEY] === handle) { delete own[HANDLE_KEY]; }
             } catch { /* a page script made it read-only */ }
         },
-        state: () => ({subscribed: active, captionsWereOn, userTrack}),
+        state: () => ({subscribed: active, captionsWereOn, userTrack, trackChanged}),
     };
     try {
         Object.defineProperty(win, HANDLE_KEY, {value: handle, configurable: true, enumerable: false, writable: false});

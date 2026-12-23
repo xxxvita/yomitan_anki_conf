@@ -48,8 +48,8 @@ const RETOGGLE_MS = 4000;
 const SETTLE_MS = 1500;
 /** Counted only while the video can load captions (started, no ad). */
 const GIVE_UP_MS = 15000;
-/** States in which the player has started the video: PLAYING, PAUSED, BUFFERING. */
-const STARTED = new Set([1, 2, 3]);
+/** States in which the player has started the video: ENDED, PLAYING, PAUSED, BUFFERING. */
+const STARTED = new Set([0, 1, 2, 3]);
 /** YouTube's memory of the viewer's caption choice; our track must not change it for the next videos. */
 const CHOICE_KEYS = ['yt-player-caption-sticky-language', 'yt-player-caption-persistence'];
 const HIDE_ID = 'flib-yt-hide-captions';
@@ -109,6 +109,25 @@ export function parseJson3(body: string): CaptionLine[] {
     return lines;
 }
 
+export type CaptionChoice = {keep(): void, putBack(): void};
+
+/** Keeps the viewer's stored caption choice over a change of the player's track by us. */
+export function createCaptionChoice(win: Window): CaptionChoice {
+    let kept: Array<[string, string | null]> = [];
+    return {
+        keep: () => {
+            try { kept = CHOICE_KEYS.map((key) => [key, win.localStorage.getItem(key)]); } catch { kept = []; }
+        },
+        putBack: () => {
+            try {
+                for (const [key, value] of kept) {
+                    if (value === null) { win.localStorage.removeItem(key); } else { win.localStorage.setItem(key, value); }
+                }
+            } catch { /* no storage */ }
+        },
+    };
+}
+
 export type CaptionReader = {
     /** Reads once; a new read or cancel() drops the previous one without an answer. */
     read(videoId: string, done: (result: CaptionsResult) => void): void,
@@ -121,9 +140,11 @@ type Deps = {
     getPlayer: () => HTMLElement | null,
     /** Called before our track is turned on: remembers whether YouTube's captions were on. */
     onBeforeLoad: () => void,
+    /** The page is still at this video (its address changes before the player does). */
+    isCurrent: (videoId: string) => boolean,
 };
 
-export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad}: Deps): CaptionReader {
+export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad, isCurrent}: Deps): CaptionReader {
     /** Ends the running read: timers, observer, our track. */
     let end: (() => void) | null = null;
     let loaded = false;
@@ -138,18 +159,7 @@ export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad}: Deps
     };
     const player = () => getPlayer() as CaptionPlayer | null;
 
-    let choice: Array<[string, string | null]> = [];
-    const keepChoice = () => {
-        try { choice = CHOICE_KEYS.map((key) => [key, win.localStorage.getItem(key)]); } catch { choice = []; }
-    };
-    const putChoiceBack = () => {
-        try {
-            for (const [key, value] of choice) {
-                if (value === null) { win.localStorage.removeItem(key); } else { win.localStorage.setItem(key, value); }
-            }
-        } catch { /* no storage */ }
-        choice = [];
-    };
+    const choice = createCaptionChoice(win);
 
     /** While our track is on, YouTube would draw it over the video. */
     const hideCaptions = (hidden: boolean) => {
@@ -171,6 +181,7 @@ export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad}: Deps
         let eligibleMs = 0;
         let sinceToggle = 0;
         let fetching = false;
+        const abort = new AbortController();
         const seen = new Set<string>();
         const urls: string[] = [];
         const collect = (name: string) => {
@@ -183,12 +194,14 @@ export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad}: Deps
             ended = true;
             end = null;
             win.clearInterval(timer);
+            win.removeEventListener('pagehide', stop);
+            abort.abort();
             observer?.disconnect();
             if (loaded) {
                 loaded = false;
                 invoke(player(), 'unloadModule', 'captions');
                 hideCaptions(false);
-                putChoiceBack();
+                choice.putBack();
             }
         };
         const finish = (result: CaptionsResult) => {
@@ -202,6 +215,8 @@ export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad}: Deps
             sinceToggle = 0;
             invoke(p, 'loadModule', 'captions');
             invoke(p, 'setOption', 'captions', 'track', track.kind === 'asr' ? {languageCode: track.languageCode, kind: 'asr'} : {languageCode: track.languageCode});
+            // At once, for other tabs; and again at the end, since the player also writes it later.
+            choice.putBack();
         };
         const fetchText = async (url: string) => {
             fetching = true;
@@ -209,13 +224,15 @@ export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad}: Deps
             try {
                 const u = new URL(url);
                 u.searchParams.set('fmt', 'json3');
-                const response = await win.fetch(u.href, {credentials: 'include'});
+                const response = await win.fetch(u.href, {credentials: 'include', signal: abort.signal});
                 if (response.ok) { cues = parseJson3(await response.text()); }
             } catch { /* counted as an empty answer */ }
             fetching = false;
             if (cues.length > 0) { finish({ok: true, asr: track?.kind === 'asr', cues}); }
         };
         const tick = () => {
+            // Gone to another video: our track must not meet it, or it passes for the viewer's choice.
+            if (loaded && !isCurrent(videoId)) { finish({ok: false, reason: 'empty'}); return; }
             const p = player();
             if (p === null || p.classList.contains('ad-showing')) { return; }
             const data = invoke(p, 'getVideoData');
@@ -233,13 +250,15 @@ export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad}: Deps
             }
             if (track !== null && !loaded && eligibleMs >= SETTLE_MS) {
                 onBeforeLoad();
-                keepChoice();
+                choice.keep();
                 loaded = true;
                 hideCaptions(true);
                 turnOn();
             }
             eligibleMs += POLL_MS;
             sinceToggle += POLL_MS;
+            // Before the check of the running request: one that hangs must not hold the read.
+            if (eligibleMs >= GIVE_UP_MS) { finish({ok: false, reason: 'empty'}); return; }
             if (fetching) { return; }
             if (track !== null) {
                 const wanted = track;
@@ -249,7 +268,6 @@ export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad}: Deps
                     if (isTrackRequest(url, videoId, wanted)) { void fetchText(url); return; }
                 }
             }
-            if (eligibleMs >= GIVE_UP_MS) { finish({ok: false, reason: 'empty'}); return; }
             if (loaded && sinceToggle >= RETOGGLE_MS) {
                 invoke(p, 'unloadModule', 'captions');
                 turnOn();
@@ -262,6 +280,7 @@ export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad}: Deps
             observer.observe({type: 'resource', buffered: true});
         } catch { /* no observer: the read ends as empty */ }
         const timer = win.setInterval(tick, POLL_MS);
+        win.addEventListener('pagehide', stop);
         end = stop;
         tick();
     };

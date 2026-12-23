@@ -91,6 +91,25 @@ describe('createPlayerCaptions', () => {
         expect(JSON.parse((await second).body).video_id).toBe('vidBBBBBBBB');
         expect(t.commands.map((c) => c.name)).toEqual(['readCaptions', 'cancelCaptions', 'readCaptions']);
     });
+    it('a late answer to an earlier request for the same video joins the running read', async () => {
+        const t = setup();
+        const first = t.captions.fill(request(), answer(404));
+        const second = t.captions.fill(request(), answer(404));
+        t.reply(good);
+        expect([(await first).status, (await second).status]).toEqual([200, 200]);
+        expect(t.commands).toHaveLength(1);
+    });
+    it('after a failed read the retries of a 503 do not ask the player again, until the panel is mounted anew', async () => {
+        const t = setup();
+        const filled = t.captions.fill(request(), answer(503));
+        t.reply({ok: false, reason: 'empty'});
+        await filled;
+        expect((await t.captions.fill(request(), answer(503))).status).toBe(503);
+        expect(t.commands).toHaveLength(1);
+        t.captions.cancel();
+        void t.captions.fill(request(), answer(503));
+        expect(t.commands).toHaveLength(2);
+    });
     it('cancel() and dispose() free the waiting request', async () => {
         const t = setup();
         const none = answer(404);

@@ -74,26 +74,33 @@ function toAnswer(videoId: string, lines: CaptionLine[]): ProxyResponse {
  */
 export function createPlayerCaptions(bridge: BridgeClient, isOpen: (videoId: string) => boolean): PlayerCaptions {
     let nextId = 0;
-    let running: {id: number, videoId: string, settle: (lines: CaptionLine[] | null) => void} | null = null;
+    let running: {id: number, videoId: string, lines: Promise<CaptionLine[] | null>, settle: (lines: CaptionLine[] | null) => void} | null = null;
+    /** Nothing came from the player for this video: the copy's retries of a 503 do not toggle its track again. */
+    let failed: string | null = null;
     const fromPlayer = new Set<string>();
     const unsubscribe = bridge.onCaptions?.(({requestId, videoId, result}) => {
         if (running === null || running.id !== requestId || running.videoId !== videoId) { return; }
+        if (!result.ok) { failed = videoId; }
         running.settle(result.ok ? result.cues : null);
     });
 
     const cancel = () => {
+        failed = null;
         if (running === null) { return; }
         bridge.command({name: 'cancelCaptions'});
         running.settle(null);
     };
 
     const read = async (videoId: string): Promise<CaptionLine[] | null> => {
+        // A late answer to an earlier request for the same video joins the read, it does not restart it.
+        if (running !== null && running.videoId === videoId) { return await running.lines; }
         cancel();
-        return await new Promise((resolve) => {
-            const id = ++nextId;
-            running = {id, videoId, settle: (lines) => { running = null; resolve(lines); }};
-            bridge.command({name: 'readCaptions', videoId, requestId: id});
-        });
+        const id = ++nextId;
+        let resolve: (lines: CaptionLine[] | null) => void = () => {};
+        const lines = new Promise<CaptionLine[] | null>((r) => { resolve = r; });
+        running = {id, videoId, lines, settle: (value) => { running = null; resolve(value); }};
+        bridge.command({name: 'readCaptions', videoId, requestId: id});
+        return await lines;
     };
 
     return {
@@ -104,7 +111,7 @@ export function createPlayerCaptions(bridge: BridgeClient, isOpen: (videoId: str
                 fromPlayer.delete(videoId);
                 return answer;
             }
-            if (unsubscribe === undefined || !isOpen(videoId)) { return answer; }
+            if (unsubscribe === undefined || !isOpen(videoId) || failed === videoId) { return answer; }
             const lines = await read(videoId);
             if (lines === null || lines.length === 0) { return answer; }
             fromPlayer.add(videoId);
