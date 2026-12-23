@@ -16,10 +16,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import {parseJson} from '../core/json.js';
+import {DOMTextScanner} from '../dom/dom-text-scanner.js';
+
 /*
  * Постоянный код значения из нашего словаря: `f<выражение>.<значение>`,
- * например f1011.2. Страница с субтитрами ставит его на слово в атрибуте
- * data-flib-sense, статья словаря — у значения (data-sc-sense).
+ * например f1011.2. В статье словаря он стоит у значения (data-sc-sense).
+ * На странице код слова берётся из двух мест, и текст может быть любым —
+ * субтитры, описание под роликом, статья:
+ *   1. атрибут data-flib-sense на слове;
+ *   2. список: <script type="application/json" data-flib-senses>
+ *      {"items": [{"quote": "you match her energy", "at": 4, "codes": ["f3012.1"]}]}
+ *      `at` — с какой буквы цитаты начинается слово. Нужен там, где слова не
+ *      обёрнуты в элементы. Страница читается только вокруг найденного слова.
  * ⚠️ Код — строка: f1011.10 и f1011.1 разные.
  * `f<выражение>.0` — «слова стоят рядом, но это не выражение».
  */
@@ -62,4 +71,118 @@ export function getSenseCodes(range) {
         return parseSenseCodes(element?.getAttribute(SENSE_ATTRIBUTE));
     }
     return [];
+}
+
+/** Элемент со списком кодов для обычного текста страницы. */
+export const SENSE_LIST_SELECTOR = 'script[type="application/json"][data-flib-senses]';
+
+/** Страница чужая: объём списка и цитаты ограничен. */
+const MAX_LISTS = 10;
+const MAX_LIST_LENGTH = 1_000_000;
+const MAX_ITEMS = 5000;
+const MAX_QUOTE_LENGTH = 300;
+/** Короче этого цитата не отличает одно место от другого. */
+const MIN_QUOTE_LENGTH = 8;
+
+/**
+ * @typedef {object} SenseQuote
+ * @property {string} before Буквы цитаты до слова.
+ * @property {string} after Буквы цитаты от слова.
+ * @property {string[]} codes
+ */
+
+/**
+ * Перенос строки, лишний пробел и вид апострофа не должны мешать узнать цитату.
+ * @param {string} text
+ * @returns {string}
+ */
+function normalizeQuote(text) {
+    const letters = text.toLowerCase().replace(/[\s\u200B-\u200D\u2060]+/g, '');
+    return letters.replace(/[‘’]/g, '\'').replace(/[“”]/g, '"');
+}
+
+/**
+ * @param {string} json
+ * @returns {SenseQuote[]} Только верные записи; битый список — пустой.
+ */
+export function parseSenseList(json) {
+    if (json.length > MAX_LIST_LENGTH) { return []; }
+    /** @type {unknown} */
+    let data;
+    try {
+        data = parseJson(json);
+    } catch (e) {
+        return [];
+    }
+    /** @type {unknown} */
+    const items = typeof data === 'object' && data !== null ? /** @type {{items?: unknown}} */ (data).items : null;
+    if (!Array.isArray(items)) { return []; }
+    /** @type {SenseQuote[]} */
+    const quotes = [];
+    for (const item of /** @type {unknown[]} */ (items.slice(0, MAX_ITEMS))) {
+        if (typeof item !== 'object' || item === null) { continue; }
+        const {quote, at, codes} = /** @type {{quote?: unknown, at?: unknown, codes?: unknown}} */ (item);
+        if (typeof quote !== 'string' || quote.length > MAX_QUOTE_LENGTH) { continue; }
+        if (typeof at !== 'number' || !Number.isInteger(at) || at < 0 || at >= quote.length) { continue; }
+        if (!Array.isArray(codes)) { continue; }
+        const validCodes = parseSenseCodes(codes.join(' '));
+        const before = normalizeQuote(quote.slice(0, at));
+        const after = normalizeQuote(quote.slice(at));
+        if (validCodes.length === 0 || after === '' || before.length + after.length < MIN_QUOTE_LENGTH) { continue; }
+        quotes.push({before, after, codes: validCodes});
+    }
+    return quotes;
+}
+
+/**
+ * Коды слова по тексту вокруг него. Цитаты разной длины могут подойти обе:
+ * верна самая длинная, а при равных длинах коды складываются.
+ * @param {SenseQuote[]} quotes
+ * @param {string} before Текст страницы до слова.
+ * @param {string} after Текст страницы от слова.
+ * @returns {string[]}
+ */
+export function findQuoteCodes(quotes, before, after) {
+    const pageBefore = normalizeQuote(before);
+    const pageAfter = normalizeQuote(after);
+    let longest = 0;
+    /** @type {string[]} */
+    let codes = [];
+    for (const quote of quotes) {
+        if (!pageBefore.endsWith(quote.before) || !pageAfter.startsWith(quote.after)) { continue; }
+        const length = quote.before.length + quote.after.length;
+        if (length < longest) { continue; }
+        codes = length > longest ? quote.codes : [...codes, ...quote.codes];
+        longest = length;
+    }
+    return parseSenseCodes(codes.join(' '));
+}
+
+/**
+ * Коды слова из списков страницы. Списки разбираются при каждом показе
+ * карточки: страница могла их сменить вместе с роликом.
+ * @param {Range} range
+ * @returns {string[]}
+ */
+export function getListedSenseCodes(range) {
+    const lists = [...document.querySelectorAll(SENSE_LIST_SELECTOR)].slice(0, MAX_LISTS);
+    if (lists.length === 0) { return []; }
+    const quotes = lists.flatMap((list) => parseSenseList(list.textContent ?? ''));
+    if (quotes.length === 0) { return []; }
+    const {startContainer, startOffset} = range;
+    // Запас вдвое: пробелы и переносы в цитату не входят.
+    const length = MAX_QUOTE_LENGTH * 2;
+    const before = new DOMTextScanner(startContainer, startOffset).seek(-length).content;
+    const after = new DOMTextScanner(startContainer, startOffset).seek(length).content;
+    return findQuoteCodes(quotes, before, after);
+}
+
+/**
+ * Коды слова из всех источников страницы. Метка на самом слове точнее списка.
+ * @param {Range} range
+ * @returns {string[]}
+ */
+export function getPageSenseCodes(range) {
+    const codes = getSenseCodes(range);
+    return codes.length > 0 ? codes : getListedSenseCodes(range);
 }

@@ -17,7 +17,7 @@
  */
 
 import {afterAll, beforeEach, describe, expect, test} from 'vitest';
-import {getSenseCodes, parseSenseCodes} from '../ext/js/data/flib-sense-code.js';
+import {findQuoteCodes, getPageSenseCodes, getSenseCodes, parseSenseCodes, parseSenseList} from '../ext/js/data/flib-sense-code.js';
 import {DisplaySenseHere, markSenseHere} from '../ext/js/display/display-sense-here.js';
 import {pairGlosses, wrapGlossItem} from '../ext/js/display/gloss-pairing.js';
 import {setupDomTest} from './fixtures/dom-test.js';
@@ -87,6 +87,58 @@ describe('flib-sense-code', () => {
         expect(codes(house, 5, tour, 4)).toStrictEqual([]);
         expect(codes(line, 1, line, 2)).toStrictEqual(['f1011.1']);
         expect(codes(a, 1, a, 2)).toStrictEqual([]);
+    });
+});
+
+describe('codes for ordinary text', () => {
+    const quote = 'I always match her energy';
+    const list = (/** @type {unknown[]} */ ...items) => JSON.stringify({items});
+
+    test.each([
+        ['not json', '{'],
+        ['no items', '{}'],
+        ['null', 'null'],
+        ['bad fields', list(null, 5, {quote: 5, at: 0, codes: ['f1011.1']}, {quote, at: -1, codes: ['f1011.1']}, {quote, at: 1.5, codes: ['f1011.1']}, {quote, at: 99, codes: ['f1011.1']}, {quote, at: 9}, {quote, at: 9, codes: ['x']})],
+        ['a quote too short to tell places apart', list({quote: 'go on', at: 0, codes: ['f1011.1']})],
+        ['a quote too long', list({quote: 'a'.repeat(301), at: 0, codes: ['f1011.1']})],
+    ])('parseSenseList refuses %s', (_, json) => { expect(parseSenseList(json)).toStrictEqual([]); });
+
+    test('the words around decide, not the word alone', () => {
+        const quotes = parseSenseList(list({quote, at: 9, codes: ['f3012.1']}, {quote: 'they match her energy', at: 5, codes: ['f3012.2']}));
+        expect(findQuoteCodes(quotes, 'Hi. I always ', 'match her energy, really')).toStrictEqual(['f3012.1']);
+        expect(findQuoteCodes(quotes, 'and they\n ', 'match  her\nenergy')).toStrictEqual(['f3012.2']);
+        expect(findQuoteCodes(quotes, 'You ', 'match her energy')).toStrictEqual([]);
+        expect(findQuoteCodes(quotes, 'I always match ', 'her energy')).toStrictEqual([]);
+    });
+
+    test('the longest quote wins, equal ones are joined', () => {
+        const quotes = parseSenseList(list({quote: 'match her energy', at: 0, codes: ['f3012.2']}, {quote, at: 9, codes: ['f3012.1']}, {quote, at: 9, codes: ['f4000.1']}));
+        expect(findQuoteCodes(quotes, 'I always ', 'match her energy')).toStrictEqual(['f3012.1', 'f4000.1']);
+    });
+
+    test('reads plain page text, also across elements; a label on the word is stronger', () => {
+        const script = document.createElement('script');
+        script.type = 'application/json';
+        script.dataset.flibSenses = '';
+        script.textContent = list({quote: 'you can’t match her energy', at: 10, codes: ['f3012.1']});
+        const p = document.createElement('p');
+        const link = document.createElement('a');
+        link.textContent = 'match her';
+        p.append('Description: you can\'t ', link, ' energy today');
+        document.body.append(script, p);
+        const text = /** @type {Text} */ (p.firstChild);
+        const range = document.createRange();
+        range.setStart(/** @type {Text} */ (link.firstChild), 0);
+        range.setEnd(/** @type {Text} */ (link.firstChild), 5);
+        expect(getPageSenseCodes(range)).toStrictEqual(['f3012.1']);
+        // The scan range may start at the space before the word.
+        range.setStart(text, text.data.length - 1);
+        expect(getPageSenseCodes(range)).toStrictEqual(['f3012.1']);
+        link.dataset.flibSense = 'f3012.2';
+        expect(getPageSenseCodes(range)).toStrictEqual(['f3012.2']);
+        delete link.dataset.flibSense;
+        script.remove();
+        expect(getPageSenseCodes(range)).toStrictEqual([]);
     });
 });
 

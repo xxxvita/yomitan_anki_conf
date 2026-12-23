@@ -20,7 +20,7 @@ import {parseSenseCodes} from '../data/flib-sense-code.js';
 import {translate} from '../i18n/ui-language.js';
 
 /*
- * Статья открывается на значении, в котором слово стоит в этом месте ролика.
+ * Статья открывается на значении, в котором слово стоит в этом месте страницы.
  * Код приходит от страницы (frontend.js → state.senseCodes), значения с кодами —
  * из нашего словаря.
  *
