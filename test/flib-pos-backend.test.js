@@ -318,7 +318,6 @@ describe('flibSentenceTranslationGet', () => {
         expect(/** @type {*} */ (context)._flibSentenceCachePromise).toBe(null);
     });
 });
-/* eslint-enable no-underscore-dangle, @typescript-eslint/unbound-method */
 
 const webTabPopup = /** @type {Sender} */ ({id: EXT_ID, url: `${EXT_BASE}popup.html`, tab: {id: 1, incognito: false, url: 'https://example.com/a'}, frameId: 2});
 const extTabPopup = /** @type {Sender} */ ({id: EXT_ID, url: `${EXT_BASE}popup.html`, tab: {id: 1, incognito: false, url: `${EXT_BASE}search.html`}, frameId: 2});
@@ -451,3 +450,50 @@ describe('flibSentenceTranslate', () => {
         expect(cache.put).not.toHaveBeenCalled();
     });
 });
+
+describe('flibSenseResolve', () => {
+    const body = {v: 1, expression: 'go on', segments: [['go on', 1]]};
+
+    /**
+     * @returns {{context: object, resolveSense: import('vitest').Mock, resolve: (params: object, sender: Sender) => Promise<*>, cancel: (sender: Sender) => void}}
+     */
+    const make = () => {
+        const {context} = makeContext();
+        // Ответ приходит только при обрыве: так видно, кого оборвали.
+        const resolveSense = vi.fn((_body, {signal}) => new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => { reject(new Error('aborted')); });
+        }));
+        Object.assign(context, {_flibGateway: {resolveSense}, _flibSenseRequests: new Map(), _getFlibJobOwner: Backend.prototype._getFlibJobOwner});
+        return {
+            context,
+            resolveSense,
+            resolve: async (params, sender) => await Backend.prototype._onApiFlibSenseResolve.call(/** @type {*} */ (context), /** @type {*} */ (params), sender),
+            cancel: (sender) => { void Backend.prototype._onApiFlibSenseCancel.call(/** @type {*} */ (context), void 0, sender); },
+        };
+    };
+
+    test('a web page cannot spend the key; a broken body does not leave the device', async () => {
+        const {resolveSense, resolve} = make();
+        await expect(resolve({body}, contentScript)).rejects.toMatchObject({message: 'flib_secret_forbidden'});
+        await expect(resolve({body: null}, popupPage)).rejects.toMatchObject({message: 'flib_bad_request'});
+        await expect(resolve({body: {}}, popupPage)).rejects.toMatchObject({message: 'flib_bad_request'});
+        expect(resolveSense).not.toHaveBeenCalled();
+    });
+    test('a new request or a cancel stops the earlier one of the same card only', async () => {
+        const {context, resolveSense, resolve, cancel} = make();
+        const other = /** @type {Sender} */ ({...popupPage, frameId: 7});
+        const first = resolve({body}, popupPage);
+        const foreign = resolve({body}, other);
+        const second = resolve({body}, popupPage);
+        await expect(first).rejects.toThrow('aborted');
+        cancel(popupPage);
+        await expect(second).rejects.toThrow('aborted');
+        cancel(popupPage);
+        expect(resolveSense.mock.calls.map(([, {signal}]) => signal.aborted)).toStrictEqual([true, false, true]);
+        cancel(other);
+        await expect(foreign).rejects.toThrow('aborted');
+        expect(/** @type {{_flibSenseRequests: Map<string, unknown>}} */ (context)._flibSenseRequests.size).toBe(0);
+    });
+});
+
+/* eslint-enable no-underscore-dangle, @typescript-eslint/unbound-method */

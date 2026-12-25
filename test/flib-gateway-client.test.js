@@ -920,6 +920,24 @@ describe('detectPartOfSpeechWithTranslation', () => {
     });
 });
 
+describe('resolveSense (POST /v1/sense/resolve)', () => {
+    const ROUTE = 'POST /v1/sense/resolve';
+    /** @type {import('flib-gateway').SenseRequest} */
+    const request = {v: 1, expression: 'go on', segments: [['We ', 0], ['go on', 1]]};
+
+    test('the body goes as it is, the answer is parsed', async () => {
+        const {fetch, calls} = makeFetch({[ROUTE]: () => json({v: 1, status: 'sense', codes: ['f4346.1'], confidence: 96, level: 'sure'})});
+        expect(await makeClient(fetch).resolveSense(request)).toStrictEqual({status: 'sense', codes: ['f4346.1'], confidence: 96, level: 'sure'});
+        expect(calls).toHaveLength(1);
+        expect(parseJson(String(calls[0].body))).toStrictEqual(request);
+    });
+    test.each([[404, 'flib_http_error'], [429, 'flib_rate_limited'], [503, 'flib_service_unavailable'], [401, 'flib_key_invalid']])('%i is an error without a retry', async (status, code) => {
+        const {fetch, calls} = makeFetch({[ROUTE]: () => new Response('no', {status})});
+        expect((await catchCode(() => makeClient(fetch).resolveSense(request))).code).toBe(code);
+        expect(calls).toHaveLength(1);
+    });
+});
+
 describe('translateSentence', () => {
     const ROUTE = 'POST /v1/openai/chat/completions';
     /**

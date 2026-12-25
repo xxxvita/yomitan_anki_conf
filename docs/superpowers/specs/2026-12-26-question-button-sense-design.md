@@ -1,6 +1,6 @@
 # «?» button: translation from GPT, meaning from Tolmach
 
-Status: DRAFT for the owner and the labelling session, 2026-12-26. No code yet.
+Status: agreed with the labelling session and the gateway session, 2026-12-26; extension side written on `feat/youtube-stream-captions`. The only source of truth for the request and the answer.
 Tolmach = our own model that picks a dictionary meaning for a place in a text. Its server side: `~/Work/flibooster-product/senses/live-sense/DESIGN.md`.
 
 ## 0. Owner decisions (2026-12-26)
@@ -30,13 +30,12 @@ Rejected: the client sends the meanings of the open article. Measured by the lab
 
 ## 2. Request `POST /v1/sense/resolve`
 
-`Authorization: Bearer <key>`, JSON, at most 4 KB:
+`Authorization: Bearer <key>`, JSON, at most 4096 BYTES of UTF-8 for the whole body (the client measures and shortens the text around first):
 
 ```json
 {
   "v": 1,
   "expression": "hook up with",
-  "pos": "v",
   "segments": [
     ["So I can ", 0],
     ["hook", 1],
@@ -48,7 +47,6 @@ Rejected: the client sends the meanings of the open article. Measured by the lab
 ```
 
 - `expression`: headword of the selected article, as in the dictionary. The server compares normalized forms (case, `one's` / `someone's` / `your`, `?` and `!`).
-- `pos`: the article's part of speech, optional. Reader: the server drops codes of another part of speech.
 - `segments`: the text cut into pieces; 1 = words of the expression. Joined, they are the plain text. No brackets to escape and no offsets, whose unit (bytes, UTF-16, code points) would differ between JS and Go. The server turns them into the form the model was trained on.
 - Text = the sentence + up to 200 characters on each side, cut at whole words. If the sentence alone is longer than 600 characters, 300 on each side of the expression.
 - Not sent: page address, title, video id, anything about the user except the key.
@@ -76,7 +74,9 @@ Rejected: the client sends the meanings of the open article. Measured by the lab
 - `confidence` 0–100. Reader: the tooltip of the label, «Толмач уверен на 96 %».
 - `codes`: 1–4, active codes only (a closed code is resolved through `into` on the server). The extension ignores codes that are not in the open card; if none is there, it acts as for `unsure`.
 - `model` and `dict_ver` are NOT in the answer: the client has no use for them. They go into the server's counters.
-- Errors: 400 bad request, 401/403 key, 413 too long, 429 too many (with `Retry-After`), 503 Tolmach busy or down.
+- `unsure` and `unknown_expression` carry no `confidence` and no `level`. An unknown `status` counts as `unsure`, an unknown `level` as `likely`.
+- Errors: 400, 401/403 (plain text), 404 = switched off on the server, 413, 429 = the key's own limit (20 a minute, 500 a day UTC; never repeated by itself), 503 = busy or down, with `Retry-After`. For the card all of them are «Значение не определено».
+- Thresholds (measured by the labelling session, answer key = a confident Opus): `sure` ≥ 90: 98.4 % right on the corrected lists, 97.4 % on ordinary YouTube places, 94.2 % on expressions the model has not seen. `likely` 70–89: about three of four, hence «Похоже». `not_expression` only ≥ 90. Books and web pages are not measured.
 
 ## 4. When the extension asks Tolmach
 
@@ -99,11 +99,12 @@ All of these: a key is set; the card is not nested and has a sentence; the page 
 
 ## 6. Words on the left and right
 
-| Place                                          | Source                                                                                          | State                                                                                                                                                  |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Ordinary page                                  | text around the sentence, same block or neighbouring paragraphs; no menus, buttons, hidden text | new code beside the sentence extraction                                                                                                                |
-| Our YouTube panel, flib.club player            | neighbouring subtitle lines                                                                     | the page holds only the current line, so the player must give the neighbours: attributes `data-flib-before`, `data-flib-after` on the line's container |
-| YouTube's own captions, dictionary search page | nothing beyond the sentence                                                                     | sides stay empty                                                                                                                                       |
+| Place                                          | Source                                                                                          | State                                                                                                                                                                                  |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ordinary page                                  | text around the sentence, same block or neighbouring paragraphs; no menus, buttons, hidden text | new code beside the sentence extraction                                                                                                                                                |
+| Our YouTube panel                              | neighbouring subtitle lines                                                                     | the page holds only the current line: the content script fires `flib-text-around` on the word, the panel answers with the attributes `data-flib-before`, `data-flib-after` on the line |
+| flib.club player                               | the same attributes, set by the site                                                            | not written on the site yet                                                                                                                                                            |
+| YouTube's own captions, dictionary search page | nothing beyond the sentence                                                                     | sides stay empty                                                                                                                                                                       |
 
 The text around stays in the card's memory and leaves the browser only after the press.
 
@@ -140,6 +141,6 @@ PRIVACY.md, both languages, in the «?» paragraph: the text also goes to the Fl
 
 ## 10. Open
 
-- OQ-1 (labelling session): the exact text form used in training; accuracy with 0 / 50 / 100 / 200 characters around; thresholds for `sure` and `likely`.
-- OQ-2: who writes the gateway method and where the model runs. Installing it on a server needs the owner's separate word.
+- Closed: text form (the server builds it from `segments`); accuracy by characters on each side: 0 → 84.4 %, 50 → 94.9, 100 → 95.0, 200 → 95.1.
+- The gateway method: session turmalin-getaway-fd; the model service: the labelling session. Each installs its part with the owner's word given in its own session.
 - OQ-3: which release. Proposed: 0.9.1, together with the player captions, because both touch the panel.

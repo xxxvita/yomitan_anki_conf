@@ -96,7 +96,7 @@ class FakeDisplay extends EventDispatcher {
     /**
      * @param {object[]} entries
      * @param {string} sentence
-     * @param {{url?: string}} [state]
+     * @param {{url?: string, sentence?: {text: string, offset: number}}} [state]
      */
     show(entries, sentence, state = {}) {
         this.dictionaryEntries = entries;
@@ -193,6 +193,10 @@ describe('DisplayPosHint', () => {
     let lookup;
     /** @type {import('vitest').Mock} */
     let translateSentence;
+    /** @type {import('vitest').Mock} */
+    let resolveSense;
+    /** @type {import('vitest').Mock} */
+    let cancelSense;
     /** @type {HTMLButtonElement} */
     let button;
     /** @type {HTMLElement} */
@@ -212,13 +216,194 @@ describe('DisplayPosHint', () => {
         detect = vi.fn(async () => ({pos: 'verb', translation: TRANSLATION}));
         lookup = vi.fn(async () => ({translation: null}));
         translateSentence = vi.fn(async () => ({translation: PHRASE_RU}));
-        new DisplayPosHint(/** @type {*} */ (display), {api: /** @type {*} */ ({flibPosDetect: detect, flibSentenceTranslationGet: lookup, flibSentenceTranslate: translateSentence})}).prepare();
+        resolveSense = vi.fn(async () => ({status: 'sense', codes: ['f2000.2'], confidence: 96, level: 'sure'}));
+        cancelSense = vi.fn(async () => {});
+        new DisplayPosHint(/** @type {*} */ (display), {api: /** @type {*} */ ({flibPosDetect: detect, flibSentenceTranslationGet: lookup, flibSentenceTranslate: translateSentence, flibSenseResolve: resolveSense, flibSenseCancel: cancelSense})}).prepare();
         button = /** @type {HTMLButtonElement} */ (top.querySelector('button.fc-strip-pos'));
         label = /** @type {HTMLElement} */ (top.querySelector('.fc-strip-pos-label'));
     });
     afterEach(async () => {
         vi.restoreAllMocks();
         await env.teardown(global);
+    });
+
+    describe('meaning (Tolmach)', () => {
+        const SENTENCE = 'I can hook you up with a phone.';
+
+        /**
+         * @param {object} [state]
+         * @param {string[]} [codes]
+         * @param {string[]} [classes]
+         */
+        const showSenses = (state = {}, codes = ['f2000.1', 'f2000.2'], classes = ['v']) => {
+            const entries = classes.map((c) => ({type: 'term', headwords: [{term: 'hook up with', wordClasses: [c], sources: [{originalText: 'hook you up with'}]}], definitions: [{tags: [{name: c}]}]}));
+            display.show(entries, SENTENCE, {sentence: {text: SENTENCE, offset: 6}, ...state});
+            for (const node of display.dictionaryEntryNodes) {
+                const list = document.createElement('ol');
+                for (const code of codes) {
+                    const item = document.createElement('li');
+                    item.dataset.scSense = code;
+                    item.textContent = 'x';
+                    list.appendChild(item);
+                }
+                node.querySelector('.entry-body')?.appendChild(list);
+            }
+            display.trigger('contentUpdateComplete', {type: 'terms'});
+        };
+        const here = () => [...document.querySelectorAll('.fc-sense-here')].map((node) => /** @type {HTMLElement} */ (node).dataset.scSense);
+
+        test('one press asks GPT and Tolmach; the text around goes only then', async () => {
+            showSenses({textAround: {before: 'He called me.', after: 'It is new.'}});
+            expect(resolveSense).not.toHaveBeenCalled();
+            button.click();
+            button.click();
+            await flush();
+            expect(detect).toHaveBeenCalledTimes(1);
+            expect(resolveSense).toHaveBeenCalledTimes(1);
+            expect(resolveSense).toHaveBeenCalledWith({v: 1, expression: 'hook up with', segments: [['He called me. I can ', 0], ['hook', 1], [' you ', 0], ['up with', 1], [' a phone. It is new.', 0]]});
+            expect(strips()).toHaveLength(1);
+            expect(here()).toStrictEqual(['f2000.2']);
+            expect(document.querySelector('.fc-sense-here-label')?.getAttribute('title')).toBe('Уверенность: 96 %');
+        });
+        test('GPT is down: the meaning is shown, no red mark, the reason is in the hint', async () => {
+            detect.mockRejectedValue(gatewayError('llm_quota_exhausted'));
+            showSenses();
+            button.click();
+            await flush();
+            expect(here()).toStrictEqual(['f2000.2']);
+            expect(label.dataset.error).toBeUndefined();
+            expect(button.title).toContain('Перевода нет');
+        });
+        test('Tolmach is down or has no answer: the translation and the part of speech as before', async () => {
+            const unsure = {status: 'unsure', codes: [], confidence: null, level: 'likely'};
+            const foreign = {status: 'sense', codes: ['f9999.1'], confidence: 99, level: 'sure'};
+            for (const answer of [null, unsure, foreign]) {
+                if (answer === null) {
+                    resolveSense.mockRejectedValue(gatewayError('flib_http_error'));
+                } else {
+                    resolveSense.mockResolvedValue(answer);
+                }
+                showSenses({sentence: {text: SENTENCE, offset: 6}, textAround: {before: String(Math.random()), after: ''}});
+                button.click();
+                await flush();
+                expect(strips()).toHaveLength(1);
+                expect(here()).toStrictEqual([]);
+                expect(label.dataset.error).toBeUndefined();
+                expect(button.title).toContain('Значение не определено');
+            }
+        });
+        test('both are down: the present error', async () => {
+            detect.mockRejectedValue(gatewayError('flib_key_missing'));
+            resolveSense.mockRejectedValue(gatewayError('flib_key_missing'));
+            showSenses();
+            button.click();
+            await flush();
+            expect(label.dataset.error).toBe('true');
+            expect(button.title).toBe('Не указан личный ключ — его можно ввести в настройках');
+        });
+        test('the translation is already there from the cache: the button works and asks only Tolmach', async () => {
+            lookup.mockResolvedValue({translation: TRANSLATION});
+            showSenses();
+            await flush();
+            expect(strips()).toHaveLength(1);
+            expect(button.disabled).toBe(false);
+            button.click();
+            await flush();
+            expect(detect).not.toHaveBeenCalled();
+            expect(here()).toStrictEqual(['f2000.2']);
+            expect(button.disabled).toBe(true);
+        });
+        test('the order of the two answers does not matter; the part of speech never moves the card away from the meaning', async () => {
+            for (const gptFirst of [true, false]) {
+                const gpt = deferred();
+                const tolmach = deferred();
+                detect.mockReturnValue(gpt.promise);
+                resolveSense.mockReturnValue(tolmach.promise);
+                display.focusEntryDefinition.mockClear();
+                showSenses({textAround: {before: gptFirst ? 'a' : 'b', after: ''}, sentence: {text: `${SENTENCE}${gptFirst ? '' : ' '}!`, offset: 6}}, ['f2000.1', 'f2000.2'], ['v', 'n']);
+                button.click();
+                if (gptFirst) {
+                    gpt.resolve({pos: 'noun', translation: TRANSLATION});
+                    await flush();
+                }
+                tolmach.resolve({status: 'sense', codes: ['f2000.2'], confidence: null, level: 'sure'});
+                await flush();
+                gpt.resolve({pos: 'noun', translation: TRANSLATION});
+                await flush();
+                expect(display.focusEntryDefinition.mock.calls).toStrictEqual([[0, 0]]);
+                expect(strips()).toHaveLength(1);
+            }
+        });
+        test('the translation does not wait for Tolmach', async () => {
+            resolveSense.mockReturnValue(new Promise(() => {}));
+            showSenses();
+            button.click();
+            await flush();
+            expect(strips()).toHaveLength(1);
+            expect(here()).toStrictEqual([]);
+        });
+        test('three seconds without an answer: the card stays, the press can be repeated', async () => {
+            vi.useFakeTimers();
+            try {
+                resolveSense.mockReturnValue(new Promise(() => {}));
+                showSenses();
+                button.click();
+                await vi.advanceTimersByTimeAsync(2900);
+                expect(button.getAttribute('aria-busy')).toBe('true');
+                await vi.advanceTimersByTimeAsync(200);
+                expect(button.disabled).toBe(false);
+                expect(button.title).toContain('Значение не определено');
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+        test('the card has changed: the request is cancelled and its answer dropped', async () => {
+            const tolmach = deferred();
+            resolveSense.mockReturnValue(tolmach.promise);
+            showSenses();
+            button.click();
+            await flush();
+            display.trigger('contentClear', {});
+            expect(cancelSense).toHaveBeenCalledTimes(1);
+            showSenses();
+            tolmach.resolve({status: 'sense', codes: ['f2000.2'], confidence: 96, level: 'sure'});
+            await flush();
+            expect(here()).toStrictEqual([]);
+            display.trigger('contentClear', {});
+            expect(cancelSense).toHaveBeenCalledTimes(1);
+        });
+        test('likely: marked in its place; not an expression: a note', async () => {
+            resolveSense.mockResolvedValue({status: 'sense', codes: ['f2000.2'], confidence: 75, level: 'likely'});
+            showSenses();
+            button.click();
+            await flush();
+            expect(here()).toStrictEqual([]);
+            expect(document.querySelector('.fc-sense-likely')?.textContent).toContain('Похоже');
+            resolveSense.mockResolvedValue({status: 'not_expression', codes: [], confidence: 95, level: 'likely'});
+            showSenses({textAround: {before: 'other', after: ''}});
+            button.click();
+            await flush();
+            expect(document.querySelectorAll('.fc-sense-none')).toHaveLength(1);
+        });
+        test('not asked: one meaning, a word marked by the page, a nested card, the words are not in the sentence', async () => {
+            /** @type {(() => void)[]} */
+            const cases = [
+                () => { showSenses({}, ['f2000.1']); },
+                () => { showSenses({senseCodes: ['f2000.1']}); },
+                () => { showSenses({sentence: {text: SENTENCE, offset: 0}}); },
+                () => {
+                    display.depth = 1;
+                    showSenses({}, ['f2000.1', 'f2000.2'], ['v', 'n']);
+                },
+            ];
+            for (const start of cases) {
+                start();
+                button.click();
+                await flush();
+            }
+            expect(resolveSense).not.toHaveBeenCalled();
+            expect(detect).toHaveBeenCalled();
+        });
     });
 
     test('disabled without a sentence of two words; one POS without a cached translation is enabled', () => {

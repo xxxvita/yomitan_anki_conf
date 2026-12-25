@@ -538,6 +538,16 @@ type ApiSurface = {
         };
         return: import('flib-gateway').PosTranslationResult;
     };
+    flibSenseResolve: {
+        params: {
+            body: import('flib-gateway').SenseRequest;
+        };
+        return: import('flib-gateway').SenseAnswer;
+    };
+    flibSenseCancel: {
+        params: void;
+        return: void;
+    };
     flibSentenceTranslate: {
         params: {
             sentence: string;

@@ -83,6 +83,8 @@ export type HistoryState = {
     cause?: 'queryParser';
     /** The sentence context. */
     sentence?: HistoryStateSentence;
+    /** The page's text on both sides of the sentence; leaves the device only when «?» is pressed. */
+    textAround?: {before: string, after: string};
     /** The index of the dictionary entry to focus. */
     focusEntry?: number;
     /** The horizontal scroll position. */

@@ -130,7 +130,13 @@ server).** Only when you press «?» in the card. Sent: the word under the mouse
 the sentence around it and your personal key (for authorization). The Flib
 server passes the word and the sentence to OpenAI (ChatGPT) to find the part of
 speech and to translate the sentence into Russian, and the answer counts
-against the quota of your key. Nothing is sent until you press the button. In
+against the quota of your key. If the expression has several meanings in the
+dictionary, the same press also sends the expression, the sentence and up to 200
+characters of the text on each side of it (on YouTube, the neighbouring subtitle
+lines) with your key to our own model on the Flib server, which tells the
+extension which meaning is used here. This part does not go to OpenAI, and the
+server neither stores the text nor writes it to its logs. The page address is not
+sent. Nothing is sent until you press the button. In
 the phrase window (Alt+Shift+A) «?» sends the whole English text of the window
 and your personal key instead, and the server passes the text to OpenAI only to
 translate it. A phrase longer than 1000 characters is not sent. The
@@ -460,7 +466,12 @@ AnkiConnect. В интернет уходит только
 часть речи и перевод предложения по кнопке «?» (передаются слово, предложение
 вокруг него и ваш личный ключ; наш сервер передаёт слово и предложение в
 OpenAI, ChatGPT; само предложение и его перевод хранятся в расширении на вашем
-компьютере — последние 2000, в приватных окнах не хранятся), перевод фразы по
+компьютере — последние 2000, в приватных окнах не хранятся; если у выражения в
+словаре несколько значений, то же нажатие отправляет выражение, предложение, до
+200 знаков текста с каждой стороны (на YouTube — соседние реплики) и ключ нашей
+собственной модели на сервере Flib, которая определяет значение в этом месте: в
+OpenAI эта часть не уходит, сервер текст не хранит и в журналы не пишет, адрес
+страницы не передаётся), перевод фразы по
 кнопке «?» в окне фразы (передаются вся фраза, не длиннее 1000 знаков, и ключ;
 сервер передаёт фразу в OpenAI; фраза и перевод хранятся там же, но не из окна
 внутри другой карточки и не с собственных страниц расширения),

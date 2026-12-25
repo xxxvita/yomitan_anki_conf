@@ -28,6 +28,7 @@ import {addFullscreenChangeEventListener, getFullscreenElement} from '../dom/doc
 import {TextSourceElement} from '../dom/text-source-element.js';
 import {TextSourceGenerator} from '../dom/text-source-generator.js';
 import {TextSourceRange} from '../dom/text-source-range.js';
+import {getTextAround} from '../dom/text-around.js';
 import {TextScanner} from '../language/text-scanner.js';
 import {popupFullscreenGuard} from './popup-fullscreen-guard.js';
 import {computeAppliedSize, PopupSizeRegistry, reconcileBaseSize} from './popup-size-registry.js';
@@ -1130,6 +1131,21 @@ export class Frontend {
     }
 
     /**
+     * Соседний текст не обязателен: при любой ошибке карточка открывается без него.
+     * @param {import('text-source').TextSource} textSource
+     * @param {import('display').HistoryStateSentence} sentence
+     * @returns {?{before: string, after: string}}
+     */
+    _getTextAround(textSource, sentence) {
+        try {
+            return getTextAround(textSource, sentence, this._options?.scanning.layoutAwareScan ?? true);
+        } catch (e) {
+            log.warn(e);
+            return null;
+        }
+    }
+
+    /**
      * @param {import('text-source').TextSource} textSource
      * @param {boolean} focus
      * @param {?import('dictionary').DictionaryEntry[]} dictionaryEntries
@@ -1149,7 +1165,11 @@ export class Frontend {
             url,
             pageTheme,
         };
-        if (sentence !== null) { detailsState.sentence = sentence; }
+        if (sentence !== null) {
+            detailsState.sentence = sentence;
+            const around = type === 'terms' ? this._getTextAround(textSource, sentence) : null;
+            if (around !== null) { detailsState.textAround = around; }
+        }
         if (documentTitle !== null) { detailsState.documentTitle = documentTitle; }
         if (this._crumbsProvider !== null) { detailsState.crumbs = this._crumbsProvider(); }
         // Код значения, который страница дала этому слову: субтитры или любой другой текст (flib-sense-code.js).

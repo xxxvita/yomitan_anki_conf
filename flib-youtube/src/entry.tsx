@@ -51,6 +51,7 @@ import {installHotkeyArbiter, setHotkeyMap} from './env/hotkeys';
 import {installLangGuard} from './env/lang-guard';
 import {createFlibFetch, createFlibSendBeacon, type ProxyRequest, type ProxyResponse} from './env/net';
 import {createPlayerCaptions} from './env/player-captions';
+import {installTextAround} from './env/text-around';
 import {chromeRuntimeStorageBackend, createSyncStorage, preloadSyncStorage, type StorageBackend} from './env/storage';
 import {createWindowBridgeClient, installFakeYT, type BridgeClient} from './env/yt-fake';
 import {interceptSiteLinks, openOnSite} from './OpenOnSite';
@@ -59,7 +60,7 @@ import {startStageSync} from './stage';
 import {syncYoutubeChrome} from './yt/fs-chrome';
 import {startFit} from './yt/fit';
 import {installMyRoute, type RouteClipAnswer} from './yt/my-route';
-import {installTranslateLines, NO_REPLY_ERROR, rememberSubtitles, type TranslateLinesAnswer} from './yt/translate-store';
+import {installTranslateLines, NO_REPLY_ERROR, rememberSubtitles, subtitlesOf, type TranslateLinesAnswer} from './yt/translate-store';
 
 export {CONTAINER_ID, PORTALS_ID, STORAGE_PREFIX};
 
@@ -169,6 +170,7 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
     }
     const send = deps.sendMessage ?? chromeSend;
     const captions = createPlayerCaptions(bridge, (videoId) => mounted?.videoId === videoId);
+    const stopTextAround = installTextAround(doc, (node) => isOurs(node), () => (mounted === null ? undefined : subtitlesOf(mounted.videoId)));
     const proxy = async (request: ProxyRequest): Promise<ProxyResponse> => {
         const {action, ...params} = request;
         let answer = await call(send, action, params) as ProxyResponse;
@@ -378,6 +380,7 @@ export async function startFlibYoutube(win: Window, deps: Partial<FlibYoutubeDep
             stopLang();
             // The page-world bridge ends too (C1): no loop, timer or listener survives the beta.
             captions.dispose();
+            stopTextAround();
             bridge.command({name: 'stop'});
             bridge.dispose?.();
         },
