@@ -420,7 +420,8 @@ button.action-button-examples>.action-icon-text {
 .entry ol[data-sc-content=glosses]>li.fc-sense-likely {
     color: var(--fc-ink);
     border-radius: 4px;
-    box-shadow: 0 0 0 0.3em transparent, 0 0 0 calc(0.3em + 1px) var(--fc-acc);
+    outline: 1px dashed var(--fc-acc);
+    outline-offset: 0.3em;
     margin-block: 0.45em;
 }
 .entry .fc-sense-here-label {
