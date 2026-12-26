@@ -23,6 +23,7 @@ import {parseJson} from '../core/json.js';
 import {ttsText} from '../data/flib-enrich.js';
 import {parseKeyAccess} from '../data/flib-key-access.js';
 import {FLIB_POS_MODEL, buildPosRequestBody, buildPosTranslateRequestBody, buildTranslateRequestBody, parsePosAnswer, parsePosTranslateAnswer, parseTranslateAnswer} from '../data/flib-pos.js';
+import {SENSE_TIMEOUT_MS, parseSenseAnswer} from '../data/flib-sense-request.js';
 import {isLocalGatewayHost, normalizeFlibPersonalKey, resolveFlibGatewayBase} from '../data/flib-service-config.js';
 import {capCodePoints} from '../data/string-util.js';
 
@@ -977,6 +978,17 @@ export class FlibGatewayClient {
         const result = parsePosTranslateAnswer(await this.chatJson(buildPosTranslateRequestBody(w, s), {signal}));
         if (result.pos === null && result.translation === null) { throw createFlibError('llm_bad_answer', 200); }
         return result;
+    }
+
+    /**
+     * Значение выражения в тексте (Толмач). К GPT и его лимиту отношения не имеет.
+     * @param {import('flib-gateway').SenseRequest} body
+     * @param {{signal?: AbortSignal}} [options]
+     * @returns {Promise<import('flib-gateway').SenseAnswer>}
+     * @throws {ExtensionError} 404 — функция выключена на сервере, 429 — предел ключа, 503 — Толмач занят.
+     */
+    async resolveSense(body, {signal} = {}) {
+        return parseSenseAnswer(await this._requestJson('POST', '/v1/sense/resolve', {body, signal, timeoutMs: SENSE_TIMEOUT_MS}));
     }
 
     /**

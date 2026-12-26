@@ -1,6 +1,6 @@
 {
     "extensionDescription": {
-        "message": "Learn English with YouTube replay, English and Russian usage notes, clips matched to your vocabulary and Anki gap cards."
+        "message": "Learn English from video: see which meaning a phrase has in this sentence, replay YouTube lines and make Anki cards."
     },
     "commandToggleTextScanning": {
         "message": "Toggle text scanning on/off"

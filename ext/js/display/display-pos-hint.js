@@ -20,7 +20,9 @@ import {EventListenerCollection} from '../core/event-listener-collection.js';
 import {log} from '../core/log.js';
 import {isFlibHost} from '../data/flib-host.js';
 import {FLIB_SENTENCE_MAX_CHARS, countWords, entryPosSet, normalizeSentenceKey, pickPosTarget} from '../data/flib-pos.js';
+import {SENSE_TIMEOUT_MS, buildSenseRequest} from '../data/flib-sense-request.js';
 import {translate} from '../i18n/ui-language.js';
+import {clearSenseMarks, getEntrySenseCodes, markSenseHere} from './display-sense-here.js';
 import {getGatewayErrorCode} from './gateway-examples-util.js';
 import {createPhraseTranslationStrip} from './phrase-translation-strip.js';
 import {createSentenceTranslationStrip} from './sentence-translation-strip.js';
@@ -43,6 +45,12 @@ import {createSentenceTranslationStrip} from './sentence-translation-strip.js';
  * ⚠️ То же для фразы длиннее FLIB_SENTENCE_MAX_CHARS (после нормализации):
  * фоновая часть всё равно не переведёт её, и каждое «?» ради перевода было
  * бы платным тупиком.
+ *
+ * Значение (spec 2026-12-26-question-button-sense-design.md): тем же нажатием у
+ * многозначного выражения спрашивают Толмача, какое значение стоит здесь. Это
+ * ОТДЕЛЬНЫЙ запрос: перевод даёт GPT, значение — Толмач, и сбой одного не
+ * мешает другому. Найденное значение решает, где встанет карточка; часть речи
+ * двигает её, только если значения нет.
  *
  * Окно фразы (spec 2026-11-25-key-panel-settings-phrase-translation-design.md
  * §1): «?» переводит всё английское поле в поле «Перевод». Текст пользователя
@@ -75,6 +83,9 @@ const PHRASE_STATE_TITLE = Object.freeze({
     'phrase-no-english': 'pos.phraseNoEnglish',
     'phrase-too-long': 'pos.phraseTooLong',
 });
+
+/** Дольше плавного перехода к статье (display.js: 200 мс). */
+const FOCUS_SCROLL_MS = 260;
 
 /** Значения для текстов ошибок и подсказок. */
 const TEXT_PARAMS = Object.freeze({max: FLIB_SENTENCE_MAX_CHARS});
@@ -112,6 +123,13 @@ function usableTranslation(value) {
  * @property {string} text
  */
 
+/**
+ * @typedef {{answer: PosAnswer} | {error: ?string}} TextOutcome Перевод и часть речи либо код ошибки.
+ */
+
+/** @typedef {import('flib-gateway').SenseRequest} SenseRequest */
+/** @typedef {import('flib-gateway').SenseAnswer} SenseAnswer */
+
 export class DisplayPosHint {
     /**
      * @param {import('./display.js').Display} display
@@ -136,6 +154,21 @@ export class DisplayPosHint {
          * @type {Map<string, PosAnswer>}
          */
         this._cache = new Map();
+        /**
+         * Тело запроса → ответ Толмача; живёт, пока жив popup. Сбой не запоминается.
+         * @type {Map<string, SenseAnswer>}
+         */
+        this._senseCache = new Map();
+        /**
+         * Выражения текущей выдачи, про которые Толмач ответил: отмечено значение или нет. Сбоя здесь
+         * нет: его можно повторить.
+         * @type {Map<string, boolean>}
+         */
+        this._senseResults = new Map();
+        /** @type {?number} Статья с отмеченным значением. */
+        this._senseTarget = null;
+        /** Запрос Толмачу в полёте: при смене карточки его надо оборвать. */
+        this._senseBusy = false;
         /** Текст подсказки по умолчанию; результат и ошибки его заменяют до смены выдачи. */
         this._message = '';
         /**
@@ -195,6 +228,8 @@ export class DisplayPosHint {
         });
         this._display.on('contentClear', () => { this._reset(true); });
         this._display.on('optionsUpdated', () => { this._render(); });
+        // У соседней статьи может быть другое выражение, про которое ещё не спрашивали.
+        this._display.on('currentEntryChanged', () => { this._render(); });
         this._reset(true);
     }
 
@@ -205,6 +240,13 @@ export class DisplayPosHint {
     _reset(cleared) {
         this._cleared = cleared;
         this._requestId += 1;
+        this._senseResults.clear();
+        this._senseTarget = null;
+        if (this._senseBusy) {
+            this._senseBusy = false;
+            // Обрыв нужен только серверу: ответ всё равно выброшен.
+            void this._api.flibSenseCancel().catch(() => {});
+        }
         this._busy = false;
         this._message = '';
         this._strip = null;
@@ -303,6 +345,63 @@ export class DisplayPosHint {
         return word === '' ? null : {word, sentence: sentence.trim()};
     }
 
+    /** @returns {string} Заголовок выбранной статьи; '' — статьи нет. */
+    _getSelectedTerm() {
+        const {dictionaryEntries, selectedIndex} = this._display;
+        const entry = dictionaryEntries[selectedIndex] ?? dictionaryEntries[0];
+        return typeof entry !== 'undefined' && entry.type === 'term' ? entry.headwords[0]?.term ?? '' : '';
+    }
+
+    /** @returns {?SenseRequest} Вопрос Толмачу, на который ещё нет ответа. */
+    _getOpenSenseRequest() {
+        return this._senseResults.has(this._getSelectedTerm()) ? null : this._getSenseRequest();
+    }
+
+    /**
+     * Статьи того же выражения, что выбранная: у глагола и существительного они могут быть отдельными.
+     * @returns {number[]}
+     */
+    _getSenseEntryIndexes() {
+        const {dictionaryEntries} = this._display;
+        const term = this._getSelectedTerm();
+        if (term === '') { return []; }
+        /** @type {number[]} */
+        const indexes = [];
+        for (const [i, entry] of dictionaryEntries.entries()) {
+            if (entry.type === 'term' && entry.headwords[0]?.term === term) { indexes.push(i); }
+        }
+        return indexes;
+    }
+
+    /**
+     * Что спросить у Толмача. `null` — не о чем: вложенное окно, нет предложения, значение одно
+     * или страница уже сама отметила слово.
+     * @returns {?SenseRequest}
+     */
+    _getSenseRequest() {
+        const query = this._getQuery();
+        if (query === null || this._isNested()) { return null; }
+        const state = /** @type {import('display').HistoryState} */ (this._display.history.state);
+        if (Array.isArray(state.senseCodes) && state.senseCodes.length > 0) { return null; }
+        const indexes = this._getSenseEntryIndexes();
+        const nodes = this._display.dictionaryEntryNodes;
+        if (getEntrySenseCodes(indexes.map((i) => nodes[i]).filter((node) => typeof node !== 'undefined')).size < 2) { return null; }
+        const {dictionaryEntries, selectedIndex} = this._display;
+        const entry = /** @type {import('dictionary').TermDictionaryEntry} */ (dictionaryEntries[selectedIndex] ?? dictionaryEntries[0]);
+        const headword = entry.headwords[0];
+        const original = headword.sources[0]?.originalText;
+        if (typeof original !== 'string') { return null; }
+        const {text, offset} = /** @type {import('display').HistoryStateSentence} */ (state.sentence);
+        return buildSenseRequest({
+            headword: headword.term,
+            original,
+            sentence: text,
+            offset: typeof offset === 'number' ? offset : -1,
+            before: state.textAround?.before,
+            after: state.textAround?.after,
+        });
+    }
+
     /**
      * Сколько частей речи знает выдача — и в одной сгруппированной статье, и в
      * нескольких. Меньше двух — выбирать не из чего.
@@ -373,6 +472,10 @@ export class DisplayPosHint {
         if (this._busy) { return 'busy'; }
         if (this._isPhrase()) { return this._getPhraseState(); }
         if (this._getQuery() === null) { return 'no-query'; }
+        // ⚠️ Раньше проверки перевода: он бывает из кеша, а значение ещё не спрошено.
+        if (this._getOpenSenseRequest() !== null) { return 'idle'; }
+        // Значение отмечено: часть речи карточку больше не двигает, нажатие нужно только ради перевода.
+        if (this._senseResults.get(this._getSelectedTerm()) === true) { return this._strip === null && !this._isPosOnly() ? 'idle' : 'translated'; }
         if (this._knownPosCount() >= 2) { return 'idle'; }
         // Выбирать не из чего: без перевода (вложенное окно, длинная фраза) это
         // старое «нечего спрашивать», иначе нажатие нужно ради перевода, пока его нет.
@@ -398,9 +501,11 @@ export class DisplayPosHint {
      */
     _getTitle(state) {
         if (Object.hasOwn(PHRASE_STATE_TITLE, state)) { return translate(PHRASE_STATE_TITLE[state], TEXT_PARAMS); }
-        // Погашена из-за видимого перевода: прежний результат в подсказке был бы устаревшим.
-        if (this._message !== '' && state !== 'translated') { return this._message; }
-        return this._isPhrase() ? translate('pos.phraseButton') : translate('pos.button');
+        // Погашена из-за видимого перевода: прежний результат в подсказке был бы устаревшим,
+        // но что вышло со значением, сказать надо.
+        if (this._message !== '' && (state !== 'translated' || this._senseResults.size > 0)) { return this._message; }
+        if (this._isPhrase()) { return translate('pos.phraseButton'); }
+        return translate(!this._cleared && this._getSenseRequest() !== null ? 'pos.buttonSense' : 'pos.button');
     }
 
     /**
@@ -437,44 +542,185 @@ export class DisplayPosHint {
             return;
         }
         const query = /** @type {{word: string, sentence: string}} */ (this._getQuery());
-        const key = `${query.word}\0${query.sentence}`;
         // Статья под пользователем в момент нажатия: туда встанет полоса, если у ответа нет цели.
         const hostIndex = this._display.selectedIndex;
-        const cached = this._cache.get(key);
-        if (typeof cached !== 'undefined') {
-            this._showAnswer(cached, query.sentence, hostIndex);
-            return;
-        }
-        const withTranslation = !this._isPosOnly();
+        // ⚠️ Тоже в момент нажатия: пока идёт запрос, пользователь может перейти к другому слову.
+        const term = this._getSelectedTerm();
+        const indexes = this._getSenseEntryIndexes();
+        const sense = this._getOpenSenseRequest();
         const requestId = this._requestId;
+        const isCurrent = () => requestId === this._requestId;
         this._busy = true;
+        this._senseBusy = sense !== null;
         this._render();
         try {
-            const result = await this._api.flibPosDetect(query.word, query.sentence, withTranslation);
-            if (requestId !== this._requestId) { return; }
+            // Каждый ответ показывается сам, как только пришёл: зависший сосед ему не помеха.
+            // Перевод уже на экране — GPT спрашивать незачем, нужен только Толмач.
+            const textRequest = sense !== null && this._strip !== null ?
+Promise.resolve(null) :
+this._requestText(query).then((outcome) => {
+    if (isCurrent() && sense !== null && 'answer' in outcome) {
+        this._setStrip(outcome.answer.translation, query.sentence, this._senseTarget ?? hostIndex);
+        this._paintStrip();
+    }
+    return outcome;
+});
+            const senseRequest = sense === null ?
+Promise.resolve(false) :
+this._requestSense(sense).then((answer) => {
+    if (!isCurrent()) { return false; }
+    this._senseBusy = false;
+    if (answer === null) { return false; }
+    const shown = this._showSense(answer, indexes);
+    this._senseResults.set(term, shown);
+    return shown;
+});
+            let [text, found] = await Promise.all([textRequest, senseRequest]);
+            if (!isCurrent()) { return; }
+            found ||= this._senseResults.get(term) === true;
+            if (text === null && !found && this._knownPosCount() >= 2) {
+                // Значения нет, а частей речи несколько: их знает только GPT.
+                text = await this._requestText(query);
+                if (!isCurrent()) { return; }
+            }
+            this._showOutcome(text, found, {asked: sense !== null, sentence: query.sentence, hostIndex});
+        } finally {
+            if (isCurrent()) {
+                this._busy = false;
+                this._senseBusy = false;
+                this._render();
+            }
+        }
+    }
+
+    /**
+     * Что осталось сказать, когда оба запроса закончились.
+     * @param {?TextOutcome} text `null` — GPT не спрашивали.
+     * @param {boolean} found Значение отмечено: оно и решает, где стоит карточка.
+     * @param {{asked: boolean, sentence: string, hostIndex: number}} details `asked` — Толмача спрашивали этим нажатием.
+     */
+    _showOutcome(text, found, {asked, sentence, hostIndex}) {
+        if (found) {
+            if (text !== null && 'error' in text) {
+                this._message = translate('sense.noTranslation', {reason: this._getErrorText(text.error)});
+            } else if (text !== null) {
+                this._setStrip(text.answer.translation, sentence, this._senseTarget ?? hostIndex);
+                this._paintStrip();
+            }
+            return;
+        }
+        if (text === null) {
+            this._setLabel('', null);
+        } else if ('answer' in text) {
+            this._showAnswer(text.answer, sentence, hostIndex);
+        } else {
+            // ⚠️ Полоса, уже нарисованная показом без нажатия, остаётся (spec §5:
+            // ошибка лишь не рисует новую).
+            this._showError(text.error);
+            return;
+        }
+        if (asked && this._label?.dataset.error !== 'true') {
+            const unknown = translate('sense.unknown');
+            this._message = this._message === '' || text === null ? unknown : `${this._message}. ${unknown}`;
+        }
+    }
+
+    /**
+     * Перевод и часть речи (GPT). Не бросает: сбой не должен мешать значению.
+     * @param {{word: string, sentence: string}} query
+     * @returns {Promise<TextOutcome>}
+     */
+    async _requestText({word, sentence}) {
+        const key = `${word}\0${sentence}`;
+        const cached = this._cache.get(key);
+        if (typeof cached !== 'undefined') { return {answer: cached}; }
+        const withTranslation = !this._isPosOnly();
+        const requestId = this._requestId;
+        try {
+            const result = await this._api.flibPosDetect(word, sentence, withTranslation);
             // Во вложенном окне полосы нет, даже если перевод вдруг пришёл.
             const answer = {pos: result.pos, translation: withTranslation ? result.translation : null};
-            this._busy = false;
-            this._showAnswer(answer, query.sentence, hostIndex);
             // spec §4: ответ без перевода НЕ запоминается, иначе перевод станет
             // недостижим до перезагрузки; вложенное окно перевода не просит —
             // там повтор бесплатный, как в основе. Без части речи — тоже нет:
             // повтор пойдёт в фоновую часть, а та уже знает перевод.
-            const shown = this._strip?.text ?? null;
-            if (answer.pos !== null && (shown !== null || !withTranslation)) {
-                this._cache.set(key, {pos: answer.pos, translation: shown});
-            }
-        } catch (e) {
-            if (requestId !== this._requestId) { return; }
-            // ⚠️ Полоса, уже нарисованная показом без нажатия, остаётся (spec §5:
-            // ошибка лишь не рисует новую).
-            this._showError(getGatewayErrorCode(e));
-        } finally {
             if (requestId === this._requestId) {
-                this._busy = false;
-                this._render();
+                const shown = usableTranslation(answer.translation) ?? this._strip?.text ?? null;
+                if (answer.pos !== null && (shown !== null || !withTranslation)) { this._cache.set(key, {pos: answer.pos, translation: shown}); }
+            }
+            return {answer};
+        } catch (e) {
+            return {error: getGatewayErrorCode(e)};
+        }
+    }
+
+    /**
+     * Значение (Толмач). Не бросает; `null` — сбой, предел ключа, срок вышел или функция выключена на сервере.
+     * @param {SenseRequest} body
+     * @returns {Promise<?SenseAnswer>}
+     */
+    async _requestSense(body) {
+        const key = JSON.stringify(body);
+        const cached = this._senseCache.get(key);
+        if (typeof cached !== 'undefined') { return cached; }
+        /** @type {?ReturnType<typeof setTimeout>} */
+        let timer = null;
+        /** @type {Promise<null>} */
+        const timeout = new Promise((resolve) => {
+            timer = setTimeout(resolve, SENSE_TIMEOUT_MS, null);
+        });
+        try {
+            const answer = await Promise.race([this._api.flibSenseResolve(body), timeout]);
+            if (answer !== null) { this._senseCache.set(key, answer); }
+            return answer;
+        } catch (e) {
+            // Карточка остаётся обычной; уровень `log` не зажигает «!!» на значке.
+            log.logGenericError(e, 'log');
+            return null;
+        } finally {
+            if (timer !== null) { clearTimeout(timer); }
+        }
+    }
+
+    /**
+     * Отмечает найденное значение в статьях выражения и подводит к нему карточку.
+     * @param {SenseAnswer} answer
+     * @param {number[]} entryIndexes Статьи выражения, про которое спрашивали.
+     * @returns {boolean} `false` — показать нечего: значение не определено или его нет в этом словаре.
+     */
+    _showSense({status, codes, confidence, level}, entryIndexes) {
+        if (status === 'unsure') { return false; }
+        const nodes = this._display.dictionaryEntryNodes;
+        const indexes = entryIndexes.filter((i) => typeof nodes[i] !== 'undefined');
+        const present = getEntrySenseCodes(indexes.map((i) => nodes[i]));
+        const wanted = status === 'not_expression' ? [...present].map((code) => code.replace(/\.\d+$/, '.0')) : codes.filter((code) => present.has(code));
+        if (wanted.length === 0) { return false; }
+        const title = confidence === null ? '' : translate('sense.confidence', {percent: confidence});
+        /** @type {?HTMLElement} */
+        let mark = null;
+        let target = -1;
+        for (const i of indexes) {
+            clearSenseMarks(nodes[i]);
+            const first = markSenseHere(nodes[i], wanted, {likely: level === 'likely', title});
+            if (mark === null && first !== null) {
+                mark = first;
+                target = i;
             }
         }
+        // Полоса переезжает в статью значения ДО перехода, как и по части речи.
+        if (target >= 0) {
+            this._stripHost = target;
+            this._senseTarget = target;
+        }
+        this._paintStrip();
+        this._setLabel('', null);
+        this._message = title;
+        if (mark !== null) {
+            // Раскрывает и свёрнутую статью (display-more-entries.js).
+            this._display.focusEntryDefinition(target, 0);
+            this._scrollToMark(mark);
+        }
+        return true;
     }
 
     /**
@@ -585,17 +831,39 @@ export class DisplayPosHint {
     }
 
     /**
+     * «Похоже» не переставляет значение, и оно может стоять ниже края. ⚠️ Только после плавного
+     * перехода к статье (display.js, _focusEntry): он перебил бы эту прокрутку.
+     * @param {HTMLElement} mark
+     */
+    _scrollToMark(mark) {
+        const requestId = this._requestId;
+        setTimeout(() => {
+            if (requestId !== this._requestId || !mark.isConnected) { return; }
+            const {top, bottom} = mark.getBoundingClientRect();
+            if (top < 0 || bottom > window.innerHeight) { mark.scrollIntoView({block: 'center', behavior: 'smooth'}); }
+        }, FOCUS_SCROLL_MS);
+    }
+
+    /**
+     * @param {?string} translation
+     * @param {string} sentence
+     * @param {number} hostIndex
+     */
+    _setStrip(translation, sentence, hostIndex) {
+        const text = usableTranslation(translation);
+        if (text === null) { return; }
+        this._strip = {text, key: normalizeSentenceKey(sentence)};
+        // Цель ответа (_apply) перенесёт полосу; без цели она остаётся здесь.
+        this._stripHost = hostIndex;
+    }
+
+    /**
      * @param {PosAnswer} answer
      * @param {string} sentence
      * @param {number} hostIndex статья, на которой стоял пользователь при нажатии
      */
     _showAnswer({pos, translation}, sentence, hostIndex) {
-        const text = usableTranslation(translation);
-        if (text !== null) {
-            this._strip = {text, key: normalizeSentenceKey(sentence)};
-            // Цель ответа (_apply) перенесёт полосу; без цели она остаётся здесь.
-            this._stripHost = hostIndex;
-        }
+        this._setStrip(translation, sentence, hostIndex);
         if (pos !== null) {
             this._apply(pos);
             return;
@@ -697,12 +965,17 @@ export class DisplayPosHint {
      */
     _showError(code, texts = ERROR_TEXT) {
         this._setLabel('!', 'error');
-        if (code === 'llm_quota_exhausted') {
-            this._message = `${translate('pos.quota')}. ${translate('pos.quotaLink')}`;
-        } else {
-            const key = code !== null && Object.hasOwn(texts, code) ? texts[code] : 'pos.unavailable';
-            this._message = translate(key, TEXT_PARAMS);
-        }
+        this._message = this._getErrorText(code, texts);
         this._render();
+    }
+
+    /**
+     * @param {?string} code
+     * @param {Readonly<Record<string, string>>} [texts]
+     * @returns {string}
+     */
+    _getErrorText(code, texts = ERROR_TEXT) {
+        if (code === 'llm_quota_exhausted') { return `${translate('pos.quota')}. ${translate('pos.quotaLink')}`; }
+        return translate(code !== null && Object.hasOwn(texts, code) ? texts[code] : 'pos.unavailable', TEXT_PARAMS);
     }
 }

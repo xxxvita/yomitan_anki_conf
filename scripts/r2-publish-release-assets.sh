@@ -162,13 +162,21 @@ publish_dictionaries() {
         rm -f "$published"
     fi
 
+    # Optional asset: {"ru": "...", "en": "..."}, one or two sentences for Settings («what is new»).
+    local whats_new=null
+    if [ -f "${dir}/whats-new.json" ]; then
+        whats_new="$(jq -ce 'if type == "object" and (keys - ["en", "ru"] == []) and ([.ru, .en] | all(type == "string" and test("\\S") and length <= 300)) then . else error("bad") end' "${dir}/whats-new.json")" \
+            || die "whats-new.json must be {\"ru\": text, \"en\": text}, 1 to 300 characters each"
+    fi
+
     local latest
     latest="$(mktemp)"
     jq -n \
         --arg rev "$rev" \
         --arg published_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         --argjson dictionaries "$entries" \
-        '{schema: 1, revision: $rev, published_at: $published_at, dictionaries: $dictionaries}' \
+        --argjson whats_new "$whats_new" \
+        '{schema: 1, revision: $rev, published_at: $published_at, dictionaries: $dictionaries} + (if $whats_new == null then {} else {whats_new: $whats_new} end)' \
         >"$latest"
     echo "--- dictionaries/latest.json ---"
     cat "$latest"

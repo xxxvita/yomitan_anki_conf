@@ -416,13 +416,22 @@ button.action-button-examples>.action-icon-text {
     box-shadow: 0 0 0 0.35em var(--fc-acc-soft);
     margin-bottom: 0.45em;
 }
+/* «Похоже»: значение помечено, но стоит на своём месте. */
+.entry ol[data-sc-content=glosses]>li.fc-sense-likely {
+    color: var(--fc-ink);
+    border-radius: 4px;
+    outline: 1px dashed var(--fc-acc);
+    outline-offset: 0.3em;
+    margin-block: 0.45em;
+}
 .entry .fc-sense-here-label {
     color: var(--fc-acc);
     font-size: 0.8rem;
     font-weight: 600;
 }
 /* Пометка стоит над английским толкованием: перевод — на одной строке с ним. */
-.entry ol[data-sc-content=glosses]>li.fc-sense-here[data-translation-layout=columns]>.translation-cell-gloss {
+.entry ol[data-sc-content=glosses]>li.fc-sense-here[data-translation-layout=columns]>.translation-cell-gloss,
+.entry ol[data-sc-content=glosses]>li.fc-sense-likely[data-translation-layout=columns]>.translation-cell-gloss {
     padding-top: 1.35rem;
 }
 .entry .fc-sense-none {

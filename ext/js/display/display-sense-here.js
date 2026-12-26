@@ -33,16 +33,20 @@ import {translate} from '../i18n/ui-language.js';
 /**
  * @param {Element} entry Узел статьи.
  * @param {string[]} codes
+ * @param {{likely?: boolean, title?: string}} [options] `likely` — значение помечается, но остаётся на своём месте.
  * @returns {?HTMLElement} Первое отмеченное значение.
  */
-export function markSenseHere(entry, codes) {
+export function markSenseHere(entry, codes, {likely = false, title = ''} = {}) {
     /** @type {?HTMLElement} */
     let first = null;
     for (const item of /** @type {NodeListOf<HTMLElement>} */ (entry.querySelectorAll('li[data-sc-sense]'))) {
         const code = item.dataset.scSense ?? '';
         if (codes.includes(code)) {
-            item.classList.add('fc-sense-here');
-            item.prepend(createNote('fc-sense-here-label', 'sense.here'));
+            item.classList.add(likely ? 'fc-sense-likely' : 'fc-sense-here');
+            const label = createNote('fc-sense-here-label', likely ? 'sense.likely' : 'sense.here');
+            if (title !== '') { label.title = title; }
+            // Колонка перевода уже собрана: английская половина лежит в своей ячейке сетки.
+            (item.querySelector(':scope > .fc-gloss-en') ?? item).prepend(label);
             first ??= item;
             continue;
         }
@@ -53,6 +57,30 @@ export function markSenseHere(entry, codes) {
         }
     }
     return first;
+}
+
+/**
+ * Убирает пометки, поставленные раньше: ответ Толмача приходит на уже показанную карточку.
+ * @param {ParentNode} root
+ */
+export function clearSenseMarks(root) {
+    for (const node of root.querySelectorAll('.fc-sense-here-label, .fc-sense-none')) { node.remove(); }
+    for (const item of root.querySelectorAll('.fc-sense-here, .fc-sense-likely')) { item.classList.remove('fc-sense-here', 'fc-sense-likely'); }
+}
+
+/**
+ * Разные коды значений в статьях.
+ * @param {Iterable<Element>} entries
+ * @returns {Set<string>}
+ */
+export function getEntrySenseCodes(entries) {
+    /** @type {Set<string>} */
+    const codes = new Set();
+    for (const entry of entries) {
+        for (const item of /** @type {NodeListOf<HTMLElement>} */ (entry.querySelectorAll('li[data-sc-sense]'))) { codes.add(item.dataset.scSense ?? ''); }
+    }
+    codes.delete('');
+    return codes;
 }
 
 /**

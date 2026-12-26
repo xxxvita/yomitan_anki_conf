@@ -18,7 +18,7 @@
 
 import {afterAll, beforeEach, describe, expect, test} from 'vitest';
 import {getPageSenseCodes, getSenseCodes, parseSenseCodes} from '../ext/js/data/flib-sense-code.js';
-import {DisplaySenseHere, markSenseHere} from '../ext/js/display/display-sense-here.js';
+import {DisplaySenseHere, clearSenseMarks, getEntrySenseCodes, markSenseHere} from '../ext/js/display/display-sense-here.js';
 import {pairGlosses, wrapGlossItem} from '../ext/js/display/gloss-pairing.js';
 import {setupDomTest} from './fixtures/dom-test.js';
 
@@ -170,5 +170,25 @@ describe('DisplaySenseHere', () => {
             display.history.state = state;
             expect(show()).toBe(0);
         }
+    });
+});
+
+describe('marks put on a card that is already shown', () => {
+    test('the label goes into the English cell of the translation column; a second answer replaces the first', () => {
+        const root = article(['f2000.1', 'f2000.2']);
+        const [first, second] = root.querySelectorAll('li');
+        const cell = document.createElement('div');
+        cell.className = 'fc-gloss-en';
+        cell.append(...second.childNodes);
+        second.append(cell);
+        expect(markSenseHere(root, ['f2000.2'], {likely: true, title: '75'})).toBe(second);
+        expect(cell.firstElementChild?.className).toContain('fc-sense-here-label');
+        expect(second.className).toBe('fc-sense-likely');
+        clearSenseMarks(root);
+        expect(root.querySelectorAll('.fc-sense-here-label, .fc-sense-likely')).toHaveLength(0);
+        markSenseHere(root, ['f2000.1']);
+        expect(first.className).toBe('fc-sense-here');
+        expect([...root.querySelectorAll('li')]).toStrictEqual([first, second]);
+        expect([...getEntrySenseCodes([root])]).toStrictEqual(['f2000.1', 'f2000.2']);
     });
 });

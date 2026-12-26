@@ -372,6 +372,8 @@ export class Backend {
         this._flibSentenceCachePromise = null;
         /** Сбой кэша переводов уже записан в лог: дальше молчим до нового воркера. */
         this._flibSentenceCacheFailureLogged = false;
+        /** @type {Map<string, AbortController>} Запросы значения в полёте: карточка (вкладка и кадр) → обрыв. */
+        this._flibSenseRequests = new Map();
         /** @type {?FlibCardEnricher} Создаётся при первом «+», живёт с воркером: кэш установки типов и in-flight. */
         this._flibCardEnricher = null;
         /** @type {?PhraseModelPreparer} Создаётся при первом сохранении фразы, живёт с воркером: помнит, где тип Phrases уже готов. */
@@ -447,6 +449,8 @@ export class Backend {
             ['flibRecordEvent',              this._onApiFlibRecordEvent.bind(this)],
             ['flibGatewayExamples',          this._onApiFlibGatewayExamples.bind(this)],
             ['flibPosDetect',                this._onApiFlibPosDetect.bind(this)],
+            ['flibSenseResolve',             this._onApiFlibSenseResolve.bind(this)],
+            ['flibSenseCancel',              this._onApiFlibSenseCancel.bind(this)],
             ['flibSentenceTranslate',        this._onApiFlibSentenceTranslate.bind(this)],
             ['flibSentenceTranslationGet',   this._onApiFlibSentenceTranslationGet.bind(this)],
             ['flibEnrichNote',               this._onApiFlibEnrichNote.bind(this)],
@@ -1880,6 +1884,30 @@ export class Backend {
             await this._writeFlibSentenceCache(key, result.translation);
         }
         return result;
+    }
+
+    /**
+     * Значение выражения по нажатию «?» (Толмач). ⚠️ Модель считает по одному запросу: брошенный занимал бы
+     * её место, поэтому новый запрос той же карточки и flibSenseCancel обрывают прежний. Текст нигде не хранится.
+     * @type {import('api').ApiHandler<'flibSenseResolve'>}
+     */
+    async _onApiFlibSenseResolve({body}, sender) {
+        this._requireFlibPageSender(sender);
+        if (typeof body !== 'object' || body === null || !Array.isArray(body.segments)) { throw createFlibError('flib_bad_request'); }
+        const owner = this._getFlibJobOwner(sender);
+        this._flibSenseRequests.get(owner)?.abort();
+        const controller = new AbortController();
+        this._flibSenseRequests.set(owner, controller);
+        try {
+            return await this._flibGateway.resolveSense(body, {signal: controller.signal});
+        } finally {
+            if (this._flibSenseRequests.get(owner) === controller) { this._flibSenseRequests.delete(owner); }
+        }
+    }
+
+    /** @type {import('api').ApiHandler<'flibSenseCancel'>} */
+    _onApiFlibSenseCancel(_params, sender) {
+        this._flibSenseRequests.get(this._getFlibJobOwner(sender))?.abort();
     }
 
     /**

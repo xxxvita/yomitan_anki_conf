@@ -6,7 +6,7 @@ name: Publish release assets to R2
 # reach R2 through here. Steps for humans: docs/development/releasing.md.
 #
 # kind=dictionaries  tag dict-<revision>; assets wty-en-en.zip,
-#                    flibooster-en-ru.zip, build.json
+#                    flibooster-en-ru.zip, build.json, optional whats-new.json
 #                    -> dictionaries/<revision>/*, then dictionaries/latest.json
 # kind=traps  tag traps-<16 hex>, two flibooster-traps-*.zip, dictionaries/traps/ only
 # kind=firefox-xpi   tag vX.Y.Z; exactly one signed *.xpi asset
@@ -109,7 +109,7 @@ jobs:
           mkdir -p assets
           if [ "$KIND" = dictionaries ]; then
             gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D assets \
-              -p wty-en-en.zip -p flibooster-en-ru.zip -p build.json
+              -p wty-en-en.zip -p flibooster-en-ru.zip -p build.json -p whats-new.json
           elif [ "$KIND" = traps ]; then
             gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D assets \
               -p flibooster-traps-en.zip -p flibooster-traps-ru.zip

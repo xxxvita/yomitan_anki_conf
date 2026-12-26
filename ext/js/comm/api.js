@@ -578,6 +578,23 @@ export class API {
     }
 
     /**
+     * Значение выражения в этом месте текста (Толмач). Новый запрос той же карточки обрывает прежний.
+     * @param {import('flib-gateway').SenseRequest} body
+     * @returns {Promise<import('api').ApiReturn<'flibSenseResolve'>>}
+     */
+    flibSenseResolve(body) {
+        return this._invoke('flibSenseResolve', {body});
+    }
+
+    /**
+     * Карточка сменилась или закрылась: ответ больше не нужен.
+     * @returns {Promise<import('api').ApiReturn<'flibSenseCancel'>>}
+     */
+    flibSenseCancel() {
+        return this._invoke('flibSenseCancel', void 0);
+    }
+
+    /**
      * Перевод фразы без части речи (панель ключевых фраз).
      * @param {string} sentence
      * @param {boolean} useCache

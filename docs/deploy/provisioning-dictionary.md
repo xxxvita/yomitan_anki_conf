@@ -24,7 +24,7 @@ new source. Its own keys in local storage are `flibTrapsProvisioned` and
 `flibTrapsRetryAfter`. The same 24-hour delay applies to forced welcome retries.
 Settings provides an independent install/update button. Disabling the source
 removes both titles from lookup for that profile and leaves the shared files
-on disk. Later dictionary releases are checked manually.
+on disk. Later dictionary releases are found when Settings is opened (see below).
 
 The two sources share a Web Lock. Recovery checks completed optional imports for
 missing profile settings before recording success. An interrupted replacement
@@ -113,6 +113,9 @@ same `/dictionaries/` path.
 | `dictionaries[].size`   | exact byte size of the zip                                                           |
 | `dictionaries[].sha256` | lower-case hex SHA-256 of the zip                                                    |
 
+Optional `whats_new`: `{"ru": "…", "en": "…"}`, one or two sentences (300 characters are shown), plain text for
+Settings. Anything else under this key is ignored. Old versions of the extension ignore the key.
+
 Entries have no revision of their own: the pair is released and installed as a unit. Unknown
 keys are ignored. The title allow-list is deliberate: a "replace" deletes the installed
 dictionary by title, so a manifest must not be able to name a user's other dictionaries.
@@ -121,10 +124,20 @@ The zips keep **no** `isUpdatable`/`indexUrl`/`downloadUrl` (pair-builder.js `in
 task doc §5.5): upstream per-dictionary auto-update would replace one half and break the pair.
 Updates go through this manifest only.
 
+## How a user learns about a new revision
+
+Settings fetches `latest.json` when it opens and again after every `databaseUpdated` (`checkForDictionaryUpdate`), never
+from an answer kept in memory: another tab may have installed something newer. While any tab holds the installation lock
+the check waits. English pitfalls are asked about only when installed. An older pair gets a line with the date, the size
+and `whats_new`, the button «Обновить» and a dot on «Словари Flib» in the menu; a cut-off or half pair gets a line only.
+Any revision other than the published one counts as old, so a rollback is also offered as a new version. Nothing is
+downloaded without the button; there is no check outside Settings.
+
 ## Publishing a new revision
 
 1. `npm run build:dictionaries -- --dict <dict_base.db>` → `<out>/<revision>/{wty-en-en.zip, flibooster-en-ru.zip, build.json}`.
    The path is required; take the newest source, not the live app database.
+   For the workflow, add an optional release asset `whats-new.json` = `{"ru": "…", "en": "…"}`: it becomes `whats_new`.
 2. Upload both zips under `dictionaries/<revision>/`.
 3. Compute `size` (`stat -c %s`) and `sha256` (`sha256sum`) of each uploaded file.
 4. Upload `latest.json` **last** (after both zips are reachable), with `Cache-Control: no-cache`.

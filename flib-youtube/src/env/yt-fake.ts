@@ -69,6 +69,7 @@ import {
     isValidSeconds,
     isValidVolume,
     parseBridgeMessage,
+    type CaptionsAnswer,
     type Command,
     type Snapshot,
     type YtPlayerEvent,
@@ -82,6 +83,8 @@ export type BridgeClient = {
     command(c: Command): void,
     /** Called on every new snapshot ({name:'snapshot'}) and every player event. */
     onEvent(cb: (e: BridgeClientEvent) => void): () => void,
+    /** Called on every answer to `readCaptions`. */
+    onCaptions?(cb: (answer: CaptionsAnswer) => void): () => void,
 };
 
 const DEFAULT_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -325,10 +328,15 @@ export function createWindowBridgeClient(win: Window): BridgeClient & {dispose()
             try { cb(e); } catch (error) { queueMicrotask(() => { throw error; }); }
         }
     };
+    const captionListeners = new Set<(answer: CaptionsAnswer) => void>();
     const onMessage = (ev: MessageEvent) => {
         if (ev.source !== win) { return; }
         const msg = parseBridgeMessage(ev.data);
         if (msg === null) { return; }
+        if (msg.kind === 'captions') {
+            for (const cb of [...captionListeners]) { cb(msg.captions); }
+            return;
+        }
         current = msg.snapshot;
         notify({name: 'snapshot'});
         if (msg.kind === 'event') { notify(msg.event); }
@@ -347,6 +355,7 @@ export function createWindowBridgeClient(win: Window): BridgeClient & {dispose()
         snapshot: () => current,
         command: post,
         onEvent: (cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
-        dispose: () => { win.removeEventListener('message', onMessage); listeners.clear(); },
+        onCaptions: (cb) => { captionListeners.add(cb); return () => { captionListeners.delete(cb); }; },
+        dispose: () => { win.removeEventListener('message', onMessage); listeners.clear(); captionListeners.clear(); },
     };
 }

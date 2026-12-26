@@ -483,6 +483,18 @@ a.heading-link-light {
     white-space: nowrap;
     padding-left: var(--padding);
 }
+.flib-update-dot {
+    display: inline-block;
+    width: calc(1em * (8 / var(--font-size-no-units)));
+    height: calc(1em * (8 / var(--font-size-no-units)));
+    margin-left: calc(1em * (8 / var(--font-size-no-units)));
+    border-radius: 50%;
+    background-color: var(--accent-color);
+    vertical-align: middle;
+}
+.flib-update-dot[hidden] {
+    display: none;
+}
 .outline-item-icon {
     display: block;
     background-color: var(--button-default-icon-color);

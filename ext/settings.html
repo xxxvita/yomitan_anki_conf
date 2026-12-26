@@ -27,7 +27,7 @@
             <div class="outline-group" data-flib>Flib-club</div>
             <a href="#about-flib-club"  class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="question-mark"></span></span><span class="outline-item-label" data-i18n="settings.flibAbout">About Flib-club</span></a>
             <a href="#flib-server"      class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="key"></span></span><span class="outline-item-label" data-i18n="settings.flibKey">Key and access</span></a>
-            <a href="#flib-dictionaries" class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="book"></span></span><span class="outline-item-label" data-i18n="settings.flibDictionaries">Flib dictionaries</span></a>
+            <a href="#flib-dictionaries" class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="book"></span></span><span class="outline-item-label"><span data-i18n="settings.flibDictionaries">Flib dictionaries</span><span class="flib-update-dot" id="flib-dictionaries-update-dot" role="img" aria-label="New dictionary version" title="New dictionary version" data-i18n-title="settings.dictionariesUpdateDot" data-i18n-aria-label="settings.dictionariesUpdateDot" hidden></span></span></a>
             <a href="#flib-youtube"     class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="monitor"></span></span><span class="outline-item-label" data-i18n="settings.flibYoutube">YouTube</span></a>
             <a href="#flib-cards"       class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="note-card"></span></span><span class="outline-item-label" data-i18n="settings.flibCards">Anki cards</span></a>
             <a href="#flib-view"        class="button outline-item" data-flib><span class="outline-item-left"><span class="outline-item-icon icon" data-icon="palette"></span></span><span class="outline-item-label" data-i18n="settings.flibView">Card view</span></a>
@@ -188,13 +188,14 @@
                 <div class="settings-item-label" data-i18n="settings.dictionaries">Flib dictionaries (EN–EN + EN–RU)</div>
                 <div class="settings-item-description" data-i18n="settings.dictionariesHint">Installs or repairs the dictionary pair of one version. Dictionary settings in profiles are kept.</div>
                 <div class="settings-item-description" id="flib-dictionaries-status" role="status" aria-live="polite"></div>
+                <div class="settings-item-description" id="flib-dictionaries-news" hidden></div>
                 <div class="dictionary-import-progress margin-above" id="flib-dictionaries-progress" hidden>
                     <div class="progress-labels"><div class="progress-status"></div></div>
                     <div class="progress-bar-track"><div class="progress-bar"></div></div>
                 </div>
             </div>
             <div class="settings-item-right">
-                <button type="button" class="low-emphasis dictionary-database-mutating-input" id="flib-dictionaries-button" data-i18n="settings.dictionariesButton">Install or update Flib dictionaries</button>
+                <button type="button" class="low-emphasis dictionary-database-mutating-input" id="flib-dictionaries-button" aria-describedby="flib-dictionaries-status" data-i18n="settings.dictionariesButton">Install or update Flib dictionaries</button>
             </div>
         </div></div>
         <div class="settings-item" id="flib-traps-provisioning"><div class="settings-item-inner settings-item-inner-wrappable">
@@ -202,6 +203,7 @@
                 <div class="settings-item-label" id="flib-traps-label" data-i18n="settings.traps">English pitfalls</div>
                 <div class="settings-item-description" id="flib-traps-description" data-i18n="settings.trapsHint">Show usage notes for easily confused words and phrases in this profile. Turning this off keeps the files on your device.</div>
                 <div class="settings-item-description" id="flib-traps-status" role="status" aria-live="polite"></div>
+                <div class="settings-item-description" id="flib-traps-news" hidden></div>
                 <div class="dictionary-import-progress margin-above" id="flib-traps-progress" hidden>
                     <div class="progress-labels"><div class="progress-status"></div></div>
                     <div class="progress-bar-track"><div class="progress-bar"></div></div>
@@ -209,7 +211,7 @@
             </div>
             <div class="settings-item-right">
                 <label class="toggle"><input type="checkbox" aria-labelledby="flib-traps-label" aria-describedby="flib-traps-description" data-setting="flibTranslation.trapsEnabled"><span class="toggle-body"><span class="toggle-track"></span><span class="toggle-knob"></span></span></label>
-                <button type="button" class="low-emphasis dictionary-database-mutating-input" id="flib-traps-button" data-i18n="settings.trapsButton">Install or update English pitfalls</button>
+                <button type="button" class="low-emphasis dictionary-database-mutating-input" id="flib-traps-button" aria-describedby="flib-traps-label" data-i18n="settings.trapsButton">Install or update English pitfalls</button>
             </div>
         </div></div>
     </div>

@@ -24,7 +24,7 @@ import {createRoot} from 'react-dom/client';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {FLIB_SITE_URL} from '../../../ext/js/data/flib-host.js';
-import type {Command, Snapshot} from '../bridge/protocol';
+import type {CaptionsAnswer, Command, Snapshot} from '../bridge/protocol';
 import type {StorageBackend} from '../env/storage';
 import type {BridgeClient, BridgeClientEvent} from '../env/yt-fake';
 import type {FlibYoutubeHandle, RuntimeLike} from '../entry';
@@ -200,6 +200,42 @@ describe('show()', () => {
         document.getElementById('primary-inner')?.append(below);
         await shown();
         expect(root()?.nextElementSibling).toBe(below);
+    });
+});
+
+describe('captions of YouTube\'s player', () => {
+    it('no subtitles of ours: the panel shows the player\'s; what is translated from them is not contributed', async () => {
+        for (const ours of [false, true]) {
+            youtubePage();
+            const bridge = fakeBridge();
+            const answers = new Set<(a: CaptionsAnswer) => void>();
+            bridge.client.onCaptions = (cb) => { answers.add(cb); return () => { answers.delete(cb); }; };
+            const command = bridge.client.command;
+            bridge.client.command = (c) => {
+                command(c);
+                if (c.name !== 'readCaptions') { return; }
+                queueMicrotask(() => { for (const cb of answers) { cb({videoId: c.videoId, requestId: c.requestId, result: {ok: true, asr: false, cues: [{start: 0, end: 4, text: 'From the player'}]}}); } });
+            };
+            const background = fakeBackground();
+            const real = background.sendMessage.getMockImplementation() as (m: Sent) => Promise<unknown>;
+            background.sendMessage.mockImplementation(async (m: Sent) => {
+                const path = String((m.params as {path?: string} | undefined)?.path);
+                if (!ours && path.startsWith('/api/youtube/subtitles?')) { return {result: {status: 404, statusText: '', headers: [], body: ''}}; }
+                if (m.action === 'flibYoutubeTranslateLines') { background.sent.push(m); return {result: {results: [{ru: 'Да'}]}}; }
+                return await real(m);
+            });
+            const {handle} = await start({bridge, background});
+            handle.show();
+            await shown();
+            await vi.waitFor(() => { expect(root()?.textContent).toContain(ours ? 'Hello brave world' : 'From the player'); }, {timeout: 4000});
+            const {translateWindow} = await import('../yt/translate-api');
+            await translateWindow('vid1', 0, 4000);
+            const params = background.sent.find((m) => m.action === 'flibYoutubeTranslateLines')?.params as Record<string, unknown>;
+            expect(params.lines).toHaveLength(1);
+            expect('videoId' in params).toBe(ours);
+            expect('cues' in params).toBe(ours);
+            handle.stop();
+        }
     });
 });
 

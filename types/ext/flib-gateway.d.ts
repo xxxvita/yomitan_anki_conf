@@ -70,6 +70,22 @@ export type PosTranslationResult = {
     translation: string | null;
 };
 
+/** Запрос значения выражения (POST /v1/sense/resolve): текст кусками, 1 — слова выражения. */
+export type SenseRequest = {
+    v: 1;
+    expression: string;
+    segments: [text: string, hit: 0 | 1][];
+};
+
+/** Разобранный ответ Толмача; `unsure` — всё, что карточка показать не может. */
+export type SenseAnswer = {
+    status: 'sense' | 'not_expression' | 'unsure';
+    codes: string[];
+    /** 0–100. */
+    confidence: number | null;
+    level: 'sure' | 'likely';
+};
+
 /** Ответ «только перевод фразы». */
 export type TranslationResult = {
     translation: string;

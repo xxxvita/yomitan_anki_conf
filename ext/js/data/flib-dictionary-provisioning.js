@@ -208,6 +208,50 @@ export function computeProvisioningPlan(manifest, installed) {
     });
 }
 
+/** Longest «what is new» text, in characters. */
+const WHATS_NEW_MAX_LENGTH = 300;
+
+/**
+ * @param {unknown} value `whats_new` of the manifest as it came from the server.
+ * @returns {import('flib-dictionary-provisioning').WhatsNew|null}
+ */
+function parseWhatsNew(value) {
+    if (!isObject(value)) { return null; }
+    /** @type {import('flib-dictionary-provisioning').WhatsNew} */
+    const result = {};
+    for (const language of /** @type {const} */ (['ru', 'en'])) {
+        const text = value[language];
+        const clean = typeof text === 'string' ? text.replaceAll(/\s+/g, ' ').trim().slice(0, WHATS_NEW_MAX_LENGTH) : '';
+        if (clean !== '') { result[language] = clean; }
+    }
+    return Object.keys(result).length > 0 ? result : null;
+}
+
+/**
+ * Compares a validated manifest with what is installed; the same decisions as an update run makes.
+ * @param {import('flib-dictionary-provisioning').RemoteManifest} manifest
+ * @param {import('flib-dictionary-provisioning').InstalledDictionary[]} installed
+ * @returns {import('flib-dictionary-provisioning').DictionaryUpdate}
+ */
+export function describeDictionaryUpdate(manifest, installed) {
+    const plan = computeProvisioningPlan(manifest, installed);
+    /** @type {import('flib-dictionary-provisioning').DictionaryUpdate['state']} */
+    let state = 'current';
+    if (plan.every(({reason}) => reason === 'missing')) {
+        state = 'not-installed';
+    } else if (plan.some(({reason}) => reason === 'missing' || reason === 'incomplete')) {
+        state = 'incomplete';
+    } else if (plan.some(({reason}) => reason === 'outdated')) {
+        state = 'update';
+    }
+    return {
+        state,
+        publishedAt: manifest.published_at,
+        size: plan.reduce((sum, {entry, action}) => sum + (action === 'skip' ? 0 : entry.size), 0),
+        whatsNew: parseWhatsNew(manifest.whats_new),
+    };
+}
+
 /**
  * Whether every manifest title is installed, fully imported, at the manifest revision.
  * The message is user-facing (Russian).
@@ -230,7 +274,7 @@ export function checkInstalledPair(manifest, installed) {
 }
 
 /**
- * @param {import('flib-dictionary-provisioning').ProvisioningDependencies} deps
+ * @param {Pick<import('flib-dictionary-provisioning').ProvisioningDependencies, 'fetch'>} deps
  * @param {import('flib-dictionary-provisioning').DictionarySource} source
  * @returns {Promise<import('flib-dictionary-provisioning').RemoteManifest>}
  * @throws {Error} On any network, HTTP, JSON or validation failure.
@@ -525,6 +569,22 @@ export function shouldForceWelcome(marker, retryAfter, now) {
     if (typeof retryAfter !== 'number' || !Number.isFinite(retryAfter)) { return true; }
     if (retryAfter > now + FLIB_RETRY_DELAY_MS) { return true; }
     return now >= retryAfter;
+}
+
+/**
+ * Asks the server which version it has. Downloads nothing but the manifest, writes nothing, never throws.
+ * @param {Pick<import('flib-dictionary-provisioning').ProvisioningDependencies, 'fetch'|'getDictionaryInfo'>} deps
+ * @param {import('flib-dictionary-provisioning').DictionarySource} [source]
+ * @returns {Promise<import('flib-dictionary-provisioning').DictionaryUpdateCheck>}
+ */
+export async function checkForDictionaryUpdate(deps, source = 'base') {
+    try {
+        const manifest = await fetchManifest(deps, source);
+        return {update: describeDictionaryUpdate(manifest, await deps.getDictionaryInfo())};
+    } catch (e) {
+        log.warn(toError(e));
+        return {update: null};
+    }
 }
 
 /** @type {?Promise<import('flib-dictionary-provisioning').ProvisioningOutcome>} */

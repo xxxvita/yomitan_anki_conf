@@ -38,6 +38,7 @@
 import {
     EMPTY_SNAPSHOT,
     YT_STATE,
+    captionsMessage,
     eventMessage,
     parseLayerMessage,
     snapshotMessage,
@@ -45,6 +46,7 @@ import {
     type Snapshot,
     type YtPlayerEvent,
 } from './protocol';
+import {createCaptionChoice, createCaptionReader} from './captions';
 
 declare const __FLIB_YT_BRIDGE_AUTOSTART__: boolean | undefined;
 
@@ -54,7 +56,7 @@ type PagePlayer = HTMLElement & Partial<Record<
     'getCurrentTime' | 'getDuration' | 'getPlayerState' | 'getPlaybackRate' | 'getAvailablePlaybackRates' |
     'isMuted' | 'getVolume' | 'getVideoLoadedFraction' | 'getVideoData' | 'getOption' |
     'seekTo' | 'playVideo' | 'pauseVideo' | 'setPlaybackRate' | 'mute' | 'unMute' | 'setVolume' |
-    'loadModule' | 'unloadModule' | 'removeEventListener',
+    'loadModule' | 'unloadModule' | 'setOption' | 'removeEventListener',
     Fn
 >>;
 
@@ -109,23 +111,29 @@ function captionsAreOn(p: PagePlayer): boolean {
     return p.querySelector('.ytp-subtitles-button')?.getAttribute('aria-pressed') === 'true';
 }
 
+/** The track the viewer watches with (for setOption), or null. */
+function captionTrackOf(p: PagePlayer): Record<string, unknown> | null {
+    const track = call(p, 'getOption', 'captions', 'track') as Record<string, unknown> | undefined;
+    return track && typeof track === 'object' && typeof track.languageCode === 'string' && track.languageCode !== '' ? {...track} : null;
+}
+
 export type BridgeHandle = {stop(): void};
 
 /** What a bridge hands over to the one that replaces it. */
-type BridgeState = {subscribed: boolean, captionsWereOn: boolean};
+type BridgeState = {subscribed: boolean, captionsWereOn: boolean, userTrack: Record<string, unknown> | null, trackChanged: boolean};
 /** The handle on window. A page script can put anything there: every use is guarded. */
 type InstalledHandle = BridgeHandle & {state(): BridgeState};
 
 /** Stops the bridge running in `win`, if any, and returns its state. */
 function takeOver(win: Window): BridgeState {
-    const fallback: BridgeState = {subscribed: false, captionsWereOn: false};
+    const fallback: BridgeState = {subscribed: false, captionsWereOn: false, userTrack: null, trackChanged: false};
     try {
         const prev = (win as unknown as Record<string, unknown>)[HANDLE_KEY] as Partial<InstalledHandle> | undefined;
         if (typeof prev !== 'object' || prev === null) { return fallback; }
         let state = fallback;
         if (typeof prev.state === 'function') {
             const s = prev.state();
-            state = {subscribed: s?.subscribed === true, captionsWereOn: s?.captionsWereOn === true};
+            state = {subscribed: s?.subscribed === true, captionsWereOn: s?.captionsWereOn === true, userTrack: typeof s?.userTrack === 'object' ? s.userTrack : null, trackChanged: s?.trackChanged === true};
         }
         if (typeof prev.stop === 'function') { prev.stop(); }
         return state;
@@ -145,6 +153,15 @@ export function startBridge(win: Window): BridgeHandle {
      * module at playback start (IFrameAdapter.ts:183-185).
      */
     let captionsWereOn = inherited.captionsWereOn;
+    /** The viewer's own track: reading ours changes the player's choice, restoreCaptions puts it back. */
+    let userTrack = inherited.userTrack;
+    /** The reader has chosen its own track since the last restore. */
+    let trackChanged = inherited.trackChanged;
+    const noteCaptions = (el: PagePlayer) => {
+        if (!captionsAreOn(el)) { return; }
+        captionsWereOn = true;
+        userTrack = captionTrackOf(el) ?? userTrack;
+    };
     let lastKey = '';
     let lastPostAt = -Infinity;
     let rafId: number | null = null;
@@ -255,6 +272,16 @@ export function startBridge(win: Window): BridgeHandle {
         } catch { /* no Fullscreen API */ }
     };
 
+    const reader = createCaptionReader(win, {
+        getPlayer: findPlayer,
+        onBeforeLoad: () => {
+            const el = findPlayer();
+            if (el !== null) { noteCaptions(el); }
+            trackChanged = true;
+        },
+        isCurrent: (videoId) => new URLSearchParams(win.location.search).get('v') === videoId,
+    });
+
     const execute = (c: Command) => {
         switch (c.name) {
             case 'subscribe': activate(); return;
@@ -262,6 +289,12 @@ export function startBridge(win: Window): BridgeHandle {
             case 'stop': handle.stop(); return;
             case 'requestSnapshot': postNow(); return;
             case 'fullscreen': toggleFullscreen(); return;
+            case 'readCaptions': {
+                const {videoId, requestId} = c;
+                reader.read(videoId, (result) => { if (!stopped) { post(captionsMessage({videoId, requestId, result})); } });
+                return;
+            }
+            case 'cancelCaptions': reader.cancel(); return;
             default: break;
         }
         const el = findPlayer();
@@ -277,12 +310,25 @@ export function startBridge(win: Window): BridgeHandle {
             case 'setVolume': call(el, 'setVolume', c.volume); break;
             case 'loadModule': call(el, 'loadModule', c.module); break;
             case 'unloadModule':
-                captionsWereOn = captionsWereOn || captionsAreOn(el);
+                // The captions that are on now are the reader's: it unloads them itself when it is done.
+                if (reader.busy()) { break; }
+                noteCaptions(el);
                 call(el, 'unloadModule', c.module);
                 break;
             case 'restoreCaptions':
-                if (captionsWereOn) { call(el, 'loadModule', 'captions'); }
+                reader.cancel();
+                if (captionsWereOn) {
+                    call(el, 'loadModule', 'captions');
+                    if (trackChanged && userTrack !== null) {
+                        const choice = createCaptionChoice(win);
+                        choice.keep();
+                        call(el, 'setOption', 'captions', 'track', userTrack);
+                        choice.putBack();
+                    }
+                }
                 captionsWereOn = false;
+                userTrack = null;
+                trackChanged = false;
                 break;
         }
         postNow();
@@ -298,6 +344,7 @@ export function startBridge(win: Window): BridgeHandle {
         stop: () => {
             if (stopped) { return; }
             deactivate();
+            reader.cancel();
             stopped = true;
             win.removeEventListener('message', onMessage);
             try {
@@ -305,7 +352,7 @@ export function startBridge(win: Window): BridgeHandle {
                 if (own[HANDLE_KEY] === handle) { delete own[HANDLE_KEY]; }
             } catch { /* a page script made it read-only */ }
         },
-        state: () => ({subscribed: active, captionsWereOn}),
+        state: () => ({subscribed: active, captionsWereOn, userTrack, trackChanged}),
     };
     try {
         Object.defineProperty(win, HANDLE_KEY, {value: handle, configurable: true, enumerable: false, writable: false});

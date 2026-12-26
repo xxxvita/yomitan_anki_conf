@@ -30,6 +30,8 @@ export type RemoteManifest = {
     revision: string;
     published_at: string;
     dictionaries: RemoteManifestEntry[];
+    /** Optional, shown as plain text in Settings; anything but texts is ignored. Read only by describeDictionaryUpdate. */
+    whats_new?: unknown;
 };
 
 export type RemoteManifestEntry = {
@@ -63,6 +65,23 @@ export type PlanItem = {
     action: PlanAction;
     reason: PlanReason;
 };
+
+/** One or two sentences about the new version, per UI language; an absent language falls back to the other one. */
+export type WhatsNew = {ru?: string, en?: string};
+
+/**
+ * What Settings says about the pair on the server. `incomplete`: an import was cut off or half of the pair is missing.
+ * `size`: bytes that would be downloaded.
+ */
+export type DictionaryUpdate = {
+    state: 'current' | 'update' | 'incomplete' | 'not-installed';
+    publishedAt: string;
+    size: number;
+    whatsNew: WhatsNew | null;
+};
+
+/** `null` = the server did not answer, or its answer was not valid. */
+export type DictionaryUpdateCheck = {update: DictionaryUpdate | null};
 
 export type PairCheck = {ok: true} | {ok: false, message: string};
 

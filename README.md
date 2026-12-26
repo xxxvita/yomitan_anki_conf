@@ -22,6 +22,14 @@ On first start the extension downloads its two dictionaries by itself.
   translation for each meaning, and phrases. The Russian translation can stay
   blurred until you click it, so you try to remember first. On flib.club and
   flibooster.ru it is always blurred.
+- **The meaning that fits this sentence.** Many expressions have several
+  meanings: "let me sleep on it" and "people are sleeping on this band". Press
+  «?» in the card and Flib-club marks the meaning used here and translates the
+  sentence (personal key, the free trial key too). When it is not sure, it says so.
+  Entries also open when other words stand inside the expression: "match her
+  energy" opens "match someone's energy".
+- **Lines from real videos in the dictionary.** Over 10,000 examples in the entries come
+  from YouTube and open the video at the second where the line is said.
 - **Video examples.** Short clips from YouTube and films where the word is
   spoken, with subtitles. They need a personal key: our
   [Telegram bot](https://t.me/flibclub_bot) gives out a free trial key with 50

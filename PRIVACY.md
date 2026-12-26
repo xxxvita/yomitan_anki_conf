@@ -1,6 +1,6 @@
 # Privacy Policy — Flib-club
 
-_Last updated: 2026-12-24 (version 0.9.0)_
+_Last updated: 2026-12-26 (version 0.9.1)_
 
 Flib-club is a browser extension for learning English: it shows the meaning
 of a word under the mouse, finds video examples with that word, and saves
@@ -93,7 +93,11 @@ it and deletes it when the extension starts.
 The extension downloads the main dictionaries at installation. It then downloads
 English pitfalls if enabled (on by default), including after an extension
 update adds this source. Failed installations can retry on later starts.
-Each source also has an install or update button in Settings. These requests
+Each source also has an install or update button in Settings. When Settings
+is opened, and when your dictionaries change while it is open, the extension
+asks this storage for a small file with the number and the date of the latest
+version (for English pitfalls only if they are installed); the dictionaries
+themselves are then downloaded only after you press the button. These requests
 fetch public files and contain no lookup text or personal data.
 
 **Video examples — `cache.flib.club` (the Flib server; the address can be
@@ -130,7 +134,13 @@ server).** Only when you press «?» in the card. Sent: the word under the mouse
 the sentence around it and your personal key (for authorization). The Flib
 server passes the word and the sentence to OpenAI (ChatGPT) to find the part of
 speech and to translate the sentence into Russian, and the answer counts
-against the quota of your key. Nothing is sent until you press the button. In
+against the quota of your key. If the expression has several meanings in the
+dictionary, the same press also sends the expression, the sentence and up to 200
+characters of the text on each side of it (on YouTube, the neighbouring subtitle
+lines) with your key to our own model on the Flib server, which tells the
+extension which meaning is used here. This part does not go to OpenAI, and the
+server neither stores the text nor writes it to its logs. The page address is not
+sent. Nothing is sent until you press the button. In
 the phrase window (Alt+Shift+A) «?» sends the whole English text of the window
 and your personal key instead, and the server passes the text to OpenAI only to
 translate it. A phrase longer than 1000 characters is not sent. The
@@ -349,7 +359,9 @@ video goes to the YouTube page; the rest of the route state stays in the
 background. Without a key, or when the current clip is not a YouTube video, the
 item opens your route page on the site in a new tab.
 
-**«Перевести» (Translate) in the panel** sends the text of the current subtitle line (or of the A-B lines) to the Flib server, which forwards it to OpenAI under your personal key; it is made by the extension's background only when you press the button, and nothing is sent until then. After that press, the lines that got a Russian translation — the Russian text, the start and end time of each line and its number in the video's subtitles — and the video id are also sent to the Flib server (`/v1/youtube/subtitles/contribute`) under your personal key and stored in the shared subtitle base: from then on that Russian text is shown to every user of the site and the extension. No personal data goes with it, and the English text is not sent. As a rule, each line is sent once: the extension remembers the video id and the start and end time of the lines it has sent (see «What is stored on your computer»); a line may be sent again when that note was dropped (after 50 newer videos), was not written in time, or was kept only in memory (private windows).
+**Videos without subtitles in our base.** The panel then takes the English captions from YouTube's own player: with the panel open, the extension turns the player's English track on for a few seconds and reads the captions the player loads from `www.youtube.com`, with the page's own YouTube cookies, as YouTube itself does; your own caption choice on YouTube is put back afterwards. The captions stay in the memory of that tab: they are not stored and not sent to us. The lines you choose to translate, the words you look up and the Anki cards you make from them work as with any other subtitles.
+
+**«Перевести» (Translate) in the panel** sends the text of the current subtitle line (or of the A-B lines) to the Flib server, which forwards it to OpenAI under your personal key; it is made by the extension's background only when you press the button, and nothing is sent until then. After that press, the lines that got a Russian translation — the Russian text, the start and end time of each line and its number in the video's subtitles — and the video id are also sent to the Flib server (`/v1/youtube/subtitles/contribute`) under your personal key and stored in the shared subtitle base: from then on that Russian text is shown to every user of the site and the extension. No personal data goes with it, and the English text is not sent. Translations of YouTube's own captions (see below) are not added to that base. As a rule, each line is sent once: the extension remembers the video id and the start and end time of the lines it has sent (see «What is stored on your computer»); a line may be sent again when that note was dropped (after 50 newer videos), was not written in time, or was kept only in memory (private windows).
 
 Everything else is refused in the extension without a request (403). The panel's
 analytics events and `sendBeacon` calls are answered inside the extension with
@@ -447,7 +459,10 @@ Flib-club не собирает статистику, не следит за п�
 туда фразу. Если вы задали ключ AnkiConnect, он уходит с каждым запросом к
 AnkiConnect. В интернет уходит только
 нужное для функций: загрузка словарей при установке, после добавления нового источника при обновлении
-расширения, при повторе после сбоя или по кнопке в настройках. «Ловушки английского»
+расширения, при повторе после сбоя или по кнопке в настройках. Когда вы открываете
+настройки и когда при открытых настройках меняются ваши словари, расширение запрашивает там же
+небольшой файл с номером и датой последней версии (о «Ловушках английского» — только если они
+установлены); сами словари скачиваются только по кнопке. «Ловушки английского»
 включены по умолчанию, их можно отключить в профиле. Для загрузки словарей слова
 из поиска не передаются. Также предусмотрен поиск видеопримеров на
 нашем сервере (по кнопкам «Примеры», «С учётом моих знаний» и «Понятные»;
@@ -458,7 +473,12 @@ AnkiConnect. В интернет уходит только
 часть речи и перевод предложения по кнопке «?» (передаются слово, предложение
 вокруг него и ваш личный ключ; наш сервер передаёт слово и предложение в
 OpenAI, ChatGPT; само предложение и его перевод хранятся в расширении на вашем
-компьютере — последние 2000, в приватных окнах не хранятся), перевод фразы по
+компьютере — последние 2000, в приватных окнах не хранятся; если у выражения в
+словаре несколько значений, то же нажатие отправляет выражение, предложение, до
+200 знаков текста с каждой стороны (на YouTube — соседние реплики) и ключ нашей
+собственной модели на сервере Flib, которая определяет значение в этом месте: в
+OpenAI эта часть не уходит, сервер текст не хранит и в журналы не пишет, адрес
+страницы не передаётся), перевод фразы по
 кнопке «?» в окне фразы (передаются вся фраза, не длиннее 1000 знаков, и ключ;
 сервер передаёт фразу в OpenAI; фраза и перевод хранятся там же, но не из окна
 внутри другой карточки и не с собственных страниц расширения),
@@ -542,5 +562,5 @@ Anki сохраняет Flibooster, если он запущен: он сам п
 по умолчанию `cache.flib.club`) состояние вашего маршрута с вашим личным ключом; на
 страницу YouTube из ответа попадает только id текущего ролика. Без ключа или если
 текущий ролик не с YouTube, пункт открывает страницу маршрута на сайте в новой
-вкладке. Кнопка «Перевести» в панели отправляет текст текущей строки субтитров (или строк A-B) на сервер Flib, который передаёт его OpenAI под вашим личным ключом; запрос делает фон расширения только по вашему нажатию, до нажатия ничего не отправляется. Строка и её перевод хранятся в расширении на вашем компьютере вместе с переводами предложений по «?» (последние 2000, в приватных окнах не хранятся). После нажатия строки, получившие русский перевод, — русский текст, время начала и конца каждой строки и её номер в субтитрах ролика — и id ролика тоже уходят на сервер Flib под вашим личным ключом и сохраняются в общей базе субтитров: дальше этот русский текст видят все пользователи сайта и расширения. Личные данные с ними не уходят, английский текст не отправляется. Как правило, каждая строка отправляется один раз: расширение помнит id ролика и время начала и конца отправленных строк (ключ `flibYoutubeContributed`, последние 50 роликов; в приватных окнах — только в памяти, пока работает фон расширения); строка может уйти повторно, если эта отметка вытеснена, не успела записаться или жила только в памяти. Свои настройки панель хранит в расширении (ключи `flibYt:`), а не в
+вкладке. Если у ролика нет субтитров в нашей базе, панель берёт английские субтитры у самого плеера YouTube: пока панель открыта, расширение на несколько секунд включает английскую дорожку плеера и читает субтитры, которые он загружает с `www.youtube.com`, с cookie самой страницы YouTube, как это делает YouTube; ваш выбор субтитров на YouTube затем восстанавливается. Эти субтитры остаются в памяти вкладки: они не сохраняются и к нам не отправляются, а их переводы не попадают в общую базу. Кнопка «Перевести» в панели отправляет текст текущей строки субтитров (или строк A-B) на сервер Flib, который передаёт его OpenAI под вашим личным ключом; запрос делает фон расширения только по вашему нажатию, до нажатия ничего не отправляется. Строка и её перевод хранятся в расширении на вашем компьютере вместе с переводами предложений по «?» (последние 2000, в приватных окнах не хранятся). После нажатия строки, получившие русский перевод, — русский текст, время начала и конца каждой строки и её номер в субтитрах ролика — и id ролика тоже уходят на сервер Flib под вашим личным ключом и сохраняются в общей базе субтитров: дальше этот русский текст видят все пользователи сайта и расширения. Личные данные с ними не уходят, английский текст не отправляется. Как правило, каждая строка отправляется один раз: расширение помнит id ролика и время начала и конца отправленных строк (ключ `flibYoutubeContributed`, последние 50 роликов; в приватных окнах — только в памяти, пока работает фон расширения); строка может уйти повторно, если эта отметка вытеснена, не успела записаться или жила только в памяти. Свои настройки панель хранит в расширении (ключи `flibYt:`), а не в
 хранилище youtube.com.
