@@ -76,7 +76,7 @@ Rejected: the client sends the meanings of the open article. Measured by the lab
 - `model` and `dict_ver` are NOT in the answer: the client has no use for them. They go into the server's counters.
 - `unsure` and `unknown_expression` carry no `confidence` and no `level`. An unknown `status` counts as `unsure`, an unknown `level` as `likely`.
 - Errors: 400, 401/403 (plain text), 404 = switched off on the server, 413, 429 = the key's own limit (20 a minute, 500 a day UTC; never repeated by itself), 503 = busy or down, with `Retry-After`. For the card all of them are «Значение не определено».
-- Thresholds (measured by the labelling session, answer key = a confident Opus): `sure` ≥ 90: 98.4 % right on the corrected lists, 97.4 % on ordinary YouTube places, 94.2 % on expressions the model has not seen. `likely` 70–89: about three of four, hence «Похоже». `not_expression` only ≥ 90. Books and web pages are not measured.
+- Levels: `sure` ≥ 90, `likely` 70–89, `not_expression` only ≥ 90 and only when the article has no such literal meaning. A literal meaning that the article does have is answered with its code, always as `likely`. Accuracy by a blind independent judge (Sonnet, 130 random places, two or more meanings in the article): `sure` 71 of 77, `likely` 10 of 16, `not_expression` 17 of 18. The earlier 94–98 % were measured against Opus on Tolmach's own lists and did not see this class of errors. Books and web pages are not measured.
 
 ## 4. When the extension asks Tolmach
 
@@ -149,4 +149,6 @@ PRIVACY.md, both languages, in the «?» paragraph: the text also goes to the Fl
 
 ## 11. Live answers, 2026-12-26
 
-Six bodies recorded from the real card were sent to the live method by the gateway session and given back to the card with the same delay: 0.5–1.1 s from the press to the mark. Five were right. Wrong: "Could I speak to the manager" → `not_expression`, 99, although the dictionary has that meaning since 24.12 (f11453.4); reported to the labelling session as a class, not one word. "Why are you up" opens "are": there is no hidden row `be * up`, it would also catch "is coming up". Not checked yet: the extension against the live server with a real key.
+Six bodies recorded from the real card were sent to the live method by the gateway session and given back to the card with the same delay: 0.5–1.1 s from the press to the mark. Five were right. Wrong: "Could I speak to the manager" → `not_expression`, 99, although the dictionary has that meaning since 24.12 (f11453.4); it was a whole class (1,632 of 2,979 expressions checked again) and is fixed on the server the same day. "Why are you up" opens "are": there is no hidden row `be * up`, it would also catch "is coming up". Not checked yet: the extension against the live server with a real key.
+
+Every insertion of meanings into the dictionary needs a rebuild of Tolmach's package: tell the labelling session.
