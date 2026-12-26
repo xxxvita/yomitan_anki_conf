@@ -146,3 +146,7 @@ PRIVACY.md, both languages, in the «?» paragraph: the text also goes to the Fl
 - Closed: text form (the server builds it from `segments`); accuracy by characters on each side: 0 → 84.4 %, 50 → 94.9, 100 → 95.0, 200 → 95.1.
 - The gateway method: session turmalin-getaway-fd; the model service: the labelling session. Each installs its part with the owner's word given in its own session.
 - OQ-3: which release. Proposed: 0.9.1, together with the player captions, because both touch the panel.
+
+## 11. Live answers, 2026-12-26
+
+Six bodies recorded from the real card were sent to the live method by the gateway session and given back to the card with the same delay: 0.5–1.1 s from the press to the mark. Five were right. Wrong: "Could I speak to the manager" → `not_expression`, 99, although the dictionary has that meaning since 24.12 (f11453.4); reported to the labelling session as a class, not one word. "Why are you up" opens "are": there is no hidden row `be * up`, it would also catch "is coming up". Not checked yet: the extension against the live server with a real key.
