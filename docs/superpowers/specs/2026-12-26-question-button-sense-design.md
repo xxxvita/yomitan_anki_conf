@@ -149,6 +149,8 @@ PRIVACY.md, both languages, in the «?» paragraph: the text also goes to the Fl
 
 ## 11. Live answers, 2026-12-26
 
-Six bodies recorded from the real card were sent to the live method by the gateway session and given back to the card with the same delay: 0.5–1.1 s from the press to the mark. Five were right. Wrong: "Could I speak to the manager" → `not_expression`, 99, although the dictionary has that meaning since 24.12 (f11453.4); it was a whole class (1,632 of 2,979 expressions checked again) and is fixed on the server the same day. "Why are you up" opens "are": there is no hidden row `be * up`, it would also catch "is coming up". Not checked yet: the extension against the live server with a real key.
+Six bodies recorded from the real card were sent to the live method by the gateway session and given back to the card with the same delay: 0.5–1.1 s from the press to the mark. Five were right. Wrong: "Could I speak to the manager" → `not_expression`, 99, although the dictionary has that meaning since 24.12 (f11453.4); it was a whole class (1,632 of 2,979 expressions checked again) and is fixed on the server the same day. "Why are you up" opens "are": there is no hidden row `be * up`, it would also catch "is coming up". After the fix all six are right.
+
+The extension against the live server itself, same day, with a temporary test key (`check/check-live-direct.mjs`, every request except `/v1/sense/resolve` blocked, so GPT counts as unavailable): the same six bodies all right in 0.27–0.5 s (the server had seen them before); six new sentences took 0.7–1.2 s, five got the right meaning, and "I have not seen you in a while" came back `unsure`, so nothing was marked, although f10004.2 fits.
 
 Every insertion of meanings into the dictionary needs a rebuild of Tolmach's package: tell the labelling session.
