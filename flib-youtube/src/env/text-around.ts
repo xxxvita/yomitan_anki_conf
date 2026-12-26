@@ -25,6 +25,9 @@ const AFTER = 'data-flib-after';
 const SIDE_CHARS = 200;
 /** The word's span, its line, the plate: the line is at most this far above the word. */
 const MAX_UP = 6;
+/** A short line ("okay") is trusted only this near to the playback time: the same words stand all over a video. */
+const NEAR_SECONDS = 5;
+const SHORT_LINE_WORDS = 4;
 
 const norm = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
@@ -38,11 +41,12 @@ export function findCue(cues: readonly SubtitleCue[], text: string, time: number
     let best = -1;
     let bestGap = Infinity;
     if (wanted === '') { return best; }
+    const short = wanted.split(' ').length < SHORT_LINE_WORDS;
     for (let i = 0; i < cues.length; ++i) {
         const c = cues[i];
         if (norm(c.text_en) !== wanted) { continue; }
         const gap = time < c.start ? c.start - time : Math.max(0, time - c.end);
-        if (gap < bestGap) {
+        if (gap < bestGap && (gap <= NEAR_SECONDS || !short)) {
             best = i;
             bestGap = gap;
         }
@@ -67,10 +71,13 @@ export function sidesOf(cues: readonly SubtitleCue[], index: number): {before: s
  */
 export function installTextAround(doc: Document, isOurs: (node: Node) => boolean, getCues: () => readonly SubtitleCue[] | undefined): () => void {
     let last: Element | null = null;
-    const onAsk = (event: Event) => {
+    const forget = () => {
         last?.removeAttribute(BEFORE);
         last?.removeAttribute(AFTER);
         last = null;
+    };
+    const onAsk = (event: Event) => {
+        forget();
         const word = event.target;
         if (!(word instanceof Element) || !isOurs(word)) { return; }
         const cues = getCues() ?? [];
@@ -78,12 +85,12 @@ export function installTextAround(doc: Document, isOurs: (node: Node) => boolean
         let holder: Element = word;
         let sides = {before: '', after: ''};
         let node: Element | null = word;
-        for (let i = 0; node !== null && i < MAX_UP; ++i) {
+        for (let i = 0; node !== null && isOurs(node) && i < MAX_UP; ++i) {
             const index = findCue(cues, node.textContent ?? '', time);
             if (index >= 0) {
                 holder = node;
+                // The outermost match: the word itself may equal another line of the video.
                 sides = sidesOf(cues, index);
-                break;
             }
             node = node.parentElement;
         }
@@ -93,5 +100,8 @@ export function installTextAround(doc: Document, isOurs: (node: Node) => boolean
         last = holder;
     };
     doc.addEventListener(EVENT, onAsk);
-    return () => { doc.removeEventListener(EVENT, onAsk); };
+    return () => {
+        doc.removeEventListener(EVENT, onAsk);
+        forget();
+    };
 }

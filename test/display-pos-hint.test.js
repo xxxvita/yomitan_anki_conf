@@ -342,6 +342,64 @@ describe('DisplayPosHint', () => {
             expect(strips()).toHaveLength(1);
             expect(here()).toStrictEqual([]);
         });
+        test('the meaning does not wait for GPT', async () => {
+            const gpt = deferred();
+            detect.mockReturnValue(gpt.promise);
+            showSenses();
+            button.click();
+            await flush();
+            expect(here()).toStrictEqual(['f2000.2']);
+            gpt.resolve({pos: 'verb', translation: TRANSLATION});
+            await flush();
+            expect(strips()).toHaveLength(1);
+            expect(here()).toStrictEqual(['f2000.2']);
+        });
+        test('Tolmach is down, the translation is cached, two parts of speech: GPT still finds the part of speech', async () => {
+            lookup.mockResolvedValue({translation: TRANSLATION});
+            resolveSense.mockRejectedValue(gatewayError('flib_http_error'));
+            detect.mockResolvedValue({pos: 'noun', translation: TRANSLATION});
+            showSenses({}, ['f2000.1', 'f2000.2'], ['v', 'n']);
+            await flush();
+            button.click();
+            await flush();
+            await flush();
+            expect(detect).toHaveBeenCalledTimes(1);
+            expect(display.selectedIndex).toBe(1);
+        });
+        test('after the meaning is found nothing moves the card away; without a translation the press asks only GPT', async () => {
+            detect.mockRejectedValueOnce(gatewayError('flib_network'));
+            showSenses({}, ['f2000.1', 'f2000.2'], ['v', 'n']);
+            button.click();
+            await flush();
+            expect(button.disabled).toBe(false);
+            detect.mockResolvedValue({pos: 'noun', translation: TRANSLATION});
+            button.click();
+            await flush();
+            expect(resolveSense).toHaveBeenCalledTimes(1);
+            expect(display.selectedIndex).toBe(0);
+            expect(strips()).toHaveLength(1);
+            expect(button.disabled).toBe(true);
+        });
+        test('the user moves to another expression while Tolmach thinks: the mark goes to the one that was asked, the other can be asked', async () => {
+            const tolmach = deferred();
+            resolveSense.mockReturnValueOnce(tolmach.promise);
+            showSenses({}, ['f2000.1', 'f2000.2'], ['v', 'v']);
+            const [, second] = /** @type {{headwords: object[]}[]} */ (display.dictionaryEntries);
+            second.headwords = [{term: 'hook', wordClasses: ['v'], sources: [{originalText: 'hook'}]}];
+            button.click();
+            display.selectedIndex = 1;
+            tolmach.resolve({status: 'not_expression', codes: [], confidence: 95, level: 'likely'});
+            await flush();
+            const [a, b] = display.dictionaryEntryNodes;
+            expect(a.querySelectorAll('.fc-sense-none')).toHaveLength(1);
+            expect(b.querySelectorAll('.fc-sense-none')).toHaveLength(0);
+            display.selectedIndex = 1;
+            display.trigger('currentEntryChanged', {index: 1});
+            expect(button.disabled).toBe(false);
+            button.click();
+            await flush();
+            expect(resolveSense.mock.calls.map(([body]) => body.expression)).toStrictEqual(['hook up with', 'hook']);
+        });
         test('three seconds without an answer: the card stays, the press can be repeated', async () => {
             vi.useFakeTimers();
             try {

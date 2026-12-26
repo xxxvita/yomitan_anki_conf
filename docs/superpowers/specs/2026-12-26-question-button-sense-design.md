@@ -118,7 +118,9 @@ The text around stays in the card's memory and leaves the browser only after the
 | mark on a meaning                                | card DOM                                             | new mark function                    | user              | the card  |
 | server memory of answers, counters               | see DESIGN.md                                        | server                               | server            | server    |
 
-Nothing new is stored on the user's disk.
+The extension itself writes nothing new to disk. The text around stands in the card's `history.state`, beside the sentence, and a browser may keep that in its own session file.
+
+Audit 2026-12-26 (independent, six HIGH, all fixed with a test each): the meaning waited for GPT; a failed Tolmach blocked the part of speech; a second press moved the card off the meaning; the mark could go to another expression after the user moved on; an emoji before the word switched the feature off (offsets are in code points); a one-word cue elsewhere in the video gave wrong neighbours. Also: `flib-text-around` is fired only on YouTube, and nothing is read around a word inside an input or an editor.
 
 ## 8. Edge cases (tests)
 

@@ -97,11 +97,22 @@ export function splitHit(headword, original) {
 }
 
 /**
+ * ⚠️ Место слова в предложении приходит в знаках Юникода (text-source-generator.js), а строка мерится
+ * в UTF-16: эмодзи перед словом сдвигает его на единицу.
+ * @param {string} text
+ * @param {number} offset
+ * @returns {number}
+ */
+export function toStringOffset(text, offset) {
+    return offset < 0 ? offset : [...text].slice(0, offset).join('').length;
+}
+
+/**
  * @typedef {object} SenseSource
  * @property {string} headword Заголовок статьи, на которой стоит карточка.
  * @property {string} original Текст страницы, по которому статья нашлась.
  * @property {string} sentence
- * @property {number} offset Где в предложении стоит `original`.
+ * @property {number} offset Где в предложении стоит `original`, в знаках Юникода.
  * @property {string} [before] Текст страницы перед предложением.
  * @property {string} [after] Текст страницы после предложения.
  */
@@ -112,6 +123,7 @@ export function splitHit(headword, original) {
  */
 export function buildSenseRequest({headword, original, sentence, offset, before = '', after = ''}) {
     const expression = headword.trim();
+    offset = toStringOffset(sentence, offset);
     if (expression === '' || original.trim() === '' || offset < 0 || sentence.slice(offset, offset + original.length) !== original) { return null; }
     let left = sentence.slice(0, offset);
     let right = sentence.slice(offset + original.length);
@@ -124,7 +136,11 @@ export function buildSenseRequest({headword, original, sentence, offset, before 
         if (cutEnd !== right) { after = ''; }
         right = cutEnd;
     }
-    const hit = splitHit(headword, original);
+    const trimmed = original.trim();
+    const padding = original.indexOf(trimmed);
+    left += original.slice(0, padding);
+    right = original.slice(padding + trimmed.length) + right;
+    const hit = splitHit(headword, trimmed);
     // Соседний текст ужимается, пока тело не влезет: предложение важнее.
     for (; sideMax >= 0; sideMax -= 50) {
         /** @type {[string, 0|1][]} */

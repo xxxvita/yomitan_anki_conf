@@ -74,6 +74,11 @@ describe('buildSenseRequest', () => {
         const sentence = 'Go on, I said, go on!';
         expect(buildSenseRequest({headword: 'go on', original: 'go on', sentence, offset: 15})?.segments).toStrictEqual([['Go on, I said, ', 0], ['go on', 1], ['!', 0]]);
     });
+    test('an emoji before the word; a space inside the found text is not a word', () => {
+        expect(buildSenseRequest({headword: 'go on', original: 'go on', sentence: '😀 I go on.', offset: 4})?.segments).toStrictEqual([['😀 I ', 0], ['go on', 1], ['.', 0]]);
+        expect(buildSenseRequest({headword: 'go on', original: ' go on ', sentence: 'I go on.', offset: 1})).toBeNull();
+        expect(buildSenseRequest({headword: 'go on', original: ' go on', sentence: 'I go on.', offset: 1})?.segments).toStrictEqual([['I ', 0], ['go on', 1], ['.', 0]]);
+    });
     test('the words are not where the sentence says: no request', () => {
         expect(buildSenseRequest({headword: 'go on', original: 'go on', sentence: 'We go home', offset: 3})).toBeNull();
         expect(buildSenseRequest({headword: 'go on', original: 'go on', sentence: 'go on', offset: -1})).toBeNull();

@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import {toStringOffset} from '../data/flib-sense-request.js';
+
 /*
  * Текст страницы слева и справа от предложения: по нему Толмач выбирает значение.
  * Остаётся в памяти карточки, пока пользователь не нажмёт «?».
@@ -32,6 +34,7 @@ export const BEFORE_ATTRIBUTE = 'data-flib-before';
 
 export const AFTER_ATTRIBUTE = 'data-flib-after';
 
+const YOUTUBE_HOSTS = new Set(['www.youtube.com', 'youtube.com']);
 const SIDE_CHARS = 200;
 /** Соседних абзацев с каждой стороны: дальше обычно уже меню и подписи. */
 const SIDE_PARAGRAPHS = 2;
@@ -52,13 +55,16 @@ function nearest(text, side) {
  * @param {import('text-source').TextSource} textSource Найденный текст.
  * @param {{text: string, offset: number}} sentence Предложение вокруг него.
  * @param {boolean} layoutAwareScan
+ * @param {string} [host] Сайт, на котором стоит слово.
  * @returns {?{before: string, after: string}} `null` — рядом ничего нет.
  */
-export function getTextAround(textSource, sentence, layoutAwareScan) {
+export function getTextAround(textSource, sentence, layoutAwareScan, host = window.location.hostname) {
     const range = /** @type {{range?: Range}} */ (textSource).range;
     const element = range?.startContainer.parentElement ?? null;
-    if (element === null) { return null; }
-    element.dispatchEvent(new Event(TEXT_AROUND_EVENT, {bubbles: true}));
+    // Поле ввода: рядом чужой текст страницы, а выше — черновик пользователя. Наружу не идёт ни то, ни другое.
+    if (element === null || /** @type {{imposterSourceElement?: ?Element}} */ (textSource).imposterSourceElement || element.closest('[contenteditable]:not([contenteditable=false]), textarea, input') !== null) { return null; }
+    // ⚠️ Только там, где стоит наша панель: событие на любом сайте показало бы ему, какие слова ищут.
+    if (YOUTUBE_HOSTS.has(host)) { element.dispatchEvent(new Event(TEXT_AROUND_EVENT, {bubbles: true})); }
     const holder = element.closest(`[${BEFORE_ATTRIBUTE}], [${AFTER_ATTRIBUTE}]`);
     if (holder !== null) {
         return clean(nearest(holder.getAttribute(BEFORE_ATTRIBUTE) ?? '', 'before'), nearest(holder.getAttribute(AFTER_ATTRIBUTE) ?? '', 'after'));
@@ -72,10 +78,11 @@ export function getTextAround(textSource, sentence, layoutAwareScan) {
     const text = source.text();
     // Длина слева приходит в знаках Юникода, а строка мерится в UTF-16.
     const start = [...text].slice(0, startLength).join('').length;
+    const offset = toStringOffset(sentence.text, sentence.offset);
     const left = text.slice(0, start);
     const right = text.slice(start);
-    const head = sentence.text.slice(0, sentence.offset);
-    const tail = sentence.text.slice(sentence.offset);
+    const head = sentence.text.slice(0, offset);
+    const tail = sentence.text.slice(offset);
     if (!left.endsWith(head) || !right.startsWith(tail)) { return null; }
     return clean(nearest(left.slice(0, left.length - head.length), 'before'), nearest(right.slice(tail.length), 'after'));
 }

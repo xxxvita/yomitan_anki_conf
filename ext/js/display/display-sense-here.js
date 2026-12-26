@@ -45,7 +45,8 @@ export function markSenseHere(entry, codes, {likely = false, title = ''} = {}) {
             item.classList.add(likely ? 'fc-sense-likely' : 'fc-sense-here');
             const label = createNote('fc-sense-here-label', likely ? 'sense.likely' : 'sense.here');
             if (title !== '') { label.title = title; }
-            item.prepend(label);
+            // Колонка перевода уже собрана: английская половина лежит в своей ячейке сетки.
+            (item.querySelector(':scope > .fc-gloss-en') ?? item).prepend(label);
             first ??= item;
             continue;
         }

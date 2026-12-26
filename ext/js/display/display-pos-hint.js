@@ -159,8 +159,14 @@ export class DisplayPosHint {
          * @type {Map<string, SenseAnswer>}
          */
         this._senseCache = new Map();
-        /** Толмач уже ответил про текущую выдачу (сбой не считается: его можно повторить). */
-        this._senseDone = false;
+        /**
+         * Выражения текущей выдачи, про которые Толмач ответил: отмечено значение или нет. Сбоя здесь
+         * нет: его можно повторить.
+         * @type {Map<string, boolean>}
+         */
+        this._senseResults = new Map();
+        /** @type {?number} Статья с отмеченным значением. */
+        this._senseTarget = null;
         /** Запрос Толмачу в полёте: при смене карточки его надо оборвать. */
         this._senseBusy = false;
         /** Текст подсказки по умолчанию; результат и ошибки его заменяют до смены выдачи. */
@@ -222,6 +228,8 @@ export class DisplayPosHint {
         });
         this._display.on('contentClear', () => { this._reset(true); });
         this._display.on('optionsUpdated', () => { this._render(); });
+        // У соседней статьи может быть другое выражение, про которое ещё не спрашивали.
+        this._display.on('currentEntryChanged', () => { this._render(); });
         this._reset(true);
     }
 
@@ -232,7 +240,8 @@ export class DisplayPosHint {
     _reset(cleared) {
         this._cleared = cleared;
         this._requestId += 1;
-        this._senseDone = false;
+        this._senseResults.clear();
+        this._senseTarget = null;
         if (this._senseBusy) {
             this._senseBusy = false;
             // Обрыв нужен только серверу: ответ всё равно выброшен.
@@ -336,15 +345,26 @@ export class DisplayPosHint {
         return word === '' ? null : {word, sentence: sentence.trim()};
     }
 
+    /** @returns {string} Заголовок выбранной статьи; '' — статьи нет. */
+    _getSelectedTerm() {
+        const {dictionaryEntries, selectedIndex} = this._display;
+        const entry = dictionaryEntries[selectedIndex] ?? dictionaryEntries[0];
+        return typeof entry !== 'undefined' && entry.type === 'term' ? entry.headwords[0]?.term ?? '' : '';
+    }
+
+    /** @returns {?SenseRequest} Вопрос Толмачу, на который ещё нет ответа. */
+    _getOpenSenseRequest() {
+        return this._senseResults.has(this._getSelectedTerm()) ? null : this._getSenseRequest();
+    }
+
     /**
      * Статьи того же выражения, что выбранная: у глагола и существительного они могут быть отдельными.
      * @returns {number[]}
      */
     _getSenseEntryIndexes() {
-        const {dictionaryEntries, selectedIndex} = this._display;
-        const selected = dictionaryEntries[selectedIndex] ?? dictionaryEntries[0];
-        if (typeof selected === 'undefined' || selected.type !== 'term') { return []; }
-        const term = selected.headwords[0]?.term;
+        const {dictionaryEntries} = this._display;
+        const term = this._getSelectedTerm();
+        if (term === '') { return []; }
         /** @type {number[]} */
         const indexes = [];
         for (const [i, entry] of dictionaryEntries.entries()) {
@@ -453,7 +473,9 @@ export class DisplayPosHint {
         if (this._isPhrase()) { return this._getPhraseState(); }
         if (this._getQuery() === null) { return 'no-query'; }
         // ⚠️ Раньше проверки перевода: он бывает из кеша, а значение ещё не спрошено.
-        if (!this._senseDone && this._getSenseRequest() !== null) { return 'idle'; }
+        if (this._getOpenSenseRequest() !== null) { return 'idle'; }
+        // Значение отмечено: часть речи карточку больше не двигает, нажатие нужно только ради перевода.
+        if (this._senseResults.get(this._getSelectedTerm()) === true) { return this._strip === null && !this._isPosOnly() ? 'idle' : 'translated'; }
         if (this._knownPosCount() >= 2) { return 'idle'; }
         // Выбирать не из чего: без перевода (вложенное окно, длинная фраза) это
         // старое «нечего спрашивать», иначе нажатие нужно ради перевода, пока его нет.
@@ -481,7 +503,7 @@ export class DisplayPosHint {
         if (Object.hasOwn(PHRASE_STATE_TITLE, state)) { return translate(PHRASE_STATE_TITLE[state], TEXT_PARAMS); }
         // Погашена из-за видимого перевода: прежний результат в подсказке был бы устаревшим,
         // но что вышло со значением, сказать надо.
-        if (this._message !== '' && (state !== 'translated' || this._senseDone)) { return this._message; }
+        if (this._message !== '' && (state !== 'translated' || this._senseResults.size > 0)) { return this._message; }
         if (this._isPhrase()) { return translate('pos.phraseButton'); }
         return translate(!this._cleared && this._getSenseRequest() !== null ? 'pos.buttonSense' : 'pos.button');
     }
@@ -522,45 +544,85 @@ export class DisplayPosHint {
         const query = /** @type {{word: string, sentence: string}} */ (this._getQuery());
         // Статья под пользователем в момент нажатия: туда встанет полоса, если у ответа нет цели.
         const hostIndex = this._display.selectedIndex;
-        const sense = this._senseDone ? null : this._getSenseRequest();
-        // Перевод уже на экране: GPT спрашивать незачем, нужен только Толмач.
-        const needText = sense === null || this._strip === null;
+        // ⚠️ Тоже в момент нажатия: пока идёт запрос, пользователь может перейти к другому слову.
+        const term = this._getSelectedTerm();
+        const indexes = this._getSenseEntryIndexes();
+        const sense = this._getOpenSenseRequest();
         const requestId = this._requestId;
+        const isCurrent = () => requestId === this._requestId;
         this._busy = true;
         this._senseBusy = sense !== null;
         this._render();
-        const textRequest = needText ? this._requestText(query) : Promise.resolve(null);
-        if (sense !== null) {
-            // Перевод показывается сразу; карточка с места не сходит, пока значение не известно.
-            void textRequest.then((outcome) => {
-                if (requestId !== this._requestId || outcome === null || !('answer' in outcome)) { return; }
-                this._setStrip(outcome.answer.translation, query.sentence, hostIndex);
-                this._paintStrip();
-            });
+        try {
+            // Каждый ответ показывается сам, как только пришёл: зависший сосед ему не помеха.
+            // Перевод уже на экране — GPT спрашивать незачем, нужен только Толмач.
+            const textRequest = sense !== null && this._strip !== null ?
+Promise.resolve(null) :
+this._requestText(query).then((outcome) => {
+    if (isCurrent() && sense !== null && 'answer' in outcome) {
+        this._setStrip(outcome.answer.translation, query.sentence, this._senseTarget ?? hostIndex);
+        this._paintStrip();
+    }
+    return outcome;
+});
+            const senseRequest = sense === null ?
+Promise.resolve(false) :
+this._requestSense(sense).then((answer) => {
+    if (!isCurrent()) { return false; }
+    this._senseBusy = false;
+    if (answer === null) { return false; }
+    const shown = this._showSense(answer, indexes);
+    this._senseResults.set(term, shown);
+    return shown;
+});
+            let [text, found] = await Promise.all([textRequest, senseRequest]);
+            if (!isCurrent()) { return; }
+            found ||= this._senseResults.get(term) === true;
+            if (text === null && !found && this._knownPosCount() >= 2) {
+                // Значения нет, а частей речи несколько: их знает только GPT.
+                text = await this._requestText(query);
+                if (!isCurrent()) { return; }
+            }
+            this._showOutcome(text, found, {asked: sense !== null, sentence: query.sentence, hostIndex});
+        } finally {
+            if (isCurrent()) {
+                this._busy = false;
+                this._senseBusy = false;
+                this._render();
+            }
         }
-        const [text, found] = await Promise.all([textRequest, sense === null ? null : this._requestSense(sense)]);
-        if (requestId !== this._requestId) { return; }
-        this._busy = false;
-        this._senseBusy = false;
-        if (sense !== null) { this._senseDone = found !== null; }
-        if (found !== null && this._showSense(found, text)) {
-            this._render();
+    }
+
+    /**
+     * Что осталось сказать, когда оба запроса закончились.
+     * @param {?TextOutcome} text `null` — GPT не спрашивали.
+     * @param {boolean} found Значение отмечено: оно и решает, где стоит карточка.
+     * @param {{asked: boolean, sentence: string, hostIndex: number}} details `asked` — Толмача спрашивали этим нажатием.
+     */
+    _showOutcome(text, found, {asked, sentence, hostIndex}) {
+        if (found) {
+            if (text !== null && 'error' in text) {
+                this._message = translate('sense.noTranslation', {reason: this._getErrorText(text.error)});
+            } else if (text !== null) {
+                this._setStrip(text.answer.translation, sentence, this._senseTarget ?? hostIndex);
+                this._paintStrip();
+            }
             return;
         }
         if (text === null) {
             this._setLabel('', null);
         } else if ('answer' in text) {
-            this._showAnswer(text.answer, query.sentence, hostIndex);
+            this._showAnswer(text.answer, sentence, hostIndex);
         } else {
             // ⚠️ Полоса, уже нарисованная показом без нажатия, остаётся (spec §5:
             // ошибка лишь не рисует новую).
             this._showError(text.error);
+            return;
         }
-        if (sense !== null && (text === null || 'answer' in text) && this._label?.dataset.error !== 'true') {
+        if (asked && this._label?.dataset.error !== 'true') {
             const unknown = translate('sense.unknown');
             this._message = this._message === '' || text === null ? unknown : `${this._message}. ${unknown}`;
         }
-        this._render();
     }
 
     /**
@@ -623,13 +685,13 @@ export class DisplayPosHint {
     /**
      * Отмечает найденное значение в статьях выражения и подводит к нему карточку.
      * @param {SenseAnswer} answer
-     * @param {?TextOutcome} text Что вышло с переводом.
+     * @param {number[]} entryIndexes Статьи выражения, про которое спрашивали.
      * @returns {boolean} `false` — показать нечего: значение не определено или его нет в этом словаре.
      */
-    _showSense({status, codes, confidence, level}, text) {
+    _showSense({status, codes, confidence, level}, entryIndexes) {
         if (status === 'unsure') { return false; }
         const nodes = this._display.dictionaryEntryNodes;
-        const indexes = this._getSenseEntryIndexes().filter((i) => typeof nodes[i] !== 'undefined');
+        const indexes = entryIndexes.filter((i) => typeof nodes[i] !== 'undefined');
         const present = getEntrySenseCodes(indexes.map((i) => nodes[i]));
         const wanted = status === 'not_expression' ? [...present].map((code) => code.replace(/\.\d+$/, '.0')) : codes.filter((code) => present.has(code));
         if (wanted.length === 0) { return false; }
@@ -646,13 +708,13 @@ export class DisplayPosHint {
             }
         }
         // Полоса переезжает в статью значения ДО перехода, как и по части речи.
-        if (target >= 0) { this._stripHost = target; }
+        if (target >= 0) {
+            this._stripHost = target;
+            this._senseTarget = target;
+        }
         this._paintStrip();
         this._setLabel('', null);
         this._message = title;
-        if (text !== null && 'error' in text) {
-            this._message = translate('sense.noTranslation', {reason: this._getErrorText(text.error)});
-        }
         if (mark !== null) {
             // Раскрывает и свёрнутую статью (display-more-entries.js).
             this._display.focusEntryDefinition(target, 0);

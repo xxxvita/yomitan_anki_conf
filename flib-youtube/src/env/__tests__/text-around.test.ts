@@ -54,6 +54,17 @@ describe('text around a subtitle line', () => {
         expect(findCue(cues, 'He called me.', 19)).toBe(3);
         expect(findCue(cues, ' ', 0)).toBe(-1);
     });
+    it('a word that equals a far line of the video: the line it stands in wins', () => {
+        const all = [cue(0, 'that is okay with me'), cue(2, 'near'), cue(300, 'far'), cue(302, 'okay'), cue(304, 'away')];
+        stop();
+        stop = installTextAround(document, (node) => document.querySelector('.line')?.contains(node) === true, () => all);
+        document.body.innerHTML = '<div class="line"><span>that is</span> <span id="w">okay</span> <span>with me</span></div>';
+        ask('w');
+        expect(line()?.getAttribute('data-flib-after')).toBe('near far okay away');
+        document.body.innerHTML = '<div class="line"><span id="w">okay</span> <span>then</span></div>';
+        ask('w');
+        expect(document.getElementById('w')?.getAttribute('data-flib-after')).toBe('');
+    });
     it('no more lines than needed', () => {
         const many = Array.from({length: 100}, (_, i) => cue(i * 2, `line number ${i}`));
         const {before, after} = sidesOf(many, 50);
