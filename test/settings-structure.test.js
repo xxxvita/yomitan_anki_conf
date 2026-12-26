@@ -40,6 +40,7 @@ const MARKUP_CHANGES = new Map([
     ['a href=#tags', 'a data-i18n=settings.tags href=#tags'],
     ['textarea class=user-tags-textarea id=user-tags-textarea placeholder=grammar vocab news rows=8 spellcheck=false', 'textarea class=user-tags-textarea data-i18n-placeholder=settings.tagsPlaceholder id=user-tags-textarea placeholder=grammar vocab news rows=8 spellcheck=false'],
     ['button class=default id=user-tags-save type=button', 'button class=default data-i18n=settings.tagsSave id=user-tags-save type=button'],
+    ['button class=low-emphasis dictionary-database-mutating-input data-i18n=settings.dictionariesButton id=flib-dictionaries-button type=button', 'button aria-describedby=flib-dictionaries-status class=low-emphasis dictionary-database-mutating-input data-i18n=settings.dictionariesButton id=flib-dictionaries-button type=button'],
 ]);
 const SCOPE = ':root[data-page-type=settings]';
 

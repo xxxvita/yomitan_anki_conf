@@ -18,18 +18,7 @@
 import JSZip from 'jszip';
 import {createHash} from 'node:crypto';
 import {describe, expect, test, vi} from 'vitest';
-import {
-    FLIB_DICTIONARIES_BASE_URL,
-    FLIB_DICTIONARIES_MANIFEST_URL,
-    FLIB_DICTIONARY_TITLES,
-    FLIB_MAX_ZIP_SIZE,
-    FLIB_RETRY_DELAY_MS,
-    checkInstalledPair,
-    computeProvisioningPlan,
-    provisionFlibDictionaries,
-    shouldForceWelcome,
-    validateRemoteManifest,
-} from '../ext/js/data/flib-dictionary-provisioning.js';
+import {checkForDictionaryUpdate, checkInstalledPair, computeProvisioningPlan, describeDictionaryUpdate, FLIB_DICTIONARIES_BASE_URL, FLIB_DICTIONARIES_MANIFEST_URL, FLIB_DICTIONARY_TITLES, FLIB_MAX_ZIP_SIZE, FLIB_RETRY_DELAY_MS, provisionFlibDictionaries, shouldForceWelcome, validateRemoteManifest} from '../ext/js/data/flib-dictionary-provisioning.js';
 
 const REVISION = '100-200-abcdef012345';
 const OLD_REVISION = '90-190-0123456789ab';
@@ -211,6 +200,67 @@ describe('computeProvisioningPlan', () => {
     });
     test('ignores unrelated dictionaries', () => {
         expect(plan([{title: 'JMdict', revision: 'x', importSuccess: false}])).toEqual([`${HOST}:import:missing`, `${TRANSLATION}:import:missing`]);
+    });
+});
+
+describe('describeDictionaryUpdate', () => {
+    const current = [{title: HOST, revision: REVISION, importSuccess: true}, {title: TRANSLATION, revision: REVISION, importSuccess: true}];
+    const old = current.map((row) => ({...row, revision: 'old'}));
+    const bothSizes = entry(HOST).size + entry(TRANSLATION).size;
+
+    test('the same revision is current', () => {
+        expect(describeDictionaryUpdate(manifest(), current)).toStrictEqual({state: 'current', publishedAt: '2026-10-18T10:00:00Z', size: 0, whatsNew: null});
+    });
+    test('another revision is an update with the date and the size of both files', () => {
+        expect(describeDictionaryUpdate(manifest(), old)).toStrictEqual({state: 'update', publishedAt: '2026-10-18T10:00:00Z', size: bothSizes, whatsNew: null});
+    });
+    test('nothing installed is not an update', () => {
+        expect(describeDictionaryUpdate(manifest(), []).state).toBe('not-installed');
+        expect(describeDictionaryUpdate(manifest(), [{title: 'JMdict', revision: 'x'}]).state).toBe('not-installed');
+    });
+    test('a cut-off import or half of the pair is incomplete, and only the needed files count', () => {
+        expect(describeDictionaryUpdate(manifest(), [current[0], {...current[1], importSuccess: false}])).toMatchObject({state: 'incomplete', size: entry(TRANSLATION).size});
+        expect(describeDictionaryUpdate(manifest(), [current[0]])).toMatchObject({state: 'incomplete', size: entry(TRANSLATION).size});
+    });
+    test('what is new: both languages, spaces joined, long text cut', () => {
+        const value = {...manifest(), whats_new: {ru: '  2 334 новые\n статьи ', en: 'x'.repeat(400)}};
+        expect(validateRemoteManifest(value).ok).toBe(true);
+        const {whatsNew} = describeDictionaryUpdate(value, old);
+        expect(whatsNew?.ru).toBe('2 334 новые статьи');
+        expect(whatsNew?.en?.length).toBe(300);
+    });
+    test.each([
+        ['a string', 'text'],
+        ['null', null],
+        ['an array', ['a']],
+        ['numbers', {ru: 1, en: 2}],
+        ['empty texts', {ru: ' ', en: ''}],
+    ])('what is new as %s is ignored, the manifest stays valid', (_name, value) => {
+        const body = {...manifest(), whats_new: value};
+        expect(validateRemoteManifest(body).ok).toBe(true);
+        expect(describeDictionaryUpdate(/** @type {*} */ (body), old).whatsNew).toBeNull();
+    });
+});
+
+describe('checkForDictionaryUpdate', () => {
+    const outdated = [{title: HOST, revision: 'old'}, {title: TRANSLATION, revision: 'old'}];
+    test('asks only for the manifest and changes nothing', async () => {
+        const f = createFakes({installed: outdated});
+        const result = await checkForDictionaryUpdate(f.deps);
+        expect(result.update?.state).toBe('update');
+        expect(f.calls).toStrictEqual([`fetch:${FLIB_DICTIONARIES_MANIFEST_URL}`, 'getDictionaryInfo']);
+        expect(f.statuses).toStrictEqual([]);
+    });
+    test.each([
+        ['offline', {offline: true}],
+        ['HTTP 404', {manifestStatus: 404}],
+        ['broken JSON', {manifestBody: '<html>'}],
+        ['wrong contract', {manifestBody: {schema: 2}}],
+        ['database error', {dictionaryInfoThrows: true}],
+    ])('%s gives nulls and never throws', async (_name, options) => {
+        const f = createFakes({installed: outdated, ...options});
+        expect(await checkForDictionaryUpdate(f.deps)).toStrictEqual({update: null});
+        expect(f.calls.some((call) => /^(setMarker|setRetryAfter|import)/.test(call))).toBe(false);
     });
 });
 
