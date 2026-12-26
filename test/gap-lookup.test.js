@@ -88,6 +88,8 @@ describe('getGapFirstWordForms', () => {
         expect(getGapFirstWordForms('had')).toContain('have');
         expect(getGapFirstWordForms('took')).toContain('take');
         expect(getGapFirstWordForms('going')).toContain('go');
+        expect(getGapFirstWordForms('struck')).toContain('strike');
+        expect(getGapFirstWordForms('frozen')).toContain('freeze');
     });
     test('the word itself is always a form', () => {
         expect(getGapFirstWordForms('match')).toContain('match');
