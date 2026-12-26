@@ -120,6 +120,8 @@ describe('«Перевести» contributes its RU to the shared subtitle base'
         expect(r.bodies()).toEqual([{
             video_id: VIDEO,
             lang: 'en',
+            source: 'ai_translate',
+            model: 'gpt-4o-mini',
             cues: [
                 {seg_index: 0, from_ms: 0, to_ms: 800, en: '', ru: 'RU:Line 0.'},
                 {seg_index: 2, from_ms: 2000, to_ms: 2800, en: '', ru: 'RU:Line 2.'},

@@ -29,6 +29,9 @@
 import {TRAPS_PAIR} from './flib-traps.js';
 import {parseJson} from '../core/json.js';
 
+/** Модель всех запросов этого файла; ею же подписан перевод, уходящий в общую базу субтитров. */
+export const FLIB_POS_MODEL = 'gpt-4o-mini';
+
 export const FLIB_POS_SYSTEM_PROMPT = `Role: English part-of-speech tagger. You receive a target word and the
 sentence it appears in. Determine the part of speech of the TARGET word
 AS USED IN THAT SENTENCE — by its role in the sentence, not the word's
@@ -145,7 +148,7 @@ const ANSWER_POS = new Set(['noun', 'verb', 'adjective', 'adverb', 'pronoun', 'p
  */
 export function buildPosRequestBody(word, sentence) {
     return {
-        model: 'gpt-4o-mini',
+        model: FLIB_POS_MODEL,
         temperature: 0.4,
         response_format: {type: 'json_object'},
         messages: [

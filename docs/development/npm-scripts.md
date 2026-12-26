@@ -36,6 +36,9 @@ Scripts can be executed by running `npm run <name>`.
 
   Builds for Chromium and then uses `adb` to `push` the built zip file over to `/sdcard/yomitan`. You can then open up Kiwi Browser on the target phone and install the extension through that zip file.
 
+- `senses:check`
+  Checks the tags with meaning codes in an HTML page. See [sense-codes.md](sense-codes.md).
+
 - `test`
   Runs all of the tests.
 

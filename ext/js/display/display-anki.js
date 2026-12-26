@@ -2466,16 +2466,9 @@ export class DisplayAnki {
             display: this._display,
             hostElement: actions,
             getTextSource: async () => {
-                let text = '';
-                try {
-                    text = await this._display.application.api.clipboardGet();
-                } catch (e) {
-                    log.error(e);
-                    text = '';
-                }
-                if (typeof text !== 'string') { return ''; }
-                if (text.length > 1000) { text = text.slice(0, 1000); }
-                return text;
+                // A failed read is not an empty clipboard: the controller reports it.
+                const text = await this._display.application.api.clipboardGet();
+                return typeof text === 'string' ? text.slice(0, 1000) : '';
             },
             triggerLabel: translate('anki.checkText'),
             triggerTitle: translate('anki.checkTextTitle'),

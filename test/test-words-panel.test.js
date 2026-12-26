@@ -93,6 +93,37 @@ describe('TestWordsController — окно «Отметьте знакомые �
         }
     });
 
+    test('ошибка проверки и «новых слов нет» остаются видны, а не стираются подписью', async () => {
+        for (const [outcome, label, isError] of /** @type {[() => Promise<unknown>, string, boolean][]} */ ([
+            [async () => { throw new Error('boom'); }, 'Не получилось', true],
+            [async () => ({source: 'lemma', entries: [], newWords: []}), 'Новых слов нет', false],
+        ])) {
+            const {host, api} = setup(result);
+            api.lexiconAnalyzeText.mockImplementation(outcome);
+            const trigger = /** @type {HTMLButtonElement} */ (host.querySelector('.test-words-trigger'));
+            trigger.click();
+            await flush();
+            expect(trigger.textContent).toBe(label);
+            expect(trigger.classList.contains('error')).toBe(isError);
+            expect(trigger.disabled).toBe(false);
+        }
+    });
+
+    test('старое сообщение не стирает «Проверяю…» и не красит его', async () => {
+        const {host, api} = setup(result);
+        const trigger = /** @type {HTMLButtonElement} */ (host.querySelector('.test-words-trigger'));
+        api.lexiconAnalyzeText.mockRejectedValueOnce(new Error('boom'));
+        trigger.click();
+        await flush();
+        expect(trigger.textContent).toBe('Не получилось');
+        api.lexiconAnalyzeText.mockImplementation(async () => await new Promise(() => {}));
+        trigger.click();
+        await flush();
+        expect(trigger.classList.contains('error')).toBe(false);
+        await new Promise((resolve) => { setTimeout(resolve, 1900); });
+        expect(trigger.textContent).toBe('Проверяю…');
+    });
+
     test('подписи кнопки следуют за языком', () => {
         const {controller, host} = setup(result);
         const trigger = /** @type {HTMLButtonElement} */ (host.querySelector('.test-words-trigger'));

@@ -33,6 +33,7 @@ import {DisplayWordHover} from './display-word-hover.js';
 import {DisplayPosHint} from './display-pos-hint.js';
 import {DisplayRouteHint} from './display-route-hint.js';
 import {DisplayStrip} from './display-strip.js';
+import {DisplaySenseHere} from './display-sense-here.js';
 import {DisplayTranslation} from './display-translation.js';
 import {CONTENT_CLICK_EXCLUDE, CONTENT_CLICK_INCLUDE, Display} from './display.js';
 
@@ -90,6 +91,10 @@ await Application.main(true, async (application) => {
     });
     displayWordHover.prepare();
     display.on('contentClear', () => { displayWordHover.clear(); });
+
+    // До DisplayTranslation: пометка стоит у английского толкования, и колонка забирает её вместе с ним.
+    const displaySenseHere = new DisplaySenseHere(display);
+    displaySenseHere.prepare();
 
     const displayTranslation = new DisplayTranslation(display);
     displayTranslation.prepare();
