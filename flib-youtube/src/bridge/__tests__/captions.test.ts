@@ -218,6 +218,23 @@ describe('createCaptionReader', () => {
         expect(lines()).toEqual(['no_english']);
         expect(none.log).toEqual([]);
     });
+    it('an empty track list may still fill: English that comes late is read, and only then is its absence said', async () => {
+        const tracks: unknown[] = [];
+        const late = setup({tracks});
+        late.read();
+        await pass(500);
+        expect(lines()).toEqual([]);
+        tracks.push({languageCode: 'en'});
+        await pass(4000);
+        expect(results.map((r) => r.ok)).toEqual([true]);
+        document.getElementById('movie_player')?.remove();
+        results = [];
+        setup({tracks: []}).read();
+        await pass(1000);
+        expect(lines()).toEqual([]);
+        await pass(1500);
+        expect(lines()).toEqual(['no_english']);
+    });
     it('a request that hangs does not hold the read; the tab closing or another video ends it, the choice is back', async () => {
         const hang = () => { window.fetch = vi.fn(async () => await new Promise<Response>(() => {})) as unknown as typeof fetch; };
         const clean = () => [reader?.busy(), document.getElementById('flib-yt-hide-captions'), localStorage.getItem('yt-player-caption-persistence'), localStorage.getItem('yt-player-caption-sticky-language')];

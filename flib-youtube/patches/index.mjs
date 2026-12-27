@@ -411,6 +411,22 @@ export const patches = [
         builds: ['panel'],
         why: 'key A toggles A-B (owner 2026-11-30): the same handler as the menu\'s «A-B» (TOGGLE_AB, the LeftRail props patch)',
     },
+    {
+        file: 'pages/PlayerPage.tsx',
+        find: '<div className="player-note">Субтитры недоступны для этого видео.</div>}',
+        replace: '<div className="player-note">{ytNoSubtitlesNote(videoId) ?? \'Субтитры недоступны для этого видео.\'}</div>}',
+        requires: ['videoId'],
+        builds: ['panel'],
+        why: 'a video without an English track (owner 2026-12-27: YouTube\'s automatic translation of a Russian video was on, and the panel said «try later»): the panel says what is missing',
+    },
+    {
+        file: 'pages/PlayerPage.tsx',
+        find: "import { useSubtitles",
+        replace: "import { noSubtitlesNote as ytNoSubtitlesNote } from '../../../../../flib-youtube/src/env/player-captions'\nimport { useSubtitles",
+        requires: [], // the import line only
+        builds: ['panel'],
+        why: 'import of the note for a video without an English track',
+    },
 ];
 
 /** @type {import('../../dev/flib-youtube-patches.js').ModuleSwap[]} */

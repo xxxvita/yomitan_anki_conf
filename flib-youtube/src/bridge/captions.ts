@@ -245,7 +245,9 @@ export function createCaptionReader(win: Window, {getPlayer, onBeforeLoad, isCur
                         response.captions.playerCaptionsTracklistRenderer.captionTracks :
                         null;
                     track = pickEnglishTrack(list);
-                    if (track === null) { finish({ok: false, reason: 'no_english'}); return; }
+                    // No list at all may be one that is not there yet: looked at again until the player settles.
+                    const known = Array.isArray(list) && list.length > 0;
+                    if (track === null && (known || eligibleMs >= SETTLE_MS)) { finish({ok: false, reason: 'no_english'}); return; }
                 }
             }
             if (track !== null && !loaded && eligibleMs >= SETTLE_MS) {

@@ -17,7 +17,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import type {CaptionsAnswer, Command} from '../../bridge/protocol';
 import type {BridgeClient} from '../yt-fake';
-import {createPlayerCaptions} from '../player-captions';
+import {createPlayerCaptions, noSubtitlesNote} from '../player-captions';
 
 const ID = 'vidAAAAAAAA';
 const request = (path = `/api/youtube/subtitles?v=${ID}`, method = 'GET') => ({action: 'flibYoutubeFetch' as const, path, method, headers: {}, body: null});
@@ -65,13 +65,36 @@ describe('createPlayerCaptions', () => {
         t.reply(good);
         expect(JSON.parse((await filled).body).cues[0].text_en).toBe('Hi');
     });
-    it('no captions there either: the site\'s own answer', async () => {
+    it.each([404, 503])('the site answers %i and the video has no English track: «none» for good, with its own note, for later requests too', async (status) => {
         const t = setup();
-        const none = answer(404);
-        const filled = t.captions.fill(request(), none);
+        const filled = t.captions.fill(request(), answer(status, '{"retry_after":5}'));
         t.reply({ok: false, reason: 'no_english'});
-        expect(await filled).toBe(none);
+        expect((await filled).status).toBe(404);
+        expect((await t.captions.fill(request(), answer(status))).status).toBe(404);
+        expect(t.commands).toHaveLength(1);
+        expect(noSubtitlesNote(ID)).toContain('нет английских субтитров');
         expect(t.captions.isFromPlayer(ID)).toBe(false);
+        // English lines that come later (the panel opened again) take the note away.
+        t.captions.cancel();
+        const again = t.captions.fill(request(), answer(status));
+        t.reply(good);
+        expect((await again).status).toBe(200);
+        expect(noSubtitlesNote(ID)).toBeNull();
+    });
+    it.each([
+        ['the player got no text', answer(503), 'empty'],
+        ['the player got no text', answer(404), 'empty'],
+        ['the site failed', answer(500), 'no_english'],
+        ['the site cannot be reached', answer(0), 'no_english'],
+        ['the site has Russian lines', answer(200, '{"cues":[{"text_en":"","text_ru":"Да"}]}'), 'no_english'],
+    ] as const)('%s: the site\'s own answer, no note', async (_, own, reason) => {
+        const t = setup();
+        const path = '/api/youtube/subtitles?v=vidCCCCCCCC';
+        const filled = t.captions.fill(request(path), own);
+        t.reply({ok: false, reason});
+        expect(await filled).toBe(own);
+        expect(await t.captions.fill(request(path), own)).toBe(own);
+        expect(noSubtitlesNote('vidCCCCCCCC')).toBeNull();
     });
     it('a late answer for a video the panel has left reads nothing; an old bridge neither', async () => {
         for (const t of [setup({open: false}), setup({supported: false})]) {

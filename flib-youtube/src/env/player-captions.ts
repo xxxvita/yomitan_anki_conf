@@ -27,6 +27,19 @@ const SUBTITLES_PATH = '/api/youtube/subtitles';
 /** `X-Subtitle-Source` of such an answer. */
 export const PLAYER_SOURCE = 'youtube_player';
 
+/** Videos without English for which the site has nothing either, as fill() last answered. */
+const noEnglish = new Set<string>();
+
+/**
+ * What the panel says under a video without subtitles (patches/index.mjs), or null for the copy's own words.
+ * True for a video in another language and for one without any captions.
+ */
+export function noSubtitlesNote(videoId: string): string | null {
+    return noEnglish.has(videoId) ?
+        'У этого ролика нет английских субтитров. Автоперевод YouTube с другого языка плеер не использует.' :
+        null;
+}
+
 export type PlayerCaptions = {
     /** The site's answer, or the player's captions in its place when the site has none. */
     fill(request: ProxyRequest, answer: ProxyResponse): Promise<ProxyResponse>,
@@ -56,6 +69,16 @@ function hasNoEnglish(answer: ProxyResponse): boolean {
     }
 }
 
+/**
+ * The video has no English track: waiting for the site (503, «try later») is useless, so its answer is
+ * «no subtitles». Not for its failures (it may have lines of its own), nor for Russian lines it did send.
+ */
+function answerNoEnglish(videoId: string, answer: ProxyResponse): ProxyResponse {
+    if (answer.status !== 404 && answer.status !== 503) { return answer; }
+    noEnglish.add(videoId);
+    return {status: 404, statusText: 'Not Found', headers: [], body: ''};
+}
+
 function toAnswer(videoId: string, lines: CaptionLine[]): ProxyResponse {
     return {
         status: 200,
@@ -76,11 +99,11 @@ export function createPlayerCaptions(bridge: BridgeClient, isOpen: (videoId: str
     let nextId = 0;
     let running: {id: number, videoId: string, lines: Promise<CaptionLine[] | null>, settle: (lines: CaptionLine[] | null) => void} | null = null;
     /** Nothing came from the player for this video: the copy's retries of a 503 do not toggle its track again. */
-    let failed: string | null = null;
+    let failed: {videoId: string, noEnglish: boolean} | null = null;
     const fromPlayer = new Set<string>();
     const unsubscribe = bridge.onCaptions?.(({requestId, videoId, result}) => {
         if (running === null || running.id !== requestId || running.videoId !== videoId) { return; }
-        if (!result.ok) { failed = videoId; }
+        if (!result.ok) { failed = {videoId, noEnglish: result.reason === 'no_english'}; }
         running.settle(result.ok ? result.cues : null);
     });
 
@@ -103,17 +126,23 @@ export function createPlayerCaptions(bridge: BridgeClient, isOpen: (videoId: str
         return await lines;
     };
 
+    const withoutLines = (videoId: string, answer: ProxyResponse) => (
+        failed !== null && failed.videoId === videoId && failed.noEnglish ? answerNoEnglish(videoId, answer) : answer
+    );
+
     return {
         fill: async (request, answer) => {
             const videoId = videoOf(request);
             if (videoId === null) { return answer; }
+            noEnglish.delete(videoId);
             if (!hasNoEnglish(answer)) {
                 fromPlayer.delete(videoId);
                 return answer;
             }
-            if (unsubscribe === undefined || !isOpen(videoId) || failed === videoId) { return answer; }
+            if (unsubscribe === undefined || !isOpen(videoId)) { return answer; }
+            if (failed?.videoId === videoId) { return withoutLines(videoId, answer); }
             const lines = await read(videoId);
-            if (lines === null || lines.length === 0) { return answer; }
+            if (lines === null || lines.length === 0) { return withoutLines(videoId, answer); }
             fromPlayer.add(videoId);
             return toAnswer(videoId, lines);
         },
