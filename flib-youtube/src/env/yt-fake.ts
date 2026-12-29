@@ -25,7 +25,7 @@
 // | Member                                   | Lines           | Emulation                                    |
 // |------------------------------------------|-----------------|----------------------------------------------|
 // | window.YT?.Player truthy                 | 252             | installFakeYT sets it before the first call   |
-// | window.onYouTubeIframeAPIReady, iframe_api| 255-259        | never reached (YT.Player exists)             |
+// | window.onYouTubeIframeAPIReady, iframe_api| 255-259        | not in the panel build (patches/index.mjs)   |
 // | new YT.Player(mountTarget, opts)         | 74              | FakePlayer; mountTarget is ignored           |
 // | YT.PlayerState PLAYING/ENDED/BUFFERING   | 125,131,148-150 | YT_STATE codes                               |
 // | YT.PlayerState UNSTARTED/CUED            | 215             | passed through from the page player          |
@@ -302,7 +302,8 @@ function createPlayerClass(bridge: BridgeClient) {
 
 /**
  * Puts the emulated IFrame API on `win.YT`. Must run before the first createIFrameAdapter call
- * (IFrameAdapter.ts:252), otherwise the adapter injects the real iframe_api into the page.
+ * (IFrameAdapter.ts:252), otherwise the adapter rejects: the panel's build has no loader of YouTube's
+ * script (patches/index.mjs), since extension stores refuse remote code.
  */
 export function installFakeYT(win: Window, bridge: BridgeClient): void {
     (win as unknown as {YT: unknown}).YT = {

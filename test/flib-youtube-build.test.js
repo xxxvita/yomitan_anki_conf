@@ -20,7 +20,7 @@ import os from 'os';
 import path from 'path';
 import postcss from 'postcss';
 import {afterAll, beforeAll, describe, expect, test} from 'vitest';
-import {buildFlibYoutube} from '../dev/build-flib-youtube.js';
+import {buildFlibYoutube, findRemoteCode} from '../dev/build-flib-youtube.js';
 import {KEYFRAMES_PREFIX} from '../dev/flib-css-scope.js';
 
 const S = ':where(#flib-yt-root, #flib-yt-portals)';
@@ -70,7 +70,7 @@ describe('buildFlibYoutube', () => {
         expect(files.some((f) => f.startsWith('assets/'))).toBe(true);
     });
 
-    test('panel.js has no storage identifiers, import.meta or stray iframe_api', () => {
+    test('panel.js has no storage identifiers, or import.meta', () => {
         const js = fs.readFileSync(path.join(a, 'panel.js'), 'utf8');
         // Tokens, not text: comments and message strings may mention the names.
         const names = [...acorn.tokenizer(js, {ecmaVersion: 'latest'})]
@@ -82,8 +82,19 @@ describe('buildFlibYoutube', () => {
         const tokens = [...acorn.tokenizer(js, {ecmaVersion: 'latest'})];
         const importMeta = tokens.some((t, i) => t.type.keyword === 'import' && tokens[i + 1]?.type === acorn.tokTypes.dot);
         expect(importMeta).toBe(false);
-        expect(js.split('iframe_api').length - 1).toBe(1);
         expect(js).toContain('chrome.runtime.getURL("lib/flib-youtube/assets/');
+    });
+
+    // Chrome Web Store refused 0.9.1 for it (2026-12-28, «Blue Argon»: remotely hosted code), though the code never ran.
+    test('no output file loads or names a remote script', () => {
+        const files = listFiles(a).filter((f) => f.endsWith('.js'));
+        expect(files).toEqual(['bridge.js', 'keys.js', 'panel.js']);
+        for (const f of files) {
+            const js = fs.readFileSync(path.join(a, f), 'utf8');
+            expect(findRemoteCode(js), f).toEqual([]);
+            expect(js, f).not.toContain('iframe_api');
+            expect(js, f).not.toContain('onYouTubeIframeAPIReady');
+        }
     });
 
     test('panel.css is fully scoped and has no absolute font urls', () => {
@@ -179,5 +190,32 @@ describe('buildFlibYoutube', () => {
         expect(js.length).toBeLessThan(20000);
         expect(js).toContain('installKeyGate(window)');
         expect(js).not.toMatch(/react|flib-site|__flibYt(?:Fetch|LocalStorage)/i);
+    });
+});
+
+describe('findRemoteCode', () => {
+    test.each([
+        's.src = "https://www.youtube.com/iframe_api";',
+        "s.src='//cdn.example.com/a'",
+        's.src = `https://example.com/a`',
+        's.setAttribute("src", "https://example.com/a")',
+        'await import("https://example.com/m")',
+        'import(/* @vite-ignore */ "https://example.com/m")',
+        'importScripts("https://example.com/w")',
+        'new Worker("https://example.com/w")',
+        'const u = "https://example.com/lib.min.js?v=1";',
+        'el.innerHTML = \'<script src="https://example.com/a"></script>\'',
+    ])('finds %s', (js) => {
+        expect(findRemoteCode(js).length).toBeGreaterThan(0);
+    });
+
+    test.each([
+        'img.src = url;',
+        'fetch("https://flib.club/api/subs")',
+        'const u = "https://example.com/data.json";',
+        'chrome.runtime.getURL("lib/flib-youtube/panel.js")',
+        '// see https://github.com/dexie/Dexie.js',
+    ])('accepts %s', (js) => {
+        expect(findRemoteCode(js)).toEqual([]);
     });
 });
