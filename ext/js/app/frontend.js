@@ -24,7 +24,7 @@ import {promiseAnimationFrame} from '../core/promise-animation-frame.js';
 import {safePerformance} from '../core/safe-performance.js';
 import {getPageSenseCodes} from '../data/flib-sense-code.js';
 import {setProfile} from '../data/profiles-util.js';
-import {addFullscreenChangeEventListener, getFullscreenElement} from '../dom/document-util.js';
+import {addFullscreenChangeEventListener, getActiveModifiers, getFullscreenElement} from '../dom/document-util.js';
 import {TextSourceElement} from '../dom/text-source-element.js';
 import {TextSourceGenerator} from '../dom/text-source-generator.js';
 import {TextSourceRange} from '../dom/text-source-range.js';
@@ -32,6 +32,14 @@ import {getTextAround} from '../dom/text-around.js';
 import {TextScanner} from '../language/text-scanner.js';
 import {popupFullscreenGuard} from './popup-fullscreen-guard.js';
 import {computeAppliedSize, PopupSizeRegistry, reconcileBaseSize} from './popup-size-registry.js';
+
+/**
+ * @param {EventTarget|undefined} target
+ * @returns {boolean}
+ */
+function isTextField(target) {
+    return target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable);
+}
 
 /**
  * Ставит размер и отдаёт тот, который встал: пока видео нашего popup во весь
@@ -158,6 +166,8 @@ export class Frontend {
         this._isPointerOverPopup = false;
         /** @type {?import('settings').OptionsContext} */
         this._optionsContextOverride = null;
+        /** @type {?(() => void)} Ends the popup drag in progress; null: none. */
+        this._endPopupDrag = null;
 
         /* eslint-disable @stylistic/no-multi-spaces */
         /** @type {import('application').ApiMap} */
@@ -233,6 +243,11 @@ export class Frontend {
         if (typeof visualViewport !== 'undefined' && visualViewport !== null) {
             visualViewport.addEventListener('scroll', this._onVisualViewportScroll.bind(this));
             visualViewport.addEventListener('resize', this._onVisualViewportResize.bind(this));
+        }
+
+        if (this._pageType === 'web') {
+            // Capture on window: before the page's own handlers.
+            window.addEventListener('keydown', this._onPageKeyDown.bind(this), true);
         }
 
         this._application.on('optionsUpdated', this.updateOptions.bind(this));
@@ -557,7 +572,10 @@ export class Frontend {
      * mouse coords here. We translate those to parent-page coords, snapshot
      * iframe rect + left/top, then take ownership of the drag on `window`
      * (the iframe gets `pointer-events: none` for the duration so all
-     * `pointermove`s reach the parent listener).
+     * `pointermove`s reach the parent listener). A transparent shield covers the
+     * page meanwhile: over a frame of another site (a YouTube video) the moves
+     * and the release would go into that frame, and the popup would stop there
+     * or stick to the mouse.
      * Drag-applied top/left persists until Yomitan re-positions the popup on
      * the next hover — same lifetime as fit-for-viewport shifts.
      * @type {import('cross-frame-api').ApiHandler<'frontendBeginPopupDrag'>}
@@ -566,6 +584,7 @@ export class Frontend {
         if (this._popup === null) { return; }
         const container = this._popup.container;
         if (!(container instanceof HTMLElement)) { return; }
+        this._endPopupDrag?.();
         const iframeRect = container.getBoundingClientRect();
         const startMouseX = iframeRect.left + clientX;
         const startMouseY = iframeRect.top + clientY;
@@ -577,6 +596,12 @@ export class Frontend {
         container.style.pointerEvents = 'none';
         document.body.style.cursor = 'grabbing';
         document.body.style.userSelect = 'none';
+        const shield = document.createElement('div');
+        for (const [name, value] of [['all', 'initial'], ['position', 'fixed'], ['inset', '0'], ['z-index', '2147483647'], ['cursor', 'grabbing'], ['touch-action', 'none']]) {
+            shield.style.setProperty(name, value, 'important');
+        }
+        // Next to the popup: inside the full-screen element when the popup is there.
+        (container.parentNode ?? document.body).appendChild(shield);
 
         const margin = 4;
         /**
@@ -589,6 +614,11 @@ export class Frontend {
 
         /** @param {PointerEvent} e */
         const onMove = (e) => {
+            // The release was missed (a quick click, or outside the browser window).
+            if (e.buttons === 0) {
+                onUp();
+                return;
+            }
             const dx = e.clientX - startMouseX;
             const dy = e.clientY - startMouseY;
             const w = container.offsetWidth;
@@ -599,16 +629,20 @@ export class Frontend {
             container.style.top = `${clamp(startTop + dy, margin, Math.max(margin, maxTop))}px`;
         };
         const onUp = () => {
+            this._endPopupDrag = null;
+            shield.remove();
             container.style.pointerEvents = prevPointerEvents;
             document.body.style.cursor = prevBodyCursor;
             document.body.style.userSelect = prevBodyUserSelect;
-            window.removeEventListener('pointermove', onMove);
-            window.removeEventListener('pointerup', onUp);
-            window.removeEventListener('pointercancel', onUp);
+            window.removeEventListener('pointermove', onMove, true);
+            window.removeEventListener('pointerup', onUp, true);
+            window.removeEventListener('pointercancel', onUp, true);
         };
-        window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', onUp);
-        window.addEventListener('pointercancel', onUp);
+        // Capture: a page that stops these events (a full-screen player) must not leave the shield behind.
+        window.addEventListener('pointermove', onMove, true);
+        window.addEventListener('pointerup', onUp, true);
+        window.addEventListener('pointercancel', onUp, true);
+        this._endPopupDrag = onUp;
     }
 
     /**
@@ -693,6 +727,36 @@ export class Frontend {
     }
 
     /**
+     * The popup's own «close» key (Esc by default) while the focus is in the page: the popup handles it only
+     * when focused, and a page may take the focus back from any frame (the player of flib.club does).
+     * @param {KeyboardEvent} e
+     */
+    _onPageKeyDown(e) {
+        // Browser autofill sends keydown events without a key.
+        if (typeof e.key !== 'string' || e.isComposing || this._options === null) { return; }
+        // A proxy popup and a popup window have no container here and no synchronous visibility.
+        const popup = this._popup;
+        if (popup === null || !(popup.container instanceof HTMLElement) || !popup.isVisibleSync()) { return; }
+        // Our example video in full screen: the key leaves the full screen, the popup stays.
+        if (getFullscreenElement() === popup.container) { return; }
+        const modifiers = getActiveModifiers(e);
+        // A letter typed into a field of the page is text, as in HotkeyHandler._isHotkeyPermitted.
+        if ((e.key.length === 1 || e.key === 'Process') && (modifiers.length === 0 || (modifiers.length === 1 && modifiers[0] === 'shift')) && isTextField(e.composedPath()[0])) { return; }
+        const isCloseKey = this._options.inputs.hotkeys.some((hotkey) => (
+            hotkey.enabled &&
+            hotkey.action === 'close' &&
+            hotkey.key === e.code &&
+            hotkey.scopes.includes('popup') &&
+            hotkey.modifiers.length === modifiers.length &&
+            hotkey.modifiers.every((modifier) => modifiers.includes(modifier))
+        ));
+        if (!isCloseKey) { return; }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this._clearSelection(false);
+    }
+
+    /**
      * @returns {void}
      */
     _onVisualViewportScroll() {
@@ -770,6 +834,7 @@ export class Frontend {
      * @param {boolean} passive
      */
     _clearSelection(passive) {
+        this._endPopupDrag?.();
         this._stopClearSelectionDelayed();
         if (this._popup !== null) {
             void this._popup.clearAutoPlayTimer();

@@ -427,6 +427,28 @@ export const patches = [
         builds: ['panel'],
         why: 'import of the note for a video without an English track',
     },
+    {
+        file: 'adapter/IFrameAdapter.ts',
+        find: `let ytApiPromise: Promise<void> | null = null
+function loadYTApi(): Promise<void> {
+  if (window.YT?.Player) return Promise.resolve()
+  if (ytApiPromise) return ytApiPromise
+  ytApiPromise = new Promise((resolve) => {
+    const prev = window.onYouTubeIframeAPIReady
+    window.onYouTubeIframeAPIReady = () => { prev?.(); resolve() }
+    const s = document.createElement('script')
+    s.src = 'https://www.youtube.com/iframe_api'
+    document.head.appendChild(s)
+  })
+  return ytApiPromise
+}`,
+        replace: `function loadYTApi(): Promise<void> {
+  if (window.YT?.Player) return Promise.resolve()
+  return Promise.reject(new Error('flib-youtube: window.YT is not installed'))
+}`,
+        builds: ['panel'],
+        why: 'no remote code in the package (Chrome Web Store refused 0.9.1 on 2026-12-28): the site loads YouTube\'s IFrame API script here; the panel never did, because installFakeYT (env/yt-fake.ts) puts its own window.YT first, but the stores refuse the branch itself',
+    },
 ];
 
 /** @type {import('../../dev/flib-youtube-patches.js').ModuleSwap[]} */

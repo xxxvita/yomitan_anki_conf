@@ -40,6 +40,24 @@ const realReactDomDir = path.join(repoDir, 'node_modules', 'react-dom') + path.s
  */
 const patchPlugin = (/** @type {'panel' | 'parity'} */ build) => createPatchPlugin({siteSrc: path.join(siteDir, 'src'), build, patches, swaps});
 
+const REMOTE_CODE = [
+    /\.src\s*=\s*["'`](?:https?:)?\/\/[^"'`]*/g,
+    /setAttribute\(\s*["'`]src["'`]\s*,\s*["'`](?:https?:)?\/\/[^"'`]*/g,
+    /\b(?:import|importScripts|Worker|SharedWorker)\s*\(\s*(?:\/\*[^*]*\*\/\s*)*["'`](?:https?:)?\/\/[^"'`]*/g,
+    /<script\b[^>]*\bsrc\s*=\s*\\?["']?(?:https?:)?\/\/[^"'\s>]*/gi,
+    /["'`](?:https?:)?\/\/[^"'`\s]+\.m?js(?:[?#][^"'`\s]*)?["'`]/g,
+];
+
+/**
+ * The places of a built script that load code from another server. Extension stores refuse a package that
+ * contains one, even in a branch that never runs (Manifest V3: all code is in the package).
+ * @param {string} js
+ * @returns {string[]}
+ */
+export function findRemoteCode(js) {
+    return REMOTE_CODE.flatMap((re) => [...js.matchAll(re)].map((m) => m[0]));
+}
+
 const SCOPE = '#flib-yt-root';
 const PORTAL = '#flib-yt-portals';
 
@@ -308,6 +326,11 @@ export async function buildFlibYoutube({outdir = defaultOutDir} = {}) {
         outdir,
         define: {__FLIB_YT_KEYS_AUTOSTART__: 'true'},
     });
+
+    for (const name of ['panel.js', 'bridge.js', 'keys.js']) {
+        const remote = findRemoteCode(await fs.promises.readFile(path.join(outdir, name), 'utf8'));
+        if (remote.length > 0) { throw new Error(`${name}: loads remote code, which the stores refuse:\n  ${remote.join('\n  ')}`); }
+    }
 }
 
 const parityDir = path.join(repoDir, 'test', 'flib-youtube', 'parity');

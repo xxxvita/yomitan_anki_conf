@@ -1326,8 +1326,8 @@ export class DisplayAnki {
         handle.title = translate('anki.dragPanel');
         handle.setAttribute('aria-label', translate('anki.dragExamples'));
         handle.addEventListener('pointerdown', (e) => {
-            // Only main button — secondary opens context menu, etc.
-            if (e.button !== 0) { return; }
+            // Only main button — secondary opens context menu, etc. No touch: see display-drag.js.
+            if (e.button !== 0 || e.pointerType === 'touch') { return; }
             e.preventDefault();
             void this._display.invokeContentOrigin('frontendBeginPopupDrag', {
                 pointerId: e.pointerId,
