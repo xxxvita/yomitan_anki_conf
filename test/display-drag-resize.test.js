@@ -206,6 +206,14 @@ describe('DisplayDrag — карточку тащат за пустое мест
         target.dispatchEvent(event);
     };
 
+    test('касание перетаскивание не начинает: страница не увидит его конца', () => {
+        const e = new MouseEvent('pointerdown', {bubbles: true, cancelable: true, button: 0});
+        Object.defineProperty(e, 'pointerType', {value: 'touch'});
+        toolbar.dispatchEvent(e);
+        expect(dragCalls().length).toBe(0);
+        expect(e.defaultPrevented).toBe(false);
+    });
+
     test('пустое место панели — перетаскивание', () => {
         down(toolbar);
         expect(invoke).toHaveBeenCalledWith('frontendBeginPopupDrag', {pointerId: 1, clientX: 10, clientY: 5});

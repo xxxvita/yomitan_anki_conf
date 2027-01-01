@@ -68,7 +68,8 @@ export class DisplayDrag {
      * @param {PointerEvent} e
      */
     _onPointerDown(e) {
-        if (e.button !== 0) { return; }
+        // A touch stays with this frame until it ends: the page would never see the moves or the release.
+        if (e.button !== 0 || e.pointerType === 'touch') { return; }
         const target = e.target;
         if (!(target instanceof Element)) { return; }
         if (target.closest(DRAG_AREAS) === null || target.closest(INTERACTIVE) !== null) { return; }
